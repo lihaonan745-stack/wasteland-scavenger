@@ -1,4 +1,4 @@
-静态服务: http://127.0.0.1:64056  | 浏览器: C:/Program Files/Google/Chrome/Application/chrome.exe
+静态服务: http://127.0.0.1:63331  | 浏览器: C:/Program Files/Google/Chrome/Application/chrome.exe
 
 ── 首屏与初始状态 ──
   ✅ 页面加载且 __WASTELAND__ 调试句柄就绪（废土拾荒 v3.0 · WASTELAND-OS）
@@ -34,7 +34,7 @@
   ✅ 事件结算后关闭弹窗，未读徽章同步为 1
 
 ── 存档：5 秒节流写盘 / Base64 导出导入 / 刷新恢复 ──
-  ✅ 存档写入 wasteland_scavenger_v3_idle（JSON 含建筑与科技）（2138 bytes）
+  ✅ 存档写入 wasteland_scavenger_v3_idle（JSON 含建筑与科技）（2139 bytes）
   ✅ 设置弹窗：Base64 导出码生成并可成功导入还原（2960 chars）
   ✅ 刷新后读取存档：温室菜棚 Lv1 与已研究科技保留（lv=1, techs=crop_rotation）
   ✅ 离开 1 小时后重开：弹出「📡 离线战报」并可按按钮收下物资（📡 离线战报✕）
