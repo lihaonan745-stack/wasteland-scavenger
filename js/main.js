@@ -24,6 +24,7 @@ import {
 import { RESOURCES } from './config/resources.js';
 import { QUALITIES, itemScore, getItemStats } from './config/gear.js';
 import { initScene, updateScene } from './ui/scene.js';
+import { initIcons } from './ui/icons.js';
 import { initRenderer, render as renderUI, invalidateEstimate } from './ui/renderer.js';
 import {
   initModals, showOfflineReport, showInbox, showEventModal, showSettings, showWelcome, showConfirm, closeModal, isModalOpen,
@@ -143,7 +144,7 @@ function doPrestige() {
   updateScene(state);
   renderUI(state);
   sfx('prestige');
-  toast(`☄️ 大迁徙完成！获得 ${r.dust} 枚辐尘核心（第 ${state.prestigeCount} 次迁徙）`, 'gold');
+  toast(`大迁徙完成！获得 ${r.dust} 枚辐尘核心（第 ${state.prestigeCount} 次迁徙）`, 'gold');
   return { ok: true, dust: r.dust };
 }
 
@@ -156,7 +157,7 @@ function handleAction(action, payload = {}) {
       if (r.ok) {
         sfx('buy');
         const defName = { greenhouse: '温室菜棚', well: '深井水站', scrapyard: '废料拆解场', wind: '风能电站', partsFactory: '零件加工厂', research: '科研观测站', tactical: '战术整备室', ark: '方舟奇观工程' }[payload.id] || payload.id;
-        toast(`🏗️ ${defName} 升至 Lv.${r.level}${r.count > 1 ? `（连升 ${r.count} 级）` : ''}`, 'ok');
+        toast(`▲ ${defName} 升至 Lv.${r.level}${r.count > 1 ? `（连升 ${r.count} 级）` : ''}`, 'ok');
       } else if (r.reason && r.reason !== '资源不足') toast(r.reason, 'bad');
       else sfx('error');
       res = r; break;
@@ -165,7 +166,7 @@ function handleAction(action, payload = {}) {
       const r = manualBoost(state, payload.id);
       if (r.ok) {
         sfx('boost');
-        toast(`⚡ 抢收成功：+${Math.round(r.amount * 10) / 10} ${RESOURCES[r.res]?.name || ''}`, 'ok');
+        toast(`抢收成功：+${Math.round(r.amount * 10) / 10} ${RESOURCES[r.res]?.name || ''}`, 'ok');
       } else if (r.reason) { toast(r.reason, ''); sfx('error'); }
       res = r; break;
     }
@@ -176,7 +177,7 @@ function handleAction(action, payload = {}) {
     }
     case 'autoBalance': {
       const r = autoBalanceJobs(state);
-      if (r.ok) { sfx('good'); toast('⚖️ 已按当前瓶颈自动均衡人力', 'ok'); }
+      if (r.ok) { sfx('good'); toast('已按当前瓶颈自动均衡人力', 'ok'); }
       else { toast(r.reason, 'bad'); sfx('error'); }
       res = r; break;
     }
@@ -220,8 +221,8 @@ function handleAction(action, payload = {}) {
       const r = researchTech(state, payload.id);
       if (r.ok) {
         sfx('tech');
-        toast(`🔬 研究完成：${r.tech.name}`, 'ok');
-        if (payload.id === 'auto_dismantle') toast('♻️ 现可在「装备」页开启蓝装自动分解', '');
+        toast(`研究完成：${r.tech.name}`, 'ok');
+        if (payload.id === 'auto_dismantle') toast('现可在「装备」页开启蓝装自动分解', '');
         invalidateEstimate();
       } else { toast(r.reason, 'bad'); sfx('error'); }
       res = r; break;
@@ -229,7 +230,7 @@ function handleAction(action, payload = {}) {
     case 'equipBest': {
       const r = equipBest(state);
       if (r.ok) {
-        if (r.changed > 0) { sfx('equip'); toast(`⚡ 已为队员换上 ${r.changed} 件更强装备`, 'ok'); }
+        if (r.changed > 0) { sfx('equip'); toast(`已为队员换上 ${r.changed} 件更强装备`, 'ok'); }
         else { sfx('click'); toast('当前已是背包里最强的配置', ''); }
         invalidateEstimate();
       }
@@ -240,7 +241,7 @@ function handleAction(action, payload = {}) {
       const r = equipToBestMember(payload.itemId);
       if (r.ok) {
         sfx('equip');
-        toast(`🎒 已穿戴 ${item ? itemName(item) : '装备'}`, 'ok');
+        toast(`已穿戴 ${item ? itemName(item) : '装备'}`, 'ok');
         invalidateEstimate();
       } else { toast(r.reason || '无法穿戴', 'bad'); sfx('error'); }
       res = r; break;
@@ -251,14 +252,14 @@ function handleAction(action, payload = {}) {
       const r = dismantleItem(state, payload.itemId);
       if (r.ok) {
         sfx('dismantle');
-        toast(`♻️ 分解 ${nm} → 💠${r.yield.chips} 芯片${r.yield.parts ? ` · 🔩${r.yield.parts} 零件` : ''}`, 'ok');
+        toast(`分解 ${nm} → 芯片 +${r.yield.chips}${r.yield.parts ? ` · 零件 +${r.yield.parts}` : ''}`, 'ok');
         invalidateEstimate();
       } else { toast(r.reason, 'bad'); sfx('error'); }
       res = r; break;
     }
     case 'enhanceItem': {
       const r = enhanceChip(state, payload.itemId);
-      if (r.ok) { sfx('enhance'); toast(`💠 芯片强化成功：+${r.enh}（消耗 ${r.cost} 芯片）`, 'ok'); invalidateEstimate(); }
+      if (r.ok) { sfx('enhance'); toast(`芯片强化成功：+${r.enh}（消耗 ${r.cost} 芯片）`, 'ok'); invalidateEstimate(); }
       else { toast(r.reason, 'bad'); sfx('error'); }
       res = r; break;
     }
@@ -267,7 +268,7 @@ function handleAction(action, payload = {}) {
       const chip = m && m.gear.chip;
       if (!chip) { toast('该队员尚未装备战术芯片', 'bad'); res = { ok: false }; break; }
       const r = enhanceChip(state, chip.id);
-      if (r.ok) { sfx('enhance'); toast(`💠 芯片强化成功：+${r.enh}（消耗 ${r.cost} 芯片）`, 'ok'); invalidateEstimate(); }
+      if (r.ok) { sfx('enhance'); toast(`芯片强化成功：+${r.enh}（消耗 ${r.cost} 芯片）`, 'ok'); invalidateEstimate(); }
       else { toast(r.reason, 'bad'); sfx('error'); }
       res = r; break;
     }
@@ -280,7 +281,7 @@ function handleAction(action, payload = {}) {
     }
     case 'dismantleJunk': {
       const r = dismantleJunk();
-      if (r.count > 0) { sfx('dismantle'); toast(`♻️ 分解了 ${r.count} 件不如当前装备的装备 → 💠${r.chips} 芯片${r.parts ? ` · 🔩${r.parts} 零件` : ''}`, 'ok'); invalidateEstimate(); }
+      if (r.count > 0) { sfx('dismantle'); toast(`分解了 ${r.count} 件不如当前装备的装备 → 芯片 +${r.chips}${r.parts ? ` · 零件 +${r.parts}` : ''}`, 'ok'); invalidateEstimate(); }
       else { toast('没有可安全分解的次品装备（仅分解所有队员都已装备更好同槽位装备的物品）', ''); }
       res = { ok: true, count: r.count };
       break;
@@ -295,7 +296,7 @@ function handleAction(action, payload = {}) {
       }
       const dust = calcDustGain(state);
       showConfirm(
-        '☄️ 启动大迁徙？',
+        '启动大迁徙？',
         `将重置本轮资源、建筑、科技、小队（装备/背包）与区域进度，获得 ${dust} 枚 ☢️ 辐尘核心；成就、图鉴、辐尘与车队天赋永久保留。`,
         () => doPrestige(),
         `确认迁徙（+${dust} ☢️）`
@@ -383,6 +384,7 @@ function boot() {
   ensureHp(state);
 
   toastHost = document.getElementById('toast-host');
+  initIcons();
   initScene();
   updateScene(state);
   initModals({
@@ -396,7 +398,7 @@ function boot() {
     openSettings: () => { sfx('click'); showSettings(); },
     toggleSound: () => {
       const r = toggleSound();
-      toast(r.sound ? '🔊 声音已开启' : '🔇 声音已关闭', '');
+      toast(r.sound ? '声音已开启' : '声音已关闭', '');
     },
   });
 
@@ -418,7 +420,7 @@ function boot() {
   updateScene(state);
   renderUI(state);
   if (loadResult.migrated) {
-    toast('📻 检测到旧版存档，已发放「旧世界先驱礼包」！', 'gold');
+    toast('检测到旧版存档，已发放「旧世界先驱礼包」！', 'gold');
   }
   if (pendingOffline) {
     const rep = pendingOffline;

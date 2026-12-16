@@ -3,65 +3,193 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
-  <meta name="theme-color" content="#0c0e11">
+  <meta name="theme-color" content="#0d0f0e">
   <meta name="description" content="《废土拾荒》v3.0 长线挂机版：营地经营 × 自动小队 × 离线补产 × 大迁徙">
   <title>废土拾荒 v3.0 · WASTELAND-OS</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230c0e11'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle'%3E%E2%98%A2%EF%B8%8F%3C/text%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d0f0e'/%3E%3Cpath d='M16 5l9 20H7z' fill='none' stroke='%23e8a33d' stroke-width='2.4'/%3E%3Cpath d='M16 14l3 8h-6z' fill='%23e8a33d'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <div id="app" class="app">
-    <!-- 顶栏 -->
+    <!-- 顶栏：紧凑单行 -->
     <header class="topbar">
       <div class="brand">
-        <div class="brand-title">废土拾荒<span class="cursor">_</span></div>
-        <div class="brand-sub" id="clock-line">WASTELAND-OS v3.0 · 第 1 天</div>
+        <span class="brand-mark" data-icon="flame" aria-hidden="true"></span>
+        <h1 class="brand-title">废土拾荒<i class="cursor">_</i></h1>
+        <span class="brand-sub" id="clock-line">第 1 天</span>
       </div>
       <div class="top-actions">
         <button id="btn-inbox" class="icon-btn" type="button" aria-label="无线电收件箱" title="无线电收件箱">
-          <span aria-hidden="true">📻</span>
+          <span class="ico-slot" data-icon="inbox" aria-hidden="true"></span>
           <span id="inbox-badge" class="badge" hidden>0</span>
         </button>
-        <button id="btn-sound" class="icon-btn" type="button" aria-label="声音开关" title="声音开关">🔊</button>
-        <button id="btn-settings" class="icon-btn" type="button" aria-label="存档与设置" title="存档与设置">⚙️</button>
+        <button id="btn-sound" class="icon-btn" type="button" aria-label="声音开关" title="声音开关">
+          <span class="ico-slot" id="sound-ico" data-icon="soundOn" aria-hidden="true"></span>
+        </button>
+        <button id="btn-settings" class="icon-btn" type="button" aria-label="存档与设置" title="存档与设置">
+          <span class="ico-slot" data-icon="settings" aria-hidden="true"></span>
+        </button>
       </div>
     </header>
 
-    <!-- 像素营地场景：5 阶 camp-tier-1..5，由 js/ui/scene.js 切换类名 -->
+    <!-- 像素营地场景：5 阶 camp-tier-1..5，由 js/ui/scene.js 切换类名；静态 SVG 分层，零重建 -->
     <section id="scene" class="scene camp-tier-1" aria-label="废土营地场景">
-      <div class="scene-sky">
-        <div class="stars"></div>
-        <div class="moon"></div>
-        <div class="cloud c1"></div>
-        <div class="cloud c2"></div>
-        <div class="cloud c3"></div>
-        <div class="haze"></div>
-      </div>
-      <div class="scene-silhouette">
-        <div class="ruin r1"></div>
-        <div class="ruin r2"></div>
-        <div class="ruin r3"></div>
-        <div class="ruin r4"></div>
-        <div class="tier-el t-tent"></div>
-        <div class="tier-el t-fence"></div>
-        <div class="tier-el t-turbine turbine-a"><i></i></div>
-        <div class="tier-el t-turbine turbine-b"><i></i></div>
-        <div class="tier-el t-pylon"></div>
-        <div class="tier-el t-bunker">
-          <span class="hatch"></span>
-          <span class="antenna"></span>
-          <span class="lamp lamp-a"></span>
-          <span class="lamp lamp-b"></span>
-        </div>
-        <div class="tier-el t-ark">
-          <span class="ark-hull"></span>
-          <span class="ark-tower"></span>
-          <span class="ark-engine"></span>
-        </div>
-      </div>
+      <svg class="scene-svg" viewBox="0 0 390 132" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">
+        <defs>
+          <pattern id="corr" width="8" height="14" patternUnits="userSpaceOnUse">
+            <rect width="8" height="14" fill="#23282b"/>
+            <rect width="3" height="14" fill="#30383c"/>
+            <rect x="5" width="1" height="14" fill="#15181a"/>
+          </pattern>
+        </defs>
+        <!-- 深空星尘 -->
+        <g class="sc-stars">
+          <rect x="24" y="30" width="1.6" height="1.6"/>
+          <rect x="66" y="52" width="1.4" height="1.4"/>
+          <rect x="118" y="34" width="1.6" height="1.6"/>
+          <rect x="164" y="58" width="1.4" height="1.4"/>
+          <rect x="214" y="28" width="1.6" height="1.6"/>
+          <rect x="258" y="62" width="1.4" height="1.4"/>
+          <rect x="352" y="36" width="1.6" height="1.6"/>
+        </g>
+        <g class="sc-stars s2">
+          <rect x="44" y="64" width="1.4" height="1.4"/>
+          <rect x="92" y="26" width="1.4" height="1.4"/>
+          <rect x="142" y="48" width="1.4" height="1.4"/>
+          <rect x="190" y="70" width="1.4" height="1.4"/>
+          <rect x="238" y="44" width="1.4" height="1.4"/>
+          <rect x="330" y="60" width="1.4" height="1.4"/>
+        </g>
+        <!-- 月亮：避开顶部角标带（y 6~22） -->
+        <g class="sc-moon">
+          <circle class="moon-glow" cx="292" cy="44" r="17"/>
+          <circle class="moon-body" cx="292" cy="44" r="11"/>
+          <circle class="moon-shade" cx="288" cy="41" r="2.6"/>
+          <circle class="moon-shade" cx="296" cy="48" r="1.8"/>
+        </g>
+        <!-- 地平线雾霭 -->
+        <rect class="sc-haze" x="0" y="78" width="390" height="26"/>
+        <!-- 远景残垣剪影 -->
+        <g class="sc-ruins">
+          <path d="M16 104V80h10v-9h14v9h9v24z"/>
+          <path d="M58 104V90h20v14z"/>
+          <path d="M318 104V74h12v-8h16v8h10v30z"/>
+          <path d="M288 104V91h17v13z"/>
+        </g>
+        <!-- Tier 2+：铁皮护墙 -->
+        <g class="tier-g t-fence">
+          <rect x="8" y="90" width="374" height="14" fill="url(#corr)"/>
+          <path d="M8 90h374" stroke="#4a545a" stroke-width="1" fill="none"/>
+        </g>
+        <!-- Tier 2~3：风力发电机（缓慢旋转） -->
+        <g class="tier-g t-turbine">
+          <rect class="turbine-tower" x="95" y="62" width="2.5" height="42"/>
+          <g transform="translate(96.2 62)">
+            <g class="spin">
+              <rect class="turbine-blade" x="-1.2" y="-22" width="2.4" height="22"/>
+              <rect class="turbine-blade" x="-1.2" y="-22" width="2.4" height="22" transform="rotate(120)"/>
+              <rect class="turbine-blade" x="-1.2" y="-22" width="2.4" height="22" transform="rotate(240)"/>
+            </g>
+            <circle class="turbine-hub" r="2"/>
+          </g>
+          <rect class="turbine-tower" x="249" y="52" width="2.5" height="52"/>
+          <g transform="translate(250.2 52)">
+            <g class="spin slow">
+              <rect class="turbine-blade" x="-1.2" y="-22" width="2.4" height="22"/>
+              <rect class="turbine-blade" x="-1.2" y="-22" width="2.4" height="22" transform="rotate(120)"/>
+              <rect class="turbine-blade" x="-1.2" y="-22" width="2.4" height="22" transform="rotate(240)"/>
+            </g>
+            <circle class="turbine-hub" r="2"/>
+          </g>
+        </g>
+        <!-- Tier 2~3：温室顶棚 + 暖绿灯 -->
+        <g class="tier-g t-greenhouse">
+          <path class="gh-body" d="M204 104V88a26 16 0 0 1 52 0v16z"/>
+          <path d="M230 104V74M217 104V80M243 104V80" stroke="#3f6a47" stroke-width="1" fill="none"/>
+          <circle class="gh-lamp" cx="216" cy="93" r="2"/>
+          <circle class="gh-lamp l2" cx="244" cy="93" r="2"/>
+        </g>
+        <!-- Tier 3：高架电网 + 铁塔红灯 -->
+        <g class="tier-g t-pylon">
+          <path class="pylon-line" d="M44 104V36M36 50h16M38 64h12M40 78h8"/>
+          <path class="pylon-wire" d="M0 42Q22 52 36 50M0 56Q22 66 38 64"/>
+          <circle class="pylon-lamp" cx="44" cy="34" r="2.4"/>
+        </g>
+        <!-- Tier 3：探照灯慢扫 -->
+        <g class="tier-g t-searchlight">
+          <rect x="109" y="78" width="2" height="26" fill="#3a4654"/>
+          <g transform="translate(110 78)">
+            <g class="beam-sweep">
+              <path class="search-cone" d="M0 0L58 -22L64 -6z"/>
+            </g>
+            <circle class="search-lamp" r="2.6"/>
+          </g>
+        </g>
+        <!-- Tier 3：武装皮卡剪影 -->
+        <g class="tier-g t-pickup">
+          <path class="pickup-body" d="M236 104v-9h16l7-9h20l9 9h10v9z"/>
+          <rect x="252" y="88" width="9" height="2" fill="#3a4654"/>
+          <circle class="pickup-wheel" cx="248" cy="104" r="5"/>
+          <circle class="pickup-wheel" cx="284" cy="104" r="5"/>
+        </g>
+        <!-- Tier 4+：地下掩体（防爆门 + 荧光管线 + 雷达碟） -->
+        <g class="tier-g t-bunker">
+          <path class="bunker-body" d="M150 104V84a10 10 0 0 1 10-10h80a10 10 0 0 1 10 10v20z"/>
+          <rect class="bunker-door" x="182" y="82" width="26" height="22"/>
+          <path class="bunker-door-bar" d="M182 90h26M182 97h26"/>
+          <path class="pipe-flow" d="M158 96h18M212 96h30"/>
+          <rect x="246" y="60" width="2" height="24" fill="#56665a"/>
+          <g transform="translate(247 60)">
+            <g class="radar-dish">
+              <path class="radar-arm" d="M-9 -4a10 10 0 0 1 18 0M0 0V-6"/>
+            </g>
+          </g>
+        </g>
+        <!-- Tier 5：巨型净水塔 -->
+        <g class="tier-g t-tower">
+          <path d="M40 104V58M72 104V58M40 58h32" stroke="#465266" stroke-width="1.5" fill="none"/>
+          <rect class="tower-tank" x="34" y="30" width="44" height="28"/>
+          <path d="M34 44h44" stroke="#4b6b7a" stroke-width="1" fill="none"/>
+        </g>
+        <!-- Tier 5：方舟舰体 -->
+        <g class="tier-g t-ark">
+          <path class="ark-hull" d="M120 104l-10-14 18-22h60l26 16 8 20z"/>
+          <rect class="ark-engine" x="124" y="100" width="150" height="4"/>
+        </g>
+        <!-- Tier 5：核聚变核心垂直光束 -->
+        <g class="tier-g t-beam">
+          <rect class="fusion-beam" x="196" y="0" width="8" height="104"/>
+          <circle class="fusion-core" cx="200" cy="102" r="7"/>
+        </g>
+        <!-- Tier 5：轨道信标星芒 -->
+        <g class="tier-g t-beacon">
+          <g transform="translate(352 44)">
+            <g class="beacon-star">
+              <path d="M0 -9L2 -2 9 0 2 2 0 9 -2 2 -9 0 -2 -2z" fill="#fff6d8"/>
+            </g>
+            <circle class="beacon-core" r="2"/>
+          </g>
+        </g>
+        <!-- 营地帐篷（Tier 1~3） -->
+        <g class="tier-g t-tent">
+          <path class="tent-body" d="M118 104l24-30 24 30z"/>
+          <path class="tent-door" d="M136 104l6-15 6 15z"/>
+        </g>
+        <!-- 地面 -->
+        <rect class="sc-ground" x="0" y="104" width="390" height="28"/>
+        <path class="sc-ground-line" d="M0 104h390"/>
+        <!-- 篝火 -->
+        <g class="sc-fire">
+          <ellipse class="fire-glow" cx="200" cy="100" rx="34" ry="15"/>
+          <rect class="fire-log" x="189" y="100" width="22" height="4"/>
+          <g transform="translate(200 100)">
+            <path class="fire-f f1" d="M-6 0c0-9 3-13 6-18 3 5 6 9 6 18z"/>
+            <path class="fire-f f2" d="M-4 0c0-6 2-9 4-12 2 3 4 6 4 12z"/>
+            <path class="fire-f f3" d="M-2 0c0-3 1-5 2-7 1 2 2 4 2 7z"/>
+          </g>
+        </g>
+      </svg>
       <div class="scene-ground">
-        <div class="fire-glow"></div>
-        <div class="campfire"><i class="f1"></i><i class="f2"></i><i class="f3"></i></div>
         <div class="folk" id="scene-folk" aria-hidden="true"></div>
       </div>
       <div class="scene-hud">
@@ -78,22 +206,22 @@
     <main id="panel-host" class="panel-host">
       <section id="tab-camp" class="tab-panel" data-tab="camp" aria-label="营地">
         <div class="panel">
-          <div class="panel-title"><span>🏕️ 营地后勤</span><span class="panel-sub" id="camp-phase-sub"></span></div>
+          <div class="panel-title"><span><span class="ico-slot" data-icon="camp"></span>营地后勤</span><span class="panel-sub" id="camp-phase-sub"></span></div>
           <div class="supply-cards" id="supply-cards"></div>
           <div class="camp-actions">
-            <button id="btn-auto-balance" class="btn small" type="button">⚖️ 一键均衡人力</button>
+            <button id="btn-auto-balance" class="btn small" type="button"><span class="ico-slot" data-icon="scale"></span>一键均衡人力</button>
             <span class="hint" id="auto-balance-hint"></span>
           </div>
         </div>
 
         <div class="panel">
-          <div class="panel-title"><span>🧍 人力岗位</span><span class="panel-sub" id="jobs-sub">人口 4</span></div>
+          <div class="panel-title"><span><span class="ico-slot" data-icon="people"></span>人力岗位</span><span class="panel-sub" id="jobs-sub">人口 4</span></div>
           <div id="jobs-list" class="jobs"></div>
         </div>
 
         <div class="panel">
           <div class="panel-title">
-            <span>🏗️ 营地建筑</span>
+            <span><span class="ico-slot" data-icon="hammer"></span>营地建筑</span>
             <span class="buy-switch" id="buy-switch" role="group" aria-label="购买数量切换">
               <button type="button" data-buy="x1" class="on">×1</button>
               <button type="button" data-buy="x10">×10</button>
@@ -104,60 +232,69 @@
         </div>
 
         <div class="panel">
-          <div class="panel-title"><span>📟 营地日志</span><span class="panel-sub">最近 40 条</span></div>
+          <div class="panel-title"><span><span class="ico-slot" data-icon="terminal"></span>营地日志</span><span class="panel-sub">最近 40 条</span></div>
           <div id="log-list" class="log" aria-live="polite"></div>
         </div>
       </section>
 
       <section id="tab-squad" class="tab-panel" data-tab="squad" aria-label="小队" hidden>
         <div class="panel">
-          <div class="panel-title"><span>🎯 废土小队</span><span class="panel-sub" id="squad-sub"></span></div>
-          <div id="squad-members" class="squad-members"></div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-title"><span>🗺️ 区域与层数</span><span class="panel-sub" id="combat-mode-sub"></span></div>
+          <div class="panel-title"><span><span class="ico-slot" data-icon="map"></span>区域与层数</span><span class="panel-sub" id="combat-mode-sub"></span></div>
           <div id="zone-list" class="zone-list"></div>
           <div id="floor-list" class="floor-list" role="group" aria-label="层数选择"></div>
           <div class="combat-row">
-            <label class="toggle"><input type="checkbox" id="chk-auto-advance"><span>⏩ 自动推进下一层/区域</span></label>
+            <label class="toggle"><input type="checkbox" id="chk-auto-advance"><span>自动推进下一层/区域</span></label>
             <span class="hint" id="auto-advance-hint"></span>
           </div>
           <div id="combat-status" class="combat-status"></div>
           <div id="enemy-list" class="enemy-list"></div>
           <div id="party-hp" class="party-hp"></div>
+          <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
         </div>
 
         <div class="panel">
-          <div class="panel-title"><span>📈 每小时收益预估</span><span class="panel-sub" id="estimate-sub">每 3 秒刷新</span></div>
+          <div class="panel-title"><span><span class="ico-slot" data-icon="chart"></span>每小时收益预估</span><span class="panel-sub" id="estimate-sub">每 3 秒刷新</span></div>
+          <div class="hourly-gauge" id="hourly-gauge">
+            <div class="hg-dial" id="hg-dial" aria-hidden="true"></div>
+            <div class="hg-main">
+              <div class="hg-lbl">击杀 / 小时</div>
+              <div class="hg-val" id="hg-val">—</div>
+              <div class="hg-sub" id="hg-sub">—</div>
+            </div>
+          </div>
           <div id="hourly-estimate" class="hourly-grid"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title"><span><span class="ico-slot" data-icon="squad"></span>废土小队</span><span class="panel-sub" id="squad-sub"></span></div>
+          <div id="squad-members" class="squad-members"></div>
         </div>
       </section>
 
       <section id="tab-gear" class="tab-panel" data-tab="gear" aria-label="装备" hidden>
         <div class="panel">
-          <div class="panel-title"><span>🎒 装备与芯片</span><span class="panel-sub" id="gear-sub"></span></div>
+          <div class="panel-title"><span><span class="ico-slot" data-icon="gear"></span>装备与芯片</span><span class="panel-sub" id="gear-sub"></span></div>
           <div class="camp-actions">
-            <button id="btn-equip-best" class="btn primary" type="button">⚡ 一键穿戴最强</button>
-            <button id="btn-dismantle-junk" class="btn small" type="button">♻️ 分解次品装备</button>
+            <button id="btn-equip-best" class="btn primary" type="button"><span class="ico-slot" data-icon="up"></span>一键穿戴最强</button>
+            <button id="btn-dismantle-junk" class="btn small" type="button"><span class="ico-slot" data-icon="recycle"></span>分解次品装备</button>
           </div>
           <div id="auto-dismantle" class="auto-dismantle"></div>
         </div>
 
         <div class="panel">
-          <div class="panel-title"><span>🛡️ 队员装备栏</span><span class="panel-sub">芯片可强化 +1 ~ +10</span></div>
+          <div class="panel-title"><span><span class="ico-slot" data-icon="armor"></span>队员装备栏</span><span class="panel-sub">芯片可强化 +1 ~ +10</span></div>
           <div id="member-gear" class="member-gear"></div>
         </div>
 
         <div class="panel">
-          <div class="panel-title"><span>📦 背包</span><span class="panel-sub" id="inventory-sub"></span></div>
+          <div class="panel-title"><span><span class="ico-slot" data-icon="crate"></span>背包</span><span class="panel-sub" id="inventory-sub"></span></div>
           <div id="inventory-list" class="inventory-list"></div>
         </div>
       </section>
 
       <section id="tab-tech" class="tab-panel" data-tab="tech" aria-label="科技" hidden>
         <div class="panel">
-          <div class="panel-title"><span>🔬 科技树</span><span class="panel-sub" id="tech-sub"></span></div>
+          <div class="panel-title"><span><span class="ico-slot" data-icon="tech"></span>科技树</span><span class="panel-sub" id="tech-sub"></span></div>
           <div class="hint">科技只在本轮生效；大迁徙后重置（「文明残卷」天赋可保留最近 3 项）。</div>
         </div>
         <div id="tech-branches" class="tech-branches"></div>
@@ -165,24 +302,24 @@
 
       <section id="tab-prestige" class="tab-panel" data-tab="prestige" aria-label="迁徙" hidden>
         <div class="panel prestige-panel">
-          <div class="panel-title"><span>☄️ 大迁徙</span><span class="panel-sub" id="prestige-sub"></span></div>
-          <p class="flavor">方舟已备好火种。带领营地驶向下一轮纪元，重置本轮资源、建筑、科技与小队进度，换取永久保留的辐尘核心、车队天赋、成就与图鉴。</p>
+          <div class="panel-title"><span><span class="ico-slot" data-icon="prestige"></span>大迁徙</span><span class="panel-sub" id="prestige-sub"></span></div>
+          <p class="flavor">方舟已备好火种：重置本轮资源、建筑、科技与小队进度，换取永久保留的辐尘核心、车队天赋、成就与图鉴。</p>
           <div id="prestige-reqs" class="prestige-reqs"></div>
           <div class="prestige-reward">
             <div>迁徙可得：<strong id="prestige-dust">0</strong> 枚 ☢️ 辐尘核心</div>
             <div class="hint" id="prestige-bonus"></div>
           </div>
-          <button id="btn-prestige" class="btn primary wide" type="button">☄️ 启动大迁徙</button>
+          <button id="btn-prestige" class="btn primary wide" type="button"><span class="ico-slot" data-icon="prestige"></span><span id="btn-prestige-txt">启动大迁徙</span></button>
         </div>
 
         <div class="panel">
-          <div class="panel-title"><span>🚚 车队天赋树</span><span class="panel-sub" id="talents-sub"></span></div>
+          <div class="panel-title"><span><span class="ico-slot" data-icon="star"></span>车队天赋树</span><span class="panel-sub" id="talents-sub"></span></div>
           <div class="hint" id="talents-dust-hint"></div>
           <div id="talents-list" class="talents-list"></div>
         </div>
 
         <div class="panel">
-          <div class="panel-title"><span>🏅 成就与图鉴</span><span class="panel-sub" id="ach-sub"></span></div>
+          <div class="panel-title"><span><span class="ico-slot" data-icon="medal"></span>成就与图鉴</span><span class="panel-sub" id="ach-sub"></span></div>
           <div id="achievements-list" class="achievements-list"></div>
         </div>
       </section>
@@ -190,17 +327,17 @@
 
     <!-- 底部 Tab 导航 -->
     <nav class="tabbar" id="tabbar" aria-label="主导航">
-      <button type="button" class="tab-btn on" data-tab="camp"><span class="tab-ico">🏕️</span><span>营地</span></button>
-      <button type="button" class="tab-btn" data-tab="squad"><span class="tab-ico">🎯</span><span>小队</span></button>
-      <button type="button" class="tab-btn" data-tab="gear"><span class="tab-ico">🎒</span><span>装备</span></button>
-      <button type="button" class="tab-btn" data-tab="tech"><span class="tab-ico">🔬</span><span>科技</span></button>
-      <button type="button" class="tab-btn" data-tab="prestige"><span class="tab-ico">☄️</span><span>迁徙</span></button>
+      <button type="button" class="tab-btn on" data-tab="camp"><span class="tab-ico" data-icon="camp"></span><span>营地</span></button>
+      <button type="button" class="tab-btn" data-tab="squad"><span class="tab-ico" data-icon="squad"></span><span>小队</span></button>
+      <button type="button" class="tab-btn" data-tab="gear"><span class="tab-ico" data-icon="gear"></span><span>装备</span></button>
+      <button type="button" class="tab-btn" data-tab="tech"><span class="tab-ico" data-icon="tech"></span><span>科技</span></button>
+      <button type="button" class="tab-btn" data-tab="prestige"><span class="tab-ico" data-icon="prestige"></span><span>迁徙</span></button>
     </nav>
   </div>
 
-  <!-- 轻提示 -->
-  <div id="toast-host" class="toast-host" aria-live="polite"></div>
-  <!-- 模态框根节点 -->
+  <!-- 轻提示（ARIA live region，容器常驻） -->
+  <div id="toast-host" class="toast-host" role="region" aria-label="系统通知" aria-live="polite"></div>
+  <!-- 模态框根节点（原生 <dialog> 由 js/ui/modals.js 创建） -->
   <div id="modal-root"></div>
 
   <noscript><div style="padding:20px;color:#cfc9b8">《废土拾荒》需要启用 JavaScript 才能运行。</div></noscript>

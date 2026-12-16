@@ -375,7 +375,7 @@ async function main() {
       return { reqs, dust, disabled: btn.disabled, btnText: btn.textContent, talents, premiumCount: st.prestigeCount, achDone, codex: document.querySelector('.codex-line')?.textContent || '' };
     })()`);
     check('迁徙页：4 项里程碑未达成时按钮禁用并展示辐尘预览', prest.reqs.length === 4 && prest.disabled === true && prest.btnText.includes('达成全部里程碑'), `需求：${prest.reqs.length} 项`);
-    check('迁徙页：车队天赋 10 项带辐尘价格，成就与图鉴已渲染', prest.talents.length === 10 && prest.talents.every(t => t.includes('💠')) && prest.codex.includes('图鉴'), `${prest.talents.length} 项天赋`);
+    check('迁徙页：车队天赋 10 项带辐尘价格，成就与图鉴已渲染', prest.talents.length === 10 && prest.talents.every(t => t.includes('☢️')) && prest.codex.includes('图鉴'), `${prest.talents.length} 项天赋`);
 
     // 保存最终截图证据（tests 输出目录：docs/smoke/）
     console.log('\n── 截图证据 ──');

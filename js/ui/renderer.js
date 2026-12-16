@@ -20,8 +20,12 @@ import {
 import { getMemberStats, getSquadStats, estimateSquadHourly, ensureHp } from '../engine/combat.js';
 import { checkPrestige, calcDustGain, getTalentStateList, getTechTreeState } from '../engine/game.js';
 import * as fmt from './format.js';
+import { icon as svgIcon, setIcon } from './icons.js';
 
-const { fmt: fnum, fmtStock, fmtRate, fmtPct, fmtDuration, fmtCooldown, itemStatsText, slotIcon, slotName } = fmt;
+const { fmt: fnum, fmtStock, fmtRate, fmtPct, fmtDuration, fmtCooldown, itemStatsText, slotName } = fmt;
+
+// 科技分支图标（配置里的 Emoji 统一替换为内联 SVG）
+const BRANCH_ICON = { logistics: 'crate', industry: 'parts', tactics: 'crosshair', automation: 'scan' };
 
 let handlers = { onAction: () => null, openInbox: () => {}, openSettings: () => {}, toggleSound: () => {} };
 let activeTab = 'camp';
@@ -111,6 +115,7 @@ export function initRenderer(h) {
     btnInbox: document.getElementById('btn-inbox'),
     inboxBadge: document.getElementById('inbox-badge'),
     btnSound: document.getElementById('btn-sound'),
+    soundIco: document.getElementById('sound-ico'),
     btnSettings: document.getElementById('btn-settings'),
     resourceBar: document.getElementById('resource-bar'),
     supplyLine: document.getElementById('supply-line'),
@@ -135,6 +140,10 @@ export function initRenderer(h) {
     partyHp: document.getElementById('party-hp'),
     estimateSub: document.getElementById('estimate-sub'),
     hourlyEstimate: document.getElementById('hourly-estimate'),
+    hgVal: document.getElementById('hg-val'),
+    hgSub: document.getElementById('hg-sub'),
+    hgDial: document.getElementById('hg-dial'),
+    fxLayer: document.getElementById('fx-layer'),
     gearSub: document.getElementById('gear-sub'),
     btnEquipBest: document.getElementById('btn-equip-best'),
     btnDismantleJunk: document.getElementById('btn-dismantle-junk'),
@@ -149,6 +158,7 @@ export function initRenderer(h) {
     prestigeDust: document.getElementById('prestige-dust'),
     prestigeBonus: document.getElementById('prestige-bonus'),
     btnPrestige: document.getElementById('btn-prestige'),
+    btnPrestigeTxt: document.getElementById('btn-prestige-txt'),
     talentsSub: document.getElementById('talents-sub'),
     talentsDustHint: document.getElementById('talents-dust-hint'),
     talentsList: document.getElementById('talents-list'),
@@ -174,7 +184,7 @@ function buildResourceBar() {
     const cell = make('div', 'res');
     cell.dataset.res = key;
     const head = make('div', 'res-head');
-    head.appendChild(make('span', 'res-icon', meta.icon));
+    head.appendChild(svgIcon(`res_${key}`, 'res-ico'));
     head.appendChild(make('span', 'res-lbl', meta.name));
     const val = make('div', 'res-val', '0');
     const rate = make('div', 'res-rate', '');
@@ -188,9 +198,9 @@ function buildResourceBar() {
 function buildSupplyLine() {
   for (const key of ['food', 'water', 'power']) {
     const chip = make('span', 'supply-chip');
-    const icon = make('span', '', RESOURCES[key].icon);
+    chip.appendChild(svgIcon(`res_${key}`));
     const txt = make('span', '', '');
-    chip.append(icon, txt);
+    chip.appendChild(txt);
     els.supplyLine.appendChild(chip);
     refs.supplies[key] = { chip, txt };
   }
@@ -200,6 +210,7 @@ function buildSupplyLine() {
 
 function renderResources(state, rates, mods) {
   const phase = getPhase(state);
+  let visibleCount = 0;
   for (const key of RESOURCE_ORDER) {
     const r = refs.resources[key];
     const meta = RESOURCES[key];
@@ -210,7 +221,8 @@ function renderResources(state, rates, mods) {
       if (vis) { r.cell.classList.add('res-unlocked'); }
     }
     if (!vis) continue;
-    let val, rateTxt = '', rateCls = 'rate';
+    visibleCount++;
+    let val, rateTxt = '', rateCls = 'res-rate';
     if (key === 'survivors') {
       val = String(state.survivors);
       rateTxt = `闲置 ${idleSurvivors(state)} 人`;
@@ -241,6 +253,8 @@ function renderResources(state, rates, mods) {
     }
     setClass(r.cell, cls);
   }
+  // 可见资源数 → 网格列数（无孤儿留白；列数由 CSS 按 data-count 与 @container 决定）
+  setDataset(els.resourceBar, 'count', String(visibleCount));
   // 补给档位条
   for (const key of ['food', 'water', 'power']) {
     const ref = refs.supplies[key];
@@ -272,24 +286,42 @@ function metaName(key) { return RESOURCES[key]?.name || key; }
 
 // ===== 营地 Tab =====
 function buildCamp() {
-  // 补给卡片
+  // 补给卡片：紧凑横条结构（净速率 / 见底时间 / 产·耗·存），零折行零截断
   for (const key of ['food', 'water', 'power']) {
     const card = make('div', 'supply-card');
     const head = make('div', 'sc-head');
-    head.appendChild(make('span', '', `${RESOURCES[key].icon} ${RESOURCES[key].name}`));
-    const stateEl = make('span', 'sc-state', '充足');
+    head.appendChild(svgIcon(`res_${key}`, 'sc-ico'));
+    head.appendChild(make('span', 'sc-name', RESOURCES[key].name));
+    const stateEl = make('span', 'sc-state', '');
     head.appendChild(stateEl);
-    const main = make('div', 'sc-main', '');
-    const sub = make('div', 'sc-sub', '');
+    const main = make('div', 'sc-main');
+    const net = make('span', 'sc-net', '');
+    const sep = make('span', 'sc-sep', '');
+    const eta = make('span', 'sc-eta', '');
+    main.append(net, sep, eta);
+    const sub = make('div', 'sc-sub');
+    const mkKv = (label) => {
+      const kv = make('span', 'sc-kv');
+      kv.appendChild(make('i', '', label));
+      const b = make('b', '', '');
+      kv.appendChild(b);
+      sub.appendChild(kv);
+      return b;
+    };
+    const prodB = mkKv('产');
+    const consB = mkKv('耗');
+    const stockB = mkKv('存');
     card.append(head, main, sub);
     els.supplyCards.appendChild(card);
-    refs.cards[key] = { card, stateEl, main, sub, active: true };
+    refs.cards[key] = { card, stateEl, main, net, sep, eta, prodB, consB, stockB };
   }
   // 岗位
   for (const job of JOBS) {
     const meta = JOB_META[job];
     const row = make('div', 'job');
-    row.appendChild(make('div', 'job-icon', meta.icon));
+    const iconBox = make('div', 'job-icon');
+    iconBox.appendChild(svgIcon(`job_${job}`));
+    row.appendChild(iconBox);
     const info = make('div', 'job-info');
     const name = make('div', 'job-name');
     name.appendChild(make('span', '', meta.name));
@@ -321,7 +353,8 @@ function buildCamp() {
     const row = make('div', 'bld');
     row.dataset.building = def.id;
     row.hidden = true;
-    const icon = make('div', 'bld-icon', def.icon);
+    const icon = make('div', 'bld-icon');
+    icon.appendChild(svgIcon(`bld_${def.id}`));
     const main = make('div', 'bld-main');
     const name = make('div', 'bld-name');
     name.appendChild(make('span', '', def.name));
@@ -335,7 +368,7 @@ function buildCamp() {
     const parts = {};
     for (const k of Object.keys(def.costBase)) {
       const sp = make('span', '', '');
-      sp.appendChild(document.createTextNode((RESOURCES[k]?.icon || '') + ' '));
+      sp.appendChild(svgIcon(`res_${k}`));
       const b = make('b', '', '0');
       sp.appendChild(b);
       cost.appendChild(sp);
@@ -376,26 +409,39 @@ function renderCamp(state, mods, rates) {
     if (key === 'power' && !rates.tiers.powerActive) {
       setClass(ref.card, 'supply-card');
       setText(ref.stateEl, '未启用');
-      setText(ref.main, 'Phase 2 建设风能电站后启用');
-      setText(ref.sub, '零件加工厂 / 科研站 / 整备室需要电力');
+      setText(ref.net, 'Phase 2 建设风能电站后启用');
+      setText(ref.sep, '');
+      setText(ref.eta, '');
+      setText(ref.prodB, '—');
+      setText(ref.consB, '—');
+      setText(ref.stockB, fmtStock(state.resources.power || 0, false));
       continue;
     }
     const tier = rates.tiers[key];
     const info = SUPPLY_LABELS[tier] || SUPPLY_LABELS[1];
     const tierCls = tier >= 1 ? 'full' : tier >= 0.5 ? 'tight' : 'dry';
     setClass(ref.card, `supply-card ${tierCls}`);
-    setText(ref.stateEl, `${info.icon} ${info.name} ${Math.round(tier * 100)}%`);
+    setText(ref.stateEl, `${info.name} ${Math.round(tier * 100)}%`);
     const prod = rates.base.prod[key] || 0;
     const cons = rates.base.cons[key] || 0;
     const net = rates.prod[key] - cons;
     const stock = state.resources[key] || 0;
+    setText(ref.net, `净 ${fmtRate(net)}`);
     if (net < 0) {
       const secs = cons > 0 ? (stock / Math.max(1e-9, cons - rates.prod[key])) : 0;
-      setText(ref.main, `净 ${fmtRate(net)} · 约 ${secs < 3600 ? Math.max(0, Math.round(secs)) + 's' : (secs / 3600).toFixed(1) + 'h'} 后见底`);
+      setText(ref.sep, ' · ');
+      setText(ref.eta, `约 ${secs < 3600 ? Math.max(0, Math.round(secs)) + 's' : (secs / 3600).toFixed(1) + 'h'} 后见底`);
+      setClass(ref.eta, 'sc-eta');
     } else {
-      setText(ref.main, `净 ${fmtRate(net)}`);
+      setText(ref.sep, net > 1e-6 ? ' · ' : '');
+      setText(ref.eta, net > 1e-6 ? '持续盈余' : '');
+      setClass(ref.eta, 'sc-eta ok');
     }
-    setText(ref.sub, `产 ${fmtRate(prod)} · 耗 ${fmtRate(cons)} · 存 ${fmtStock(stock, false)}`);
+    setText(ref.prodB, prod > 1e-9 ? fmtRate(prod) : '0/s');
+    setClass(ref.prodB, prod > 1e-9 ? 'pos' : '');
+    setText(ref.consB, cons > 1e-9 ? fmtRate(-cons) : '0/s');
+    setClass(ref.consB, cons > 1e-9 ? 'neg' : '');
+    setText(ref.stockB, fmtStock(stock, false));
   }
   // 自动均衡按钮
   setDisabled(els.btnAutoBalance, !mods.autoBalance);
@@ -408,7 +454,7 @@ function renderCamp(state, mods, rates) {
     const n = state.jobs[job] || 0;
     const out = getJobDisplayOutput(state, job, { mods, eff: rates.eff });
     const outTxt = Object.keys(out).length
-      ? Object.entries(out).map(([k, v]) => `${RESOURCES[k]?.icon || ''}${RESOURCES[k]?.name || k} +${fmtRate(v).replace('+', '')}`).join(' · ')
+      ? Object.entries(out).map(([k, v]) => `${RESOURCES[k]?.name || k} +${fmtRate(v).replace('+', '')}`).join(' · ')
       : '当前阶段无产出';
     setText(ref.num, String(n));
     setText(ref.cntTag, `×${n}`);
@@ -442,16 +488,16 @@ function renderCamp(state, mods, rates) {
     const consumeKeys = Object.keys(def.consume || {});
     const outParts = [];
     if (prodKeys.length) {
-      outParts.push(`${lv > 0 ? '当前产出' : '每级产出'} ` + prodKeys.map(k => `${RESOURCES[k]?.icon || ''}${RESOURCES[k]?.name || k} +${fmtRate(out[k]).replace('+', '')}`).join(' · '));
+      outParts.push(`${lv > 0 ? '当前产出' : '每级产出'} ` + prodKeys.map(k => `${RESOURCES[k]?.name || k} +${fmtRate(out[k]).replace('+', '')}`).join(' · '));
     } else {
       outParts.push(def.id === 'ark' ? '每级：全局营地与小队产出 +25% · 迁徙辐尘 +15%' : '无直接产出');
     }
     if (consumeKeys.length) {
       const lvMul = lv > 0 ? lv : 1;
-      outParts.push(`耗能 ` + consumeKeys.map(k => `${RESOURCES[k]?.icon || '⚡'}${fmtRate((def.consume[k] || 0) * lvMul).replace('+', '')}`).join(' · '));
+      outParts.push(`耗能 ` + consumeKeys.map(k => `${RESOURCES[k]?.name || k} ${fmtRate((def.consume[k] || 0) * lvMul).replace('+', '')}`).join(' · '));
     }
     if (def.squadBonusPerLv && lv > 0) outParts.push(`整备室加成 +${Math.round(def.squadBonusPerLv * lv * 100)}%`);
-    if (mods.autoFarm && def.manualBoost) outParts.push('🤖 自动化托管中（等效 ×1.5）');
+    if (mods.autoFarm && def.manualBoost) outParts.push('自动化托管中（等效 ×1.5）');
     setText(ref.out, outParts.join(' ｜ '));
     // 价格
     const total = q.total;
@@ -535,11 +581,10 @@ function renderLog(state) {
 // ===== 小队 Tab =====
 function buildSquad() {
   // 队员卡片（4 槽位常驻，隐藏未解锁）
-  const classTags = { ranger: '高攻暴击', tank: '吸伤肉盾', scavenger: '掉落加成', medic: '治疗续航' };
   for (let i = 0; i < 4; i++) {
     const card = make('div', 'member');
     const head = make('div', 'member-head');
-    const avatar = make('div', 'member-avatar', '🔫');
+    const avatar = make('div', 'member-avatar');
     const idBox = make('div', 'member-id');
     const nameRow = make('div', 'member-name');
     const name = make('span', '', `队员 ${i + 1}`);
@@ -564,7 +609,9 @@ function buildSquad() {
       b.dataset.action = 'changeClass';
       b.dataset.cls = clsId;
       b.dataset.memberSlot = String(i);
-      b.appendChild(make('span', 'cb-ico', c.icon));
+      const icoBox = make('span', 'cb-ico');
+      icoBox.appendChild(svgIcon(`cls_${clsId}`));
+      b.appendChild(icoBox);
       b.appendChild(make('span', '', c.short || c.name.slice(0, 2)));
       b.title = `${c.name}：${c.desc}`;
       switchRow.appendChild(b);
@@ -585,7 +632,9 @@ function buildSquad() {
     btn.dataset.action = 'selectZone';
     btn.dataset.zone = String(idx);
     const tier = make('span', 'zb-tier', `T${z.tier}`);
-    const name = make('span', 'zb-name', `${z.icon} ${z.name}`);
+    const name = make('span', 'zb-name');
+    name.appendChild(svgIcon(`zone_${z.id}`));
+    name.appendChild(document.createTextNode(z.name));
     const status = make('span', 'zb-status', '');
     btn.append(tier, name, status);
     btn.title = `${z.name}（T${z.tier}）：${z.desc}`;
@@ -602,34 +651,48 @@ function buildSquad() {
     els.floorList.appendChild(btn);
     refs.floors[f] = btn;
   }
+  // 战斗状态条（文本 + 进度条，仅创建一次）
+  els.combatStatus.textContent = '';
+  const csText = make('div', 'cs-text', '');
+  const csBar = make('span', 'cs-bar');
+  const csFill = make('i', '');
+  csBar.appendChild(csFill);
+  els.combatStatus.append(csText, csBar);
+  refs.combatStatus = { text: csText, bar: csBar, fill: csFill };
   // 敌人行（最多 4 个）
   for (let i = 0; i < 4; i++) {
     const row = make('div', 'enemy-row');
     row.hidden = true;
-    const icon = make('span', 'er-icon', '👾');
-    const name = make('span', 'er-name', '');
+    const iconBox = make('span', 'er-icon');
+    const nameBox = make('span', 'er-name');
+    const tag = make('span', 'er-tag', '');
+    const nameTxt = make('span', 'er-name-txt', '');
+    nameBox.append(tag, nameTxt);
+    const barWrap = make('span', 'er-bar');
     const bar = make('span', 'hpbar enemy');
     const fill = make('i', '');
     bar.appendChild(fill);
     const num = make('span', 'hp-num', '');
-    row.append(icon, name, bar, num);
+    barWrap.append(bar, num);
+    row.append(iconBox, nameBox, barWrap);
     els.enemyList.appendChild(row);
-    refs.enemies.push({ row, icon, name, fill, num });
+    refs.enemies.push({ row, icon: iconBox, tag, name: nameTxt, fill, num, prevHp: -1, prevMax: -1 });
   }
   // 小队血条
   for (let i = 0; i < 4; i++) {
     const item = make('span', 'ph-item');
     item.hidden = true;
-    const nm = make('span', '', '');
+    const ico = make('span', 'ph-ico');
+    const nm = make('span', 'ph-name', '');
     const bar = make('span', 'hpbar ally');
     const fill = make('i', '');
     bar.appendChild(fill);
-    const num = make('span', '', '0');
-    item.append(nm, bar, num);
+    const num = make('span', 'ph-num', '');
+    item.append(ico, nm, bar, num);
     els.partyHp.appendChild(item);
-    refs.partyHp.push({ item, nm, fill, num });
+    refs.partyHp.push({ item, ico, nm, fill, num });
   }
-  // 每小时预估 6 格
+  // 每小时预估 6 格（仪器表盘样式）
   const cells = [
     ['击杀/h', 'killsPerHour'], ['废料/h', 'scrapPerHour'], ['芯片/h', 'chipsPerHour'],
     ['零件/h', 'partsPerHour'], ['数据/h', 'dataPerHour'], ['装备/h', 'itemsPerHour'],
@@ -638,14 +701,18 @@ function buildSquad() {
     const box = make('div', 'hourly-item');
     box.appendChild(make('div', 'hi-lbl', lbl));
     const val = make('div', 'hi-val', '—');
-    box.appendChild(val);
+    const meter = make('span', 'hi-meter');
+    const mfill = make('i', '');
+    meter.appendChild(mfill);
+    box.append(val, meter);
     els.hourlyEstimate.appendChild(box);
-    refs.hourly.push({ box, val, key });
+    refs.hourly.push({ box, val, mfill, key });
   }
 }
 
-function renderSquad(state, mods) {
+function renderSquad(state, mods, rates) {
   const sq = getSquadStats(state, mods);
+  const squadBaseAtk = sq.atk || 0;
   setText(els.squadSub, `${state.squad.members.length}/4 人 · 战力 ${fmtNumPlain(sq.power)} · 击杀 ${Math.floor(state.runStats.kills)}`);
   ensureHp(state);
   for (let i = 0; i < 4; i++) {
@@ -657,7 +724,7 @@ function renderSquad(state, mods) {
     }
     setHidden(ref.card, false);
     const st = getMemberStats(state, member, mods);
-    setText(ref.avatar, st.icon);
+    setIcon(ref.avatar, `cls_${st.cls}`);
     setText(ref.name, member.name);
     setText(ref.clsTag, `${st.clsName}`);
     setText(ref.desc, `${CLASSES[st.cls].desc}`);
@@ -689,7 +756,8 @@ function renderSquad(state, mods) {
     setClass(ref.btn, cls);
     setDisabled(ref.btn, !unlocked);
     const maxF = prog.maxFloorByZone[z] || 0;
-    setText(ref.status, !unlocked ? `🔒 ${zone.unlockText}` : cleared ? `✓ 已通关 · 最高 ${maxF} 层` : `第 ${maxF}/10 层 · 挑战 BOSS`);
+    setText(ref.status, !unlocked ? '未解锁' : cleared ? `已通关 · 最高 ${maxF} 层` : `第 ${maxF}/10 层 · 挑战 BOSS`);
+    setTitle(ref.btn, `${zone.name}（T${zone.tier}）：${zone.desc}｜解锁条件：${zone.unlockText}`);
   }
   // 层数
   const zoneIdx = prog.zone;
@@ -711,37 +779,83 @@ function renderSquad(state, mods) {
   const autoUnlocked = !!mods.autoAdvance;
   setDisabled(els.chkAutoAdvance, !autoUnlocked);
   setChecked(els.chkAutoAdvance, autoUnlocked && state.settings.autoAdvance !== false);
-  if (!autoUnlocked) setText(els.autoAdvanceHint, '🔒 需科技「自动推进」（自动化分支 · 450 废料）');
+  if (!autoUnlocked) setText(els.autoAdvanceHint, '未解锁：需科技「自动推进」（自动化分支 · 450 废料）');
   else if (state.settings.autoAdvance === false) setText(els.autoAdvanceHint, '已解锁但已关闭：手动选层挂机');
   else setText(els.autoAdvanceHint, '已开启：清层自动推进；受挫会回退刷装备，战力 +8% 后再挑战');
-  // 战斗状态
+  // 战斗状态（文本 + 进度条）
   const c = state.combat;
   const zone = ZONES[zoneIdx];
   const isBoss = c.mode === 'fight' && c.boss || (c.mode === 'search' && curFloor === 10);
   let status = '';
+  let progress = 0;
+  let modeCls = 'combat-status fight';
   if (c.mode === 'fight') {
-    status = `⚔️ 自动战斗中 · 第 ${c.round || 0} 回合${c.boss ? ' · BOSS 战' : ` · 敌人 ${c.enemies.length}`} · 预计耗时 ${c.enemies.length ? Math.max(1, c.round || 0) + 's' : ''}`;
+    status = `自动战斗中 · 第 ${c.round || 0} 回合${c.boss ? ' · BOSS 战' : ` · 敌人 ${c.enemies.length}`} · 每回合 1s`;
+    progress = 0;
   } else if (c.mode === 'rest') {
-    status = `💤 全队撤回营地休整中 · ${Math.max(0, c.timer).toFixed(1)}s 后满血再出击（阵亡 0 人，全员存活）`;
+    const restSec = Math.max(2, +((rates.eff < 1 ? COMBAT_TIMING.restPenaltySec : COMBAT_TIMING.restSec) * mods.restMult).toFixed(2));
+    status = `全队撤回营地休整中 · ${Math.max(0, c.timer).toFixed(1)}s 后满血再出击（阵亡 0 人，全员存活）`;
+    progress = Math.max(0, Math.min(100, (1 - c.timer / restSec) * 100));
+    modeCls = 'combat-status rest';
   } else {
-    status = `🔍 搜刮中 · 下一场遭遇 ${Math.max(0, c.timer).toFixed(1)}s 后开始${curFloor === 10 ? ' · 第 10 层 BOSS 战' : ''}`;
+    status = `搜刮中 · 下一场遭遇 ${Math.max(0, c.timer).toFixed(1)}s 后开始${curFloor === 10 ? ' · 第 10 层 BOSS 战' : ''}`;
+    progress = Math.max(0, Math.min(100, (1 - c.timer / COMBAT_TIMING.searchSec) * 100));
+    modeCls = 'combat-status search';
   }
-  if (prog.blocked) status += ` ｜ 🧭 受挫回退刷装备中（战力 +8% 后自动再挑战）`;
-  setText(els.combatStatus, status);
+  if (prog.blocked) status += ` ｜ 受挫回退刷装备中（战力 +8% 后自动再挑战）`;
+  if (refs.combatStatus) {
+    setText(refs.combatStatus.text, status);
+    setStyle(refs.combatStatus.fill, 'width', `${progress.toFixed(1)}%`);
+    setHidden(refs.combatStatus.bar, c.mode === 'fight');
+  }
+  setClass(els.combatStatus, modeCls);
   setText(els.combatModeSub, `${zone.name} 第 ${curFloor} 层${curFloor === 10 ? ' · BOSS' : ''} · ${autoUnlocked && state.settings.autoAdvance !== false ? '自动推进' : '手动选层'}`);
   // 敌人
   const enemies = c.mode === 'fight' ? (c.enemies || []) : [];
   for (let i = 0; i < refs.enemies.length; i++) {
     const ref = refs.enemies[i];
     const e = enemies[i];
-    if (!e) { setHidden(ref.row, true); continue; }
+    if (!e) {
+      setHidden(ref.row, true);
+      ref.prevHp = -1;
+      ref.prevMax = -1;
+      continue;
+    }
     setHidden(ref.row, false);
     setClass(ref.row, 'enemy-row' + (e.boss ? ' boss' : ''));
-    setText(ref.icon, e.icon || '👾');
+    setIcon(ref.icon, e.boss ? 'crown' : 'skull');
+    setText(ref.tag, e.boss ? 'BOSS' : `T${zone.tier}`);
     setText(ref.name, e.name);
     const pct = e.maxHp > 0 ? Math.max(0, Math.min(100, (e.hp / e.maxHp) * 100)) : 0;
     setStyle(ref.fill, 'width', pct.toFixed(1) + '%');
     setText(ref.num, `${fmtNumPlain(Math.max(0, e.hp))}/${fmtNumPlain(e.maxHp)}`);
+    // 受击反馈：血量下降 → 闪烁 + 伤害飘字（暴击判定为「本轮伤害超过小队基础攻击总和」）
+    if (ref.prevMax === e.maxHp && ref.prevHp > e.hp + 1e-6) {
+      const dmg = ref.prevHp - e.hp;
+      const crit = dmg > squadBaseAtk * 1.05 && squadBaseAtk > 0;
+      flashRow(ref.row);
+      spawnFx(`${crit ? '暴击 ' : ''}-${fmtNumPlain(dmg)}`, crit ? 'crit' : '', ref.row);
+    }
+    ref.prevHp = e.hp;
+    ref.prevMax = e.maxHp;
+  }
+  // 击杀 / 掉落飘字（只在数值变化时触发，不重建任何列表）
+  const kills = Math.floor(state.runStats.kills || 0);
+  if (lastKillCount >= 0 && kills > lastKillCount) {
+    spawnFx(`击杀 +${kills - lastKillCount}`, 'kill', els.enemyList);
+  }
+  lastKillCount = kills;
+  const loot = c.lastLoot;
+  if (loot && loot.at !== lastLootAt) {
+    if (lastLootAt !== 0) {
+      const parts = [];
+      for (const k of Object.keys(loot.res || {})) {
+        if (loot.res[k] > 0.01) parts.push(`${RESOURCES[k]?.name || k} +${fmtNumPlain(loot.res[k])}`);
+      }
+      if (loot.items && loot.items.length) parts.push(`装备 ×${loot.items.length}`);
+      if (parts.length) spawnFx(parts.slice(0, 2).join(' · '), 'loot', els.partyHp);
+    }
+    lastLootAt = loot.at;
   }
   // 小队血条
   for (let i = 0; i < refs.partyHp.length; i++) {
@@ -752,9 +866,11 @@ function renderSquad(state, mods) {
     const st = getMemberStats(state, member, mods);
     const hp = c.hp[member.id];
     const cur = hp === undefined ? st.maxHp : hp;
-    setText(ref.nm, `${st.icon} ${member.name.slice(0, 2)} ${Math.max(0, Math.round(cur))}`);
+    setIcon(ref.ico, `cls_${st.cls}`);
+    setText(ref.nm, member.name.slice(0, 2));
     setStyle(ref.fill, 'width', `${st.maxHp > 0 ? Math.max(0, Math.min(100, (cur / st.maxHp) * 100)).toFixed(1) : 0}%`);
-    setText(ref.num, '');
+    setText(ref.num, `${fmtNumPlain(Math.max(0, Math.round(cur)))}`);
+    setClass(ref.item, 'ph-item' + (cur <= 0 ? ' down' : ''));
   }
   // 每小时预估（每 3 秒重算一次，动作后失效强制重算）
   const sig = squadEstimateSig(state);
@@ -764,17 +880,57 @@ function renderSquad(state, mods) {
     estAt = now; estSig = sig;
   }
   if (estCache) {
+    let maxV = 1;
+    for (const cell of refs.hourly) {
+      const v = Number(estCache[cell.key]);
+      if (Number.isFinite(v) && v > maxV) maxV = v;
+    }
     for (const cell of refs.hourly) {
       const v = estCache[cell.key];
       setText(cell.val, cell.key === 'itemsPerHour' ? (Number.isFinite(v) ? v.toFixed(1) : '0') : fmtNumPlain(v));
+      const num = Number(v);
+      setStyle(cell.mfill, 'width', `${Number.isFinite(num) && num > 0 ? Math.max(4, Math.min(100, (num / maxV) * 100)).toFixed(1) : 0}%`);
     }
     const sustainCls = estCache.sustain === '稳定farm' ? 'ok' : estCache.sustain === '偶有压力' ? 'warn' : 'danger';
     for (const cell of refs.hourly) {
       const isKillOrScrap = cell.key === 'killsPerHour' || cell.key === 'scrapPerHour';
       setClass(cell.val, 'hi-val' + (isKillOrScrap ? ' ' + sustainCls : ''));
     }
-    setText(els.estimateSub, `续航：${estCache.sustain} · ${Math.round(estCache.wipesPerHour)} 次团灭/h · 每 3 秒刷新`);
+    setText(els.estimateSub, '每 3 秒刷新');
+    setText(els.hgVal, `${fmtNumPlain(estCache.killsPerHour)}`);
+    setText(els.hgSub, `续航 ${estCache.sustain} · 团灭 ${Math.round(estCache.wipesPerHour)}/h`);
+    setStyle(els.hgDial, 'transform', `rotate(${estCache.sustain === '稳定farm' ? 0 : estCache.sustain === '偶有压力' ? 55 : 110}deg)`);
   }
+}
+
+// ===== 战斗临场感：受击闪烁 + 飘字（独立 fx 层，不重建任何核心列表） =====
+let lastKillCount = -1;
+let lastLootAt = 0;
+const reducedMotion = () => {
+  try {
+    return typeof window !== 'undefined' && window.matchMedia
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch (e) { return false; }
+};
+function flashRow(row) {
+  if (!row || reducedMotion()) return;
+  row.classList.remove('hit');
+  // 强制重排以重启动画（仅在受击瞬间执行，不在常规 tick 中）
+  void row.offsetWidth;
+  row.classList.add('hit');
+}
+function spawnFx(text, cls, anchor) {
+  const layer = els.fxLayer;
+  if (!layer || !anchor || !text) return;
+  if (layer.childElementCount >= 6) layer.removeChild(layer.firstElementChild);
+  const fx = make('div', `fx ${cls || ''}`.trim(), text);
+  const lr = layer.getBoundingClientRect();
+  const ar = anchor.getBoundingClientRect();
+  const left = Math.max(4, Math.min(lr.width - 70, ar.left - lr.left + ar.width * 0.55));
+  fx.style.left = `${left.toFixed(0)}px`;
+  fx.style.top = `${Math.max(0, ar.top - lr.top - 12).toFixed(0)}px`;
+  layer.appendChild(fx);
+  setTimeout(() => { if (fx.parentNode) fx.parentNode.removeChild(fx); }, 950);
 }
 
 function squadEstimateSig(state) {
@@ -859,7 +1015,7 @@ function renderGear(state, mods) {
       const maxed = chip.enh >= ENHANCE_MAX;
       const can = !maxed && (state.resources.chips || 0) >= cost;
       setDisabled(btn, !can);
-      setText(btn, maxed ? '已满 +10' : `强化 +${chip.enh + 1}（💠${cost}）`);
+      setText(ref.block.__chipTxt, maxed ? '已满 +10' : `强化 +${chip.enh + 1}（${cost}）`);
       setTitle(btn, maxed ? '芯片强化已达上限' : `消耗 ${cost} 强化芯片，芯片基础属性 +${(8 * (1 + (mods.enhancePowerMult - 1))).toFixed(0)}%`);
     }
   }
@@ -882,16 +1038,22 @@ function membersGearSig(state) {
 function buildMemberGearBlock(block, state, member, mods) {
   block.textContent = '';
   block.__chipBtn = null;
+  block.__chipTxt = null;
   const st = getMemberStats(state, member, mods);
   const title = make('div', 'mg-block-title');
-  title.appendChild(document.createTextNode(`${st.icon} ${member.name} `));
+  const mbIco = make('span', 'mb-ico');
+  mbIco.appendChild(svgIcon(`cls_${st.cls}`));
+  title.appendChild(mbIco);
+  title.appendChild(document.createTextNode(`${member.name} `));
   title.appendChild(make('span', 'mb-cls', st.clsName));
   block.appendChild(title);
   const grid = make('div', 'mg-slot-grid');
   for (const slot of SLOTS) {
     const it = member.gear[slot];
-    const row = make('div', 'mg-slot');
-    row.appendChild(make('span', 'ms-icon', slotIcon(slot)));
+    const row = make('div', it ? `mg-slot q${it.quality}` : 'mg-slot');
+    const iconBox = make('span', 'ms-icon');
+    iconBox.appendChild(svgIcon(`slot_${slot}`));
+    row.appendChild(iconBox);
     const info = make('div', 'ms-info');
     if (it) {
       const eff = getItemStats(it, mods.enhancePowerMult);
@@ -904,13 +1066,16 @@ function buildMemberGearBlock(block, state, member, mods) {
     row.appendChild(info);
     const actions = make('div', 'ms-actions');
     if (slot === 'chip' && it) {
-      const cost = chipEnhanceCost(it, mods.enhanceCostMult);
-      const btn = make('button', 'btn', '强化');
+      const btn = make('button', 'btn');
       btn.type = 'button';
       btn.dataset.action = 'enhance';
       btn.dataset.itemId = it.id;
+      btn.appendChild(svgIcon('res_chips'));
+      const txt = make('span', '', '强化');
+      btn.appendChild(txt);
       actions.appendChild(btn);
       block.__chipBtn = btn;
+      block.__chipTxt = txt;
     }
     row.appendChild(actions);
     grid.appendChild(row);
@@ -928,6 +1093,8 @@ function rebuildInventory(state, mods) {
   for (const it of inv) {
     const eff = getItemStats(it, mods.enhancePowerMult);
     const row = make('div', `inv-item q${it.quality}`);
+    const iconBox = make('div', 'inv-ico');
+    iconBox.appendChild(svgIcon(`slot_${it.slot}`));
     const main = make('div', 'inv-main');
     const nameRow = make('div', 'inv-name q' + it.quality, itemName(it));
     const stats = make('div', 'inv-stats', itemStatsText(it, eff));
@@ -941,18 +1108,20 @@ function rebuildInventory(state, mods) {
       if (it.slot === 'chip' && cur.enh < it.enh && itemScore(it, m.cls, mods.enhancePowerMult) >= itemScore(cur, m.cls, mods.enhancePowerMult)) { better = true; break; }
       if (itemScore(it, m.cls, mods.enhancePowerMult) > itemScore(cur, m.cls, mods.enhancePowerMult) + 1e-9) { better = true; break; }
     }
-    if (better) nameRow.appendChild(make('span', '', ' ▲'));
+    if (better) nameRow.appendChild(make('span', 'up', ' ▲'));
     const btnEquip = make('button', 'btn tiny ok', '穿戴');
     btnEquip.type = 'button';
     btnEquip.dataset.action = 'equip';
     btnEquip.dataset.itemId = it.id;
     actions.appendChild(btnEquip);
     if (it.slot === 'chip') {
-      const btnEnh = make('button', 'btn tiny', `强化+${it.enh + 1}`);
+      const btnEnh = make('button', 'btn tiny');
       btnEnh.type = 'button';
       btnEnh.dataset.action = 'enhance';
       btnEnh.dataset.itemId = it.id;
-      if (it.enh >= ENHANCE_MAX) { btnEnh.textContent = '满级'; btnEnh.disabled = true; }
+      btnEnh.appendChild(svgIcon('res_chips'));
+      btnEnh.appendChild(make('span', '', `强化+${it.enh + 1}`));
+      if (it.enh >= ENHANCE_MAX) { btnEnh.lastChild.textContent = '满级'; btnEnh.disabled = true; }
       actions.appendChild(btnEnh);
     }
     const btnDis = make('button', 'btn tiny danger', '分解');
@@ -960,7 +1129,7 @@ function rebuildInventory(state, mods) {
     btnDis.dataset.action = 'dismantle';
     btnDis.dataset.itemId = it.id;
     actions.appendChild(btnDis);
-    row.append(main, actions);
+    row.append(iconBox, main, actions);
     els.inventoryList.appendChild(row);
   }
 }
@@ -972,12 +1141,14 @@ function buildTech() {
     sec.dataset.branch = br.id;
     const head = make('div', 'tech-branch-head');
     head.style.borderLeftColor = br.color;
-    const nm = make('span', 'tb-name', `${br.icon} ${br.name}`);
+    const tbIco = make('span', 'tb-ico');
+    tbIco.appendChild(svgIcon(BRANCH_ICON[br.id] || 'tech'));
+    tbIco.style.color = br.color;
+    const nm = make('span', 'tb-name', br.name);
     nm.style.color = br.color;
     const ds = make('span', 'tb-desc', br.desc);
-    const cnt = make('span', 'tb-desc', '');
-    cnt.style.marginLeft = 'auto';
-    head.append(nm, ds, cnt);
+    const cnt = make('span', 'tb-cnt', '');
+    head.append(tbIco, nm, ds, cnt);
     sec.appendChild(head);
     const list = make('div', 'tech-list');
     sec.appendChild(list);
@@ -986,7 +1157,8 @@ function buildTech() {
     for (const t of TECHS.filter(x => x.branch === br.id)) {
       const card = make('div', 'tech-card');
       card.dataset.tech = t.id;
-      const icon = make('div', 'tc-icon', t.icon);
+      const icon = make('div', 'tc-icon');
+      icon.appendChild(svgIcon(BRANCH_ICON[br.id] || 'tech'));
       const main = make('div', 'tc-main');
       const name = make('div', 'tc-name');
       name.appendChild(make('span', '', t.name));
@@ -996,7 +1168,8 @@ function buildTech() {
       const parts = {};
       for (const k of Object.keys(t.cost)) {
         const sp = make('span', '');
-        sp.appendChild(document.createTextNode((RESOURCES[k]?.icon || '') + (RESOURCES[k]?.name || k) + ' '));
+        sp.appendChild(svgIcon(`res_${k}`));
+        sp.appendChild(document.createTextNode((RESOURCES[k]?.name || k) + ' '));
         const b = make('b', '', String(t.cost[k]));
         sp.appendChild(b);
         cost.appendChild(sp);
@@ -1040,7 +1213,7 @@ function renderTech(state) {
         setDisabled(ref.btn, true);
         setClass(ref.btn, 'btn tc-btn ok');
       } else if (!item.reqMet) {
-        setText(ref.btn, '🔒 前置');
+        setText(ref.btn, '未解锁');
         setDisabled(ref.btn, true);
         setClass(ref.btn, 'btn tc-btn');
       } else if (!item.affordable) {
@@ -1064,7 +1237,7 @@ function buildPrestige() {
   refs.talents = [];
   for (let i = 0; i < 10; i++) {
     const row = make('div', 'talent');
-    const icon = make('div', 'tl-icon', '');
+    const icon = make('div', 'tl-icon');
     const main = make('div', 'tl-main');
     const nameRow = make('div', 'tl-name');
     const name = make('span', '', '');
@@ -1119,13 +1292,13 @@ function renderPrestige(state) {
   chk.items.forEach((it, i) => {
     const ref = refs.prestigeReq[i];
     setClass(ref.row, 'preq' + (it.ok ? ' ok' : ''));
-    setText(ref.mark, it.ok ? '✔' : '○');
+    setIcon(ref.mark, it.ok ? 'check' : 'clock');
     setText(ref.label, it.label);
     const haveTxt = it.key === 'scrap' ? fmtNumPlain(it.have) : String(it.have);
     setText(ref.val, `${haveTxt} / ${it.need}`);
   });
   setDisabled(els.btnPrestige, !chk.eligible);
-  setText(els.btnPrestige, chk.eligible ? `☄️ 启动大迁徙（获得 ${dustGain} ☢️）` : '☄️ 达成全部里程碑后可迁徙');
+  setText(els.btnPrestigeTxt, chk.eligible ? `启动大迁徙（获得 ${dustGain} ☢️）` : '达成全部里程碑后可迁徙');
   // 天赋
   const list = getTalentStateList(state);
   const dust = state.resources.dust || 0;
@@ -1136,7 +1309,7 @@ function renderPrestige(state) {
     const def = item.def;
     lvSum += item.lv; lvMax += def.maxLv;
     setClass(ref.row, 'talent' + (item.maxed ? ' maxed' : ''));
-    setText(ref.icon, def.icon);
+    setIcon(ref.icon, `talent_${def.id}`);
     setText(ref.name, def.name);
     setText(ref.lv, `Lv ${item.lv}/${def.maxLv}`);
     if (item.lv > 0) {
@@ -1151,7 +1324,7 @@ function renderPrestige(state) {
       setText(ref.btn, '已满级');
       setDisabled(ref.btn, true);
     } else {
-      setText(ref.btn, `升级 💠${item.cost}`);
+      setText(ref.btn, `升级 ☢️${item.cost}`);
       setDisabled(ref.btn, !item.affordable);
     }
     setDataset(ref.btn, 'talentId', item.def.id);
@@ -1181,7 +1354,7 @@ function modsDustHint(state) {
 // ===== 顶栏与 Tab 切换 =====
 function renderTopbar(state) {
   const days = 1 + Math.floor((state.runStats.playSec || 0) / 86400);
-  setText(els.clock, `WASTELAND-OS v3.0 · 本轮第 ${days} 天 · 迁徙 ${state.prestigeCount} 次`);
+  setText(els.clock, `第${days}天·迁徙${state.prestigeCount}`);
   const unread = (state.events.inbox || []).length;
   if (unread !== lastInboxCount) {
     lastInboxCount = unread;
@@ -1189,7 +1362,7 @@ function renderTopbar(state) {
     else setHidden(els.inboxBadge, true);
   }
   const soundOn = state.settings.sound !== false;
-  setText(els.btnSound, soundOn ? '🔊' : '🔇');
+  setIcon(els.soundIco, soundOn ? 'soundOn' : 'soundOff');
   // 迁徙页签红点
   const eligible = checkPrestige(state).eligible;
   if (!els.tabPrestigeDot) {
@@ -1233,7 +1406,7 @@ export function render(state) {
   renderTopbar(state);
   renderResources(state, rates, mods);
   renderCamp(state, mods, rates);
-  renderSquad(state, mods);
+  renderSquad(state, mods, rates);
   renderGear(state, mods);
   renderTech(state);
   renderPrestige(state);
@@ -1274,26 +1447,13 @@ function bindEvents() {
     if (!btn) return;
     action('setBuyMode', { mode: btn.dataset.buy });
   });
-  // 一键均衡
-  els.btnAutoBalance.addEventListener('click', () => {
-    const r = action('autoBalance', {});
-    if (r && r.ok) toast('⚖️ 已按瓶颈自动均衡人力', 'ok');
-    else if (r && r.reason) toast(r.reason, 'bad');
-  });
-  // 建筑列表委托（买 / 抢收），含手动加速
+  // 一键均衡（成功/失败提示统一由 main.js 的 handleAction 发出，避免双 Toast）
+  els.btnAutoBalance.addEventListener('click', () => { action('autoBalance', {}); });
+  // 建筑列表委托（买 / 抢收），提示统一由 main.js 发出
   els.buildingsList.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-action]');
     if (!btn || btn.disabled) return;
-    const act = btn.dataset.action;
-    if (act === 'buyBuilding') {
-      const r = action('buyBuilding', { id: btn.dataset.id });
-      if (r && r.ok) { toast(`🏗️ ${BUILDING_MAP[btn.dataset.id].name} 升至 Lv${r.level}（+${r.count} 级）`, 'ok'); }
-      else if (r && r.reason) toast(`无法升级：${r.reason}`, 'bad');
-    } else if (act === 'boost') {
-      const r = action('boost', { id: btn.dataset.id });
-      if (r && r.ok) toast(`⚡ 抢收成功：+${fnum(r.amount)}`, 'ok');
-      else if (r && r.reason) toast(r.reason, 'bad');
-    }
+    action(btn.dataset.action, { id: btn.dataset.id });
   });
   // 岗位列表委托
   els.jobsList.addEventListener('click', (e) => {
@@ -1324,11 +1484,8 @@ function bindEvents() {
   els.chkAutoAdvance.addEventListener('change', () => {
     action('setAutoAdvance', { value: els.chkAutoAdvance.checked });
   });
-  // 装备 Tab
-  els.btnEquipBest.addEventListener('click', () => {
-    const r = action('equipBest', {});
-    if (r && r.ok) toast(r.changed > 0 ? `⚡ 已为队员换上 ${r.changed} 件更强装备` : '当前已是最强配置', 'ok');
-  });
+  // 装备 Tab（提示统一由 main.js 发出）
+  els.btnEquipBest.addEventListener('click', () => { action('equipBest', {}); });
   if (els.btnDismantleJunk) els.btnDismantleJunk.addEventListener('click', () => { action('dismantleJunk', {}); });
   els.autoDismantle.addEventListener('change', (e) => {
     const cb = e.target.closest('input[data-action="autoDismantle"]');
@@ -1337,27 +1494,15 @@ function bindEvents() {
     const r = action('setAutoDismantle', { quality: q, enabled: cb.checked });
     if (r && !r.ok) {
       cb.checked = !cb.checked;
-      if (r.reason) toast(r.reason, 'bad');
       invalidateEstimate();
     }
   });
+  const GEAR_ACTION = { enhance: 'enhanceItem', dismantle: 'dismantleItem', equip: 'equipItem' };
   const gearClickHandler = (e) => {
     const btn = e.target.closest('button[data-action]');
     if (!btn || btn.disabled) return;
-    const act = btn.dataset.action;
-    const itemId = btn.dataset.itemId;
-    if (act === 'enhance') {
-      const r = action('enhanceItem', { itemId });
-      if (r && r.ok) toast(`💠 芯片强化至 +${r.enh}（花费 ${r.cost} 芯片）`, 'ok');
-      else if (r && r.reason) toast(r.reason, 'bad');
-    } else if (act === 'dismantle') {
-      const r = action('dismantleItem', { itemId });
-      if (r && r.ok) toast(`♻️ 分解获得 💠${Math.round(r.yield.chips)}${r.yield.parts > 0 ? ` 🔩${Math.round(r.yield.parts)}` : ''}`, 'ok');
-    } else if (act === 'equip') {
-      const r = action('equipItem', { itemId });
-      if (r && r.ok) toast(`🎒 ${r.name || '装备'} 已穿戴给 ${r.memberName || '队员'}`, 'ok');
-      else if (r && r.reason) toast(r.reason, 'bad');
-    }
+    const act = GEAR_ACTION[btn.dataset.action];
+    if (act) action(act, { itemId: btn.dataset.itemId });
   };
   els.memberGear.addEventListener('click', gearClickHandler);
   els.inventoryList.addEventListener('click', gearClickHandler);
@@ -1365,8 +1510,7 @@ function bindEvents() {
   els.techBranches.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-action="researchTech"]');
     if (!btn || btn.disabled) return;
-    const r = action('researchTech', { id: btn.dataset.techId });
-    if (r && r.ok) toast(`🔬 研究完成：${r.tech.name} — ${r.tech.desc}`, 'ok');
+    action('researchTech', { id: btn.dataset.techId });
   });
   // 迁徙
   els.btnPrestige.addEventListener('click', () => {
@@ -1376,9 +1520,7 @@ function bindEvents() {
   els.talentsList.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-action="buyTalent"]');
     if (!btn || btn.disabled) return;
-    const r = action('buyTalent', { id: btn.dataset.talentId });
-    if (r && r.ok) toast(`☢️ 车队天赋升级成功（Lv${r.lv}）`, 'gold');
-    else if (r && r.reason) toast(r.reason, 'bad');
+    action('buyTalent', { id: btn.dataset.talentId });
   });
 }
 

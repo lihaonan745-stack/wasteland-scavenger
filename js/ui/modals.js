@@ -1,11 +1,14 @@
 // 模态框：离线战报 / 无线电收件箱（电报阅读与选项）/ 设置与 Base64 导入导出 / 首次欢迎 / 确认框
-// 全部通过 DOM API 构建，不拼 innerHTML
+// 全部通过 DOM API 构建，不拼 innerHTML；使用原生 <dialog>（showModal）获得焦点管理、Esc 关闭与 inert 背景
 
 import { EVENT_MAP, RADIO_PROTOCOLS } from '../config/events.js';
 import { RESOURCES } from '../config/resources.js';
 import { canChooseEvent } from '../engine/events.js';
 import { exportSave, importSave, SAVE_KEY } from '../engine/save.js';
 import { getMods } from '../engine/economy.js';
+import { itemScore, getItemStats, QUALITIES } from '../config/gear.js';
+import { itemStatsText } from './format.js';
+import { icon } from './icons.js';
 
 let root = null;
 let ctx = { getState: () => null, dispatch: () => ({ ok: false }), toast: () => {} };
@@ -16,12 +19,10 @@ export function initModals(context) {
 }
 
 export function closeModal() {
-  if (root) root.textContent = '';
-  document.removeEventListener('keydown', onKey);
-}
-
-function onKey(e) {
-  if (e.key === 'Escape') closeModal();
+  if (!root) return;
+  const dlg = root.querySelector('dialog.modal-box');
+  if (dlg && dlg.open) { try { dlg.close(); } catch (e) { /* 已关闭 */ } }
+  root.textContent = '';
 }
 
 function h(tag, attrs = {}, ...children) {
@@ -44,20 +45,40 @@ function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+function outside(e, box) {
+  const r = box.getBoundingClientRect();
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+}
+
 function openBox(title, bodyNodes, opts = {}) {
-  if (!root) return;
+  if (!root) return null;
   root.textContent = '';
-  const box = h('div', { class: 'modal-box', role: 'dialog', 'aria-modal': 'true' },
-    h('div', { class: 'modal-title' }, title,
-      opts.closable === false ? null : h('button', { class: 'btn tiny ghost', type: 'button', 'aria-label': '关闭', onClick: closeModal }, '✕')),
-    ...bodyNodes
-  );
-  const backdrop = h('div', {
-    class: 'modal-backdrop',
-    onClick: (e) => { if (e.target === backdrop && opts.closable !== false) closeModal(); },
-  }, box);
-  root.appendChild(backdrop);
-  document.addEventListener('keydown', onKey);
+  const titleEl = h('div', { class: 'modal-title', id: 'modal-title' });
+  if (opts.icon) titleEl.appendChild(icon(opts.icon));
+  titleEl.appendChild(document.createTextNode(title));
+  if (opts.closable !== false) {
+    titleEl.appendChild(h('button', { class: 'btn tiny ghost modal-close', type: 'button', 'aria-label': '关闭', onClick: closeModal }, icon('close')));
+  }
+  // 标题与底部按钮固定可见，中间内容区独立滚动（长战报/设置在小屏也能直接点到主按钮）
+  const flatNodes = bodyNodes.filter(n => n !== null && n !== undefined && n !== false);
+  const isFooter = (n) => n.classList && n.classList.contains('modal-btns');
+  const footerNodes = flatNodes.filter(isFooter);
+  const bodyEl = h('div', { class: 'modal-body' }, ...flatNodes.filter(n => !isFooter(n)));
+  const box = h('dialog', { class: 'modal-box', 'aria-labelledby': 'modal-title' }, titleEl, bodyEl, ...footerNodes);
+  // Esc / 返回手势由原生 dialog 处理；这里只补「点击外部关闭」（closedby 兼容回退）
+  let pressedOutside = false;
+  box.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, box); });
+  box.addEventListener('pointerup', (e) => {
+    if (pressedOutside && outside(e, box) && opts.closable !== false) closeModal();
+    pressedOutside = false;
+  });
+  box.addEventListener('close', () => { if (root && box.parentNode === root) root.textContent = ''; });
+  root.appendChild(box);
+  if (typeof box.showModal === 'function') {
+    try { box.showModal(); } catch (e) { box.setAttribute('open', ''); }
+  } else {
+    box.setAttribute('open', '');
+  }
   return box;
 }
 
@@ -70,12 +91,30 @@ function fmtSigned(n) {
   return sign + s;
 }
 
-// ===== 📡 离线战报 =====
+const SLOT_NAME = { weapon: '武器', armor: '护甲', trinket: '饰品', chip: '战术芯片' };
+
+// 战利品评分对比：与小队当前同槽位装备比较，取收益最高的队员
+function bestScoreInfo(state, item) {
+  if (!state || !state.squad) return null;
+  const mods = getMods(state);
+  let best = null;
+  for (const m of state.squad.members) {
+    const cur = m.gear ? m.gear[item.slot] : null;
+    const curScore = cur ? itemScore(cur, m.cls, mods.enhancePowerMult) : 0;
+    const score = itemScore(item, m.cls, mods.enhancePowerMult);
+    const gain = score - curScore;
+    if (!best || gain > best.gain) best = { member: m, gain, score, has: !!cur };
+  }
+  return best;
+}
+
+// ===== 离线战报（电报开箱） =====
 export function showOfflineReport(rep, onClose) {
   if (!rep || !(rep.simulatedSec > 0)) { if (onClose) onClose(); return; }
+  const state = ctx.getState();
   const nodes = [];
-  nodes.push(h('div', { class: 'offline-hero' },
-    h('div', { class: 'oh-icon' }, '📡'),
+  nodes.push(h('div', { class: 'tele-head' },
+    h('span', { class: 'th-ico' }, icon('scan')),
     h('div', {},
       h('div', { class: 'oh-main' }, `离线 ${rep.elapsedText} · 效率 ${Math.round(rep.efficiency * 100)}%`),
       h('div', { class: 'oh-sub' },
@@ -85,48 +124,74 @@ export function showOfflineReport(rep, onClose) {
     )
   ));
 
+  // 战斗与分解
+  nodes.push(h('div', { class: 'tele-sec' }, '战斗与分解'));
+  const gridItem = (label, val, icoName, cls = '') => h('div', { class: `offline-item ${cls}` },
+    h('span', { class: 'oi-lbl' }, icon(icoName), label),
+    h('span', { class: 'oi-val' }, val));
+  const parts = Math.round(rep.dismantleYield.parts || 0);
   nodes.push(h('div', { class: 'offline-grid' },
-    h('div', { class: 'offline-item' }, h('span', { class: 'oi-lbl' }, '击杀'), h('span', { class: 'oi-val' }, String(rep.kills))),
-    h('div', { class: 'offline-item' }, h('span', { class: 'oi-lbl' }, '击败 BOSS'), h('span', { class: 'oi-val' }, String(rep.bossKills))),
-    h('div', { class: 'offline-item' }, h('span', { class: 'oi-lbl' }, '休整次数'), h('span', { class: 'oi-val' }, String(rep.wipes))),
-    h('div', { class: 'offline-item' }, h('span', { class: 'oi-lbl' }, '自动分解'), h('span', { class: 'oi-val' }, `${rep.itemsDismantled} 件 → 💠${Math.round(rep.dismantleYield.chips)} 🔩${Math.round(rep.dismantleYield.parts)}`)),
-    h('div', { class: 'offline-item' }, h('span', { class: 'oi-lbl' }, '处理电报'), h('span', { class: 'oi-val' }, String(rep.eventsResolved))),
-    h('div', { class: 'offline-item' }, h('span', { class: 'oi-lbl' }, '待读电报'), h('span', { class: 'oi-val' }, String(rep.eventsPending))),
+    gridItem('击杀', String(rep.kills), 'skull'),
+    gridItem('击败 BOSS', String(rep.bossKills), 'crown'),
+    gridItem('休整次数', String(rep.wipes), 'clock'),
+    gridItem('处理电报', String(rep.eventsResolved), 'inbox'),
+    gridItem('待读电报', String(rep.eventsPending), 'terminal'),
+    gridItem('自动分解', `${rep.itemsDismantled} 件 → 芯片 +${Math.round(rep.dismantleYield.chips)}${parts ? ` · 零件 +${parts}` : ''}`, 'recycle', 'wide'),
   ));
 
   // 资源净变化
+  nodes.push(h('div', { class: 'tele-sec' }, '资源净变化'));
   const resKeys = ['food', 'water', 'scrap', 'power', 'parts', 'data', 'chips'];
   const deltaRows = resKeys.map(k => {
     const d = rep.delta[k] || 0;
     const meta = RESOURCES[k];
-    return h('div', { class: `offline-item ${d > 0 ? 'pos' : ''}` },
-      h('span', { class: 'oi-lbl' }, `${meta.icon} ${meta.name}`),
+    return h('div', { class: `offline-item ${d > 0 ? 'pos' : d < 0 ? 'neg' : ''}` },
+      h('span', { class: 'oi-lbl' }, icon(`res_${k}`), meta.name),
       h('span', { class: 'oi-val' }, fmtSigned(d))
     );
   });
-  nodes.push(h('div', { class: 'offline-loot' }, deltaRows));
+  nodes.push(h('div', { class: 'offline-grid' }, deltaRows));
 
+  // 稀有战利品（品质色边 + 评分对比）
   if (rep.itemsKept && rep.itemsKept.length) {
-    nodes.push(h('div', { class: 'hint', style: 'margin:4px 0 3px' }, `保留的稀有装备（${rep.itemsKept.length} 件）：`));
-    nodes.push(h('div', { class: 'offline-loot' }, rep.itemsKept.slice(0, 12).map(it =>
-      h('div', { class: `offline-loot-item q${it.quality}` }, `${it.name} · ${it.slot === 'weapon' ? '武器' : it.slot === 'armor' ? '护甲' : it.slot === 'trinket' ? '饰品' : '战术芯片'}`)
-    )));
+    nodes.push(h('div', { class: 'tele-sec' }, `保留的稀有装备（${rep.itemsKept.length} 件）`));
+    const mods = state ? getMods(state) : null;
+    nodes.push(h('div', { class: 'offline-loot' }, rep.itemsKept.slice(0, 12).map(it => {
+      const info = bestScoreInfo(state, it);
+      const eff = mods ? getItemStats(it, mods.enhancePowerMult) : it.stats;
+      const scoreTxt = info
+        ? (info.gain > 0.5 ? `+${Math.round(info.gain)}` : info.has ? '持平' : '可穿戴')
+        : '';
+      return h('div', { class: `loot-card q${it.quality}` },
+        h('span', { class: 'lc-ico' }, icon(`slot_${it.slot}`)),
+        h('div', {},
+          h('div', { class: 'lc-name' }, it.name),
+          h('div', { class: 'lc-meta' }, `${SLOT_NAME[it.slot] || it.slot} · ${QUALITIES[it.quality]?.name || ''} · ${itemStatsText(it, eff)}`)
+        ),
+        h('div', { class: 'lc-score' },
+          h('b', { class: info && info.gain > 0.5 ? 'up' : 'down' }, scoreTxt),
+          info ? `${info.member.name}` : '')
+      );
+    })));
+    if (rep.itemsKept.length > 12) {
+      nodes.push(h('div', { class: 'hint' }, `另有 ${rep.itemsKept.length - 12} 件稀有装备已收入背包。`));
+    }
   }
   if (rep.zoneNamesUnlocked && rep.zoneNamesUnlocked.length) {
-    nodes.push(h('div', { class: 'modal-text good' }, `🗺️ 新区域解锁：${rep.zoneNamesUnlocked.join('、')}`));
+    nodes.push(h('div', { class: 'modal-text good' }, `新区域解锁：${rep.zoneNamesUnlocked.join('、')}`));
   }
   if (rep.survivorsGained > 0) {
-    nodes.push(h('div', { class: 'modal-text good' }, `🧍 新幸存者加入营地：+${rep.survivorsGained}`));
+    nodes.push(h('div', { class: 'modal-text good' }, `新幸存者加入营地：+${rep.survivorsGained}`));
   }
-  nodes.push(h('div', { class: 'hint', style: 'margin-bottom:4px' },
+  nodes.push(h('div', { class: 'hint', style: 'margin:8px 0 2px' },
     `小队当前在「${rep.combatEnd.zone}」第 ${rep.combatEnd.floor} 层${rep.eventsPending > 0 ? '；收件箱有未读电报等你查看' : ''}。`));
   nodes.push(h('div', { class: 'modal-btns' },
-    h('button', { class: 'btn primary', type: 'button', onClick: () => { closeModal(); if (onClose) onClose(); } }, '📦 收下物资，继续拾荒')
+    h('button', { class: 'btn primary wide', type: 'button', onClick: () => { closeModal(); if (onClose) onClose(); } }, '收下物资，继续拾荒')
   ));
-  openBox('📡 离线战报', nodes);
+  openBox('离线战报', nodes, { icon: 'scan' });
 }
 
-// ===== 📻 收件箱列表 =====
+// ===== 收件箱列表 =====
 export function showInbox() {
   const state = ctx.getState();
   const inbox = state.events.inbox || [];
@@ -140,7 +205,6 @@ export function showInbox() {
     for (const entry of inbox) {
       const def = EVENT_MAP[entry.eventId];
       if (!def) continue;
-      const firstPreview = def.choices[0]?.preview || '';
       list.appendChild(h('button', {
         class: 'inbox-card', type: 'button', 'data-event-id': def.id,
         onClick: () => showEventModal(entry.uid),
@@ -160,7 +224,7 @@ export function showInbox() {
   const mods = getMods(state);
   if (mods.radioAI) {
     nodes.push(h('div', { class: 'settings-block' },
-      h('div', { class: 'sb-title' }, '🤖 无线电自动协议 AI'),
+      h('div', { class: 'sb-title' }, icon('scan'), '无线电自动协议 AI'),
       h('div', { class: 'hint', style: 'margin-bottom:6px' }, '新电报到达时会按所选协议自动抉择；资源不足时自动降级到免费选项。'),
       h('div', { class: 'protocol-row' },
         ...['safe', 'balanced', 'bold'].map(id => h('button', {
@@ -170,7 +234,7 @@ export function showInbox() {
             const r = ctx.dispatch('setProtocol', { protocol: id });
             if (r && r.ok) { ctx.toast(`已切换为「${RADIO_PROTOCOLS[id].name}」`, 'ok'); showInbox(); }
           },
-        }, `${RADIO_PROTOCOLS[id].icon} ${RADIO_PROTOCOLS[id].name}`))
+        }, RADIO_PROTOCOLS[id].name))
       ),
       h('div', { class: 'hint', style: 'margin-top:5px' }, RADIO_PROTOCOLS[state.settings.radioProtocol].desc)
     ));
@@ -183,14 +247,14 @@ export function showInbox() {
     nodes.push(h('div', { class: 'codex-line' },
       '最近处理：' + hist.map(x => {
         const def = EVENT_MAP[x.eventId];
-        return def ? `${def.icon}${def.title}` : '';
-      }).filter(Boolean).join(' · '))
-    );
+        return def ? def.title : '';
+      }).filter(Boolean).join(' · ')
+    ));
   }
   nodes.push(h('div', { class: 'modal-btns' },
     h('button', { class: 'btn', type: 'button', onClick: closeModal }, '返回营地')
   ));
-  openBox(`📻 无线电收件箱（${inbox.length}/5）`, nodes);
+  openBox(`无线电收件箱（${inbox.length}/5）`, nodes, { icon: 'inbox' });
 }
 
 // ===== 阅读单封电报并作选择 =====
@@ -206,13 +270,13 @@ export function showEventModal(uid) {
   const tagLabel = { safe: '稳健', balanced: '均衡', bold: '进取' };
   def.choices.forEach((c, idx) => {
     const ok = canChooseEvent(state, def.id, idx);
-    const costText = c.cost ? '费用：' + Object.entries(c.cost).map(([k, v]) => `${RESOURCES[k]?.icon || ''}${RESOURCES[k]?.name || k} ${v}`).join('  ') + ' · ' : '';
+    const costText = c.cost ? '费用：' + Object.entries(c.cost).map(([k, v]) => `${RESOURCES[k]?.name || k} ${v}`).join('  ') + ' · ' : '';
     choices.appendChild(h('button', {
       class: 'choice-btn', type: 'button', disabled: !ok, 'data-choice': String(idx),
       onClick: () => {
         const r = ctx.dispatch('resolveEvent', { uid, idx });
         if (r && r.ok) {
-          ctx.toast(`📻 ${def.title}：${c.label}（${c.preview}）`, 'ok');
+          ctx.toast(`${def.title}：${c.label}（${c.preview}）`, 'ok');
           if (ctx.getState().events.inbox.length > 0) showInbox();
           else closeModal();
         } else {
@@ -228,10 +292,10 @@ export function showEventModal(uid) {
   nodes.push(h('div', { class: 'modal-btns row' },
     h('button', { class: 'btn', type: 'button', onClick: showInbox }, '← 返回收件箱')
   ));
-  openBox(`${def.icon} ${def.title}`, nodes);
+  openBox(def.title, nodes, { icon: 'inbox' });
 }
 
-// ===== ⚙️ 设置与存档 =====
+// ===== 设置与存档 =====
 export function showSettings() {
   const state = ctx.getState();
   const mods = getMods(state);
@@ -240,7 +304,7 @@ export function showSettings() {
   const nodes = [];
 
   nodes.push(h('div', { class: 'settings-block' },
-    h('div', { class: 'sb-title' }, '📦 存档状态'),
+    h('div', { class: 'sb-title' }, icon('crate'), '存档状态'),
     h('div', { class: 'kv-line' }, `存档键：${SAVE_KEY}`),
     h('div', { class: 'kv-line' }, `自动存盘：每 5 秒节流 + 切后台/关闭页面时立即保存（上次 ${saveTime}）`),
     h('div', { class: 'kv-line' }, `版本：v3.0 · 第 ${state.prestigeCount} 次纪元 · 历史辐尘 ${state.meta.dustEarned}`),
@@ -249,21 +313,21 @@ export function showSettings() {
     h('div', { class: 'settings-row' },
       h('button', { class: 'btn small', type: 'button', onClick: () => {
         const r = ctx.dispatch('toggleSound', {});
-        ctx.toast(r && r.sound ? '🔊 声音已开启' : '🔇 声音已关闭', 'ok');
+        ctx.toast(r && r.sound ? '声音已开启' : '声音已关闭', 'ok');
         showSettings();
-      } }, state.settings.sound ? '🔊 声音：开' : '🔇 声音：关'),
+      } }, state.settings.sound ? '声音：开' : '声音：关'),
     )
   ));
 
   if (mods.radioAI) {
     nodes.push(h('div', { class: 'settings-block' },
-      h('div', { class: 'sb-title' }, '🤖 无线电自动协议'),
+      h('div', { class: 'sb-title' }, icon('scan'), '无线电自动协议'),
       h('div', { class: 'protocol-row' },
         ...['safe', 'balanced', 'bold'].map(id => h('button', {
           class: `btn small ${state.settings.radioProtocol === id ? 'on' : ''}`,
           type: 'button',
           onClick: () => { ctx.dispatch('setProtocol', { protocol: id }); showSettings(); },
-        }, `${RADIO_PROTOCOLS[id].icon} ${RADIO_PROTOCOLS[id].name}`))
+        }, RADIO_PROTOCOLS[id].name))
       ),
       h('div', { class: 'hint', style: 'margin-top:5px' }, RADIO_PROTOCOLS[state.settings.radioProtocol].desc)
     ));
@@ -275,7 +339,7 @@ export function showSettings() {
   const exportArea = h('textarea', { readOnly: true, 'aria-label': '导出存档 Base64', spellcheck: 'false' });
   exportArea.value = exportCode;
   nodes.push(h('div', { class: 'settings-block' },
-    h('div', { class: 'sb-title' }, '📤 导出存档（Base64）'),
+    h('div', { class: 'sb-title' }, icon('up'), '导出存档（Base64）'),
     exportArea,
     h('div', { class: 'settings-row' },
       h('button', { class: 'btn small', type: 'button', onClick: () => {
@@ -291,14 +355,14 @@ export function showSettings() {
           try { document.execCommand('copy'); ctx.toast('已复制导出码', 'ok'); }
           catch (e) { ctx.toast('请手动全选复制上方文本', 'bad'); }
         }
-      } }, '📋 全选并复制')
+      } }, '全选并复制')
     )
   ));
 
   // 导入
   const importArea = h('textarea', { placeholder: '把这里替换为导出的 Base64 存档码，然后点击「导入存档」…', 'aria-label': '导入存档 Base64', spellcheck: 'false' });
   nodes.push(h('div', { class: 'settings-block' },
-    h('div', { class: 'sb-title' }, '📥 导入存档'),
+    h('div', { class: 'sb-title' }, icon('crate'), '导入存档'),
     importArea,
     h('div', { class: 'settings-row' },
       h('button', { class: 'btn small ok', type: 'button', onClick: () => {
@@ -309,44 +373,44 @@ export function showSettings() {
         const res = ctx.dispatch('importState', { state: r.state });
         if (res && res.ok) { ctx.toast('存档导入成功，进度已恢复', 'ok'); closeModal(); }
         else ctx.toast('导入失败：存档无效', 'bad');
-      } }, '📥 导入存档')
+      } }, '导入存档')
     ),
     h('div', { class: 'hint', style: 'margin-top:5px' }, '导入会立即覆盖当前进度并重载页面。也可把旧版 v2/v3 存档的旧 key 保留在浏览器中，下次打开会自动迁移并发放「旧世界先驱礼包」。')
   ));
 
   nodes.push(h('div', { class: 'settings-block' },
-    h('div', { class: 'sb-title' }, '⚠️ 危险操作'),
+    h('div', { class: 'sb-title' }, icon('close'), '危险操作'),
     h('div', { class: 'settings-row' },
       h('button', { class: 'btn small danger', type: 'button', onClick: () => {
         showConfirm('清空存档？', '将删除本机全部进度（含辐尘、天赋、成就），从第 1 天重新开始，且无法恢复。', () => {
           ctx.dispatch('resetSave', {});
         });
-      } }, '🗑️ 清空存档重新开始')
+      } }, '清空存档重新开始')
     )
   ));
 
   nodes.push(h('div', { class: 'modal-btns' },
     h('button', { class: 'btn', type: 'button', onClick: closeModal }, '关闭')
   ));
-  openBox('⚙️ 设置与存档', nodes);
+  openBox('设置与存档', nodes, { icon: 'settings' });
 }
 
-// ===== 👋 首次欢迎 =====
+// ===== 首次欢迎 =====
 export function showWelcome() {
   const nodes = [];
   nodes.push(h('div', { class: 'modal-text' },
     '欢迎回到废土。这里是你的营地终端 WASTELAND-OS —— 三条生存守则请记好：'));
   nodes.push(h('div', { class: 'modal-text' },
-    h('div', {}, '🛡️ 绝对不死人：食物 / 净水 / 电力见底只会让营地降效（100% → 50% → 25%）并延长小队休整，不会饿死任何人。'),
-    h('div', {}, '📻 没有强制弹窗：随机电报全部进顶部收件箱（最多囤 5 条），有空再看。'),
-    h('div', {}, '😴 离线也在推进：关掉页面后营地与小队自动挂机，默认 75% 效率、8 小时上限（科技可扩到 24h，天赋升到 100%）。')
+    h('div', {}, '绝对不死人：食物 / 净水 / 电力见底只会让营地降效（100% → 50% → 25%）并延长小队休整，不会饿死任何人。'),
+    h('div', {}, '没有强制弹窗：随机电报全部进顶部收件箱（最多囤 5 条），有空再看。'),
+    h('div', {}, '离线也在推进：关掉页面后营地与小队自动挂机，默认 75% 效率、8 小时上限（科技可扩到 24h，天赋升到 100%）。')
   ));
   nodes.push(h('div', { class: 'modal-text' },
     '底部 5 个页签：营地（岗位与建筑）/ 小队（选区域自动战斗）/ 装备（换装与芯片强化）/ 科技（4 支 24 节点）/ 迁徙（达成里程碑后重置换取永久辐尘天赋）。'));
   nodes.push(h('div', { class: 'modal-btns' },
-    h('button', { class: 'btn primary', type: 'button', onClick: closeModal }, '🔥 开始拾荒')
+    h('button', { class: 'btn primary wide', type: 'button', onClick: closeModal }, '开始拾荒')
   ));
-  openBox('👋 欢迎来到废土', nodes);
+  openBox('欢迎来到废土', nodes, { icon: 'flame' });
 }
 
 // ===== 确认框 =====
@@ -357,7 +421,7 @@ export function showConfirm(title, text, onConfirm, confirmLabel = '确认') {
     h('button', { class: 'btn', type: 'button', onClick: closeModal }, '取消'),
     h('button', { class: 'btn primary', type: 'button', onClick: () => { closeModal(); if (onConfirm) onConfirm(); } }, confirmLabel)
   ));
-  openBox(title, nodes);
+  openBox(title, nodes, { icon: 'prestige' });
 }
 
 // 通用信息框（如介绍/说明）
