@@ -4,8 +4,8 @@
 
 - 仓库路径：`C:\Users\lihao\orca\projects\wasteland-scavenger`
 - 开发分支：`v3-idle-rework`（基于 `main` v2.1 提交 `dc21b46`；`main` 未改动、未合并、未 push main）
-- 最新 commit：见本次提交 SHA（`git log -1 --oneline v3-idle-rework`）
-- 远端：`origin/v3-idle-rework`（普通 push，无 force；是否推送成功见 `git branch -vv` / worker_done）
+- 最新 commit：`7125f65`（v3.0 Phase 1: 核心引擎 + 数值模拟 + 模块化挂机界面）+ 本报告归档提交
+- 远端推送状态：**未能推送**。`git push -u origin v3-idle-rework` 返回 `remote: Permission to lihaonan745-stack/wasteland-scavenger.git denied to lihaonan745-stack. / 403`（当前环境 Git 凭据无写权限，未使用 force）。全部改动已提交在本地 `v3-idle-rework` 分支，可由协调者/有权限的账号直接推送该分支。
 - 零构建纯静态站点：无打包器、无运行时依赖、无 npm 安装步骤；Node 仅用于测试/模拟/烟雾验证。
 
 ## 2. 模块目录清单与架构说明
