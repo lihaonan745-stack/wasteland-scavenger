@@ -1,7 +1,10 @@
 // 游戏状态：纯数据 + 初始化 + 规范化 + 可复现随机数（mulberry32）
 // 本文件零 DOM 依赖，可直接在 Node.js 中导入
 
+import { GOALS, advanceOldSaveGoals } from '../config/goals.js';
+
 export const GAME_VERSION = 3;
+export const ALL_TABS = ['camp', 'squad', 'gear', 'tech', 'prestige'];
 export const SAVE_KEY = 'wasteland_scavenger_v3_idle';
 export const LEGACY_KEYS = ['wasteland_scavenger_v3', 'wasteland_scavenger_v2'];
 export const BASE_SURVIVORS = 4;
@@ -73,7 +76,24 @@ function defaultState(now) {
     prestigeCount: 0,
     runStartedAt: now,
     log: [],
+    // v3.1 渐进解锁页签与引导目标
+    unlockedTabs: ['camp', 'squad'],
+    goals: { current: 0, done: {} },
   };
+}
+
+// v3.1 页签渐进解锁条件：满足后永久解锁（老存档在 normalizeState 中自动补齐）
+export function autoUnlockedTabs(state) {
+  const tabs = ['camp', 'squad'];
+  const hasGear = (state.inventory?.length || 0) > 0
+    || (state.squad?.members || []).some(m => m.gear && ['weapon', 'armor', 'trinket', 'chip'].some(k => !!m.gear[k]))
+    || (state.resources?.chips || 0) >= 10;
+  if (hasGear) tabs.push('gear');
+  const buildingLevels = Object.values(state.buildings || {}).reduce((a, b) => a + (b || 0), 0);
+  const scrapEarned = state.runStats?.scrapEarned ?? state.stats?.lifetimeScrap ?? 0;
+  if (scrapEarned >= 60 || buildingLevels >= 3 || (state.techs?.length || 0) >= 1 || (state.runStats?.techsResearched || 0) >= 1) tabs.push('tech');
+  if (state.progress?.bossCleared?.[0] || (state.meta?.dustEarned || 0) > 0 || (state.prestigeCount || 0) >= 1) tabs.push('prestige');
+  return tabs;
 }
 
 export function createInitialState(now = Date.now(), opts = {}) {
@@ -93,6 +113,8 @@ export function createRunState(prev, now = Date.now()) {
   fresh.stats = JSON.parse(JSON.stringify(prev.stats || fresh.stats));
   fresh.prestigeCount = (prev.prestigeCount || 0) + 1;
   fresh.resources.dust = prev.resources?.dust || 0;
+  fresh.goals = JSON.parse(JSON.stringify(prev.goals || fresh.goals));
+  fresh.unlockedTabs = ALL_TABS.filter(t => t === 'camp' || t === 'squad' || (prev.unlockedTabs || []).includes(t));
   fresh.runStartedAt = now;
   fresh.stats.maxTechsInRun = 0;
   fresh.stats.maxPhase = 1;
@@ -320,6 +342,25 @@ export function normalizeState(raw, now = Date.now()) {
   s.runStartedAt = num(raw.runStartedAt, s.createdAt, 0, now + 86400000 * 3650);
   s.log = Array.isArray(raw.log) ? raw.log.filter(l => l && typeof l.text === 'string').slice(-LOG_MAX).map(l => ({ t: num(l.t, 0, 0), text: l.text.slice(0, 120), cls: typeof l.cls === 'string' ? l.cls : '' })) : [];
   if (Array.isArray(raw.keptTechs)) s.keptTechs = raw.keptTechs.filter(x => typeof x === 'string').slice(0, 3);
+
+  // v3.1 渐进解锁页签：保留存档已解锁项，并按当前进度自动补齐（老存档兼容）
+  const tabSet = new Set(['camp', 'squad']);
+  if (Array.isArray(raw.unlockedTabs)) for (const t of raw.unlockedTabs) if (ALL_TABS.includes(t)) tabSet.add(t);
+  for (const t of autoUnlockedTabs(s)) tabSet.add(t);
+  s.unlockedTabs = ALL_TABS.filter(t => tabSet.has(t));
+
+  // v3.1 引导目标：存档有则规范化；v3.0 老存档无 goals 字段则自动快进已完成历史目标
+  const validGoalIds = new Set(GOALS.map(g => g.id));
+  if (raw.goals && typeof raw.goals === 'object' && !Array.isArray(raw.goals)) {
+    const current = int(raw.goals.current, 0, 0, GOALS.length);
+    const done = {};
+    if (raw.goals.done && typeof raw.goals.done === 'object') {
+      for (const [k, v] of Object.entries(raw.goals.done)) if (v && validGoalIds.has(k)) done[k] = true;
+    }
+    s.goals = { current, done };
+  } else {
+    s.goals = advanceOldSaveGoals(s);
+  }
   return s;
 }
 

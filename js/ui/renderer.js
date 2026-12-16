@@ -12,7 +12,8 @@ import {
 import { TECH_BRANCHES, TECHS } from '../config/tech.js';
 import { RADIO_PROTOCOLS } from '../config/events.js';
 import { ACHIEVEMENTS } from '../config/achievements.js';
-import { JOBS, JOB_META, INVENTORY_CAP } from '../engine/state.js';
+import { JOBS, JOB_META, INVENTORY_CAP, ALL_TABS, autoUnlockedTabs } from '../engine/state.js';
+import { GOALS, goalProgress, goalDone, goalTitle, goalSelector, goalTab, goalSub } from '../config/goals.js';
 import {
   getMods, getRates, getPhase, getCampTier, getBuildingDisplayOutput, getJobDisplayOutput,
   quoteBuilding, hasAuto, idleSurvivors, totalAssigned, addResource,
@@ -29,6 +30,9 @@ const BRANCH_ICON = { logistics: 'crate', industry: 'parts', tactics: 'crosshair
 
 let handlers = { onAction: () => null, openInbox: () => {}, openSettings: () => {}, toggleSound: () => {} };
 let activeTab = 'camp';
+let activeSub = { camp: 'camp:build', squad: 'squad:battle' };
+let lastState = null;
+let goalPulseTimer = 0;
 let els = {};
 let estCache = null;
 let estAt = 0;
@@ -78,6 +82,16 @@ function setDataset(el, k, v) {
   const key = '__ds_' + k;
   if (el[key] !== v) { el[key] = v; el.dataset[k] = v; }
 }
+function setAttr(el, name, v) {
+  if (!el) return;
+  const k = '__a_' + name;
+  if (el[k] !== v) { el[k] = v; el.setAttribute(name, v); }
+}
+function setAriaSelected(el, on) {
+  const v = on ? 'true' : 'false';
+  const k = '__ariaSel';
+  if (el && el[k] !== v) { el[k] = v; el.setAttribute('aria-selected', v); }
+}
 function make(tag, cls, text) {
   const el = document.createElement(tag);
   if (cls) el.className = cls;
@@ -117,7 +131,9 @@ export function initRenderer(h) {
     btnSound: document.getElementById('btn-sound'),
     soundIco: document.getElementById('sound-ico'),
     btnSettings: document.getElementById('btn-settings'),
+    goalBar: document.getElementById('goal-bar'),
     resourceBar: document.getElementById('resource-bar'),
+    supplyDetails: document.getElementById('supply-details'),
     supplyLine: document.getElementById('supply-line'),
     campPhaseSub: document.getElementById('camp-phase-sub'),
     supplyCards: document.getElementById('supply-cards'),
@@ -174,6 +190,12 @@ export function initRenderer(h) {
   buildGear();
   buildTech();
   buildPrestige();
+  els.subtabs = [...document.querySelectorAll('.subtab-btn')];
+  els.subpanels = [...document.querySelectorAll('.subpanel')];
+  refs.dots = {};
+  for (const el of document.querySelectorAll('[data-dot]')) refs.dots[el.dataset.dot] = el;
+  buildGoalBar();
+  applySubTabs();
   bindEvents();
 }
 
@@ -186,12 +208,17 @@ function buildResourceBar() {
     const head = make('div', 'res-head');
     head.appendChild(svgIcon(`res_${key}`, 'res-ico'));
     head.appendChild(make('span', 'res-lbl', meta.name));
+    const dot = (key === 'food' || key === 'water' || key === 'power') ? make('span', 'res-dot') : null;
+    if (dot) head.appendChild(dot);
+    cell.tabIndex = 0;
+    cell.setAttribute('role', 'button');
+    cell.title = '点击查看补给明细';
     const val = make('div', 'res-val', '0');
     const rate = make('div', 'res-rate', '');
     cell.append(head, val, rate);
     els.resourceBar.appendChild(cell);
     cell.hidden = true;
-    refs.resources[key] = { cell, val, rate, visible: false };
+    refs.resources[key] = { cell, val, rate, dot, visible: false };
   }
 }
 
@@ -248,8 +275,10 @@ function renderResources(state, rates, mods) {
     let cls = 'res';
     if (meta.meta) cls += ' meta';
     if (key === 'food' || key === 'water' || key === 'power') {
-      const tier = key === 'power' && !rates.tiers.powerActive ? 1 : rates.tiers[key];
+      const powerOn = key !== 'power' || rates.tiers.powerActive;
+      const tier = powerOn ? rates.tiers[key] : 1;
       if (tier < 1) cls += ' low';
+      if (r.dot) setClass(r.dot, 'res-dot' + (!powerOn ? ' off' : tier >= 1 ? ' full' : tier >= 0.5 ? ' tight' : ' dry'));
     }
     setClass(r.cell, cls);
   }
@@ -315,10 +344,11 @@ function buildCamp() {
     els.supplyCards.appendChild(card);
     refs.cards[key] = { card, stateEl, main, net, sep, eta, prodB, consB, stockB };
   }
-  // 岗位
+  // 岗位（极简 1 行：图标 + 名称 ×N + 实时产出 + [- 数字 +]）
   for (const job of JOBS) {
     const meta = JOB_META[job];
     const row = make('div', 'job');
+    row.title = meta.desc;
     const iconBox = make('div', 'job-icon');
     iconBox.appendChild(svgIcon(`job_${job}`));
     row.appendChild(iconBox);
@@ -327,8 +357,8 @@ function buildCamp() {
     name.appendChild(make('span', '', meta.name));
     const cntTag = make('span', 'job-count-tag', '');
     name.appendChild(cntTag);
-    const desc = make('div', 'job-desc', '');
-    info.append(name, desc);
+    const rate = make('div', 'job-rate', '');
+    info.append(name, rate);
     const ctrl = make('div', 'job-ctrl');
     const minus = make('button', 'btn', '−');
     minus.type = 'button';
@@ -346,7 +376,7 @@ function buildCamp() {
     ctrl.append(minus, num, plus);
     row.append(info, ctrl);
     els.jobsList.appendChild(row);
-    refs.jobs[job] = { row, cntTag, desc, minus, plus, num };
+    refs.jobs[job] = { row, cntTag, rate, minus, plus, num };
   }
   // 建筑
   for (const def of BUILDINGS) {
@@ -355,14 +385,14 @@ function buildCamp() {
     row.hidden = true;
     const icon = make('div', 'bld-icon');
     icon.appendChild(svgIcon(`bld_${def.id}`));
+    row.title = def.desc;
     const main = make('div', 'bld-main');
     const name = make('div', 'bld-name');
     name.appendChild(make('span', '', def.name));
     const lv = make('span', 'bld-level', 'Lv 0');
     name.appendChild(lv);
-    const desc = make('div', 'bld-desc', def.desc);
     const out = make('div', 'bld-out', '');
-    main.append(name, desc, out);
+    main.append(name, out);
     const side = make('div', 'bld-side');
     const cost = make('div', 'bld-cost', '');
     const parts = {};
@@ -391,7 +421,7 @@ function buildCamp() {
     }
     row.append(icon, main, side);
     els.buildingsList.appendChild(row);
-    refs.buildings[def.id] = { row, lv, desc, out, cost, parts, buy, boost, boostGain, visible: false };
+    refs.buildings[def.id] = { row, lv, out, cost, parts, buy, boost, boostGain, visible: false };
   }
   // 空日志占位
   const ph = make('div', '', '营地终端启动中……');
@@ -446,19 +476,20 @@ function renderCamp(state, mods, rates) {
   // 自动均衡按钮
   setDisabled(els.btnAutoBalance, !mods.autoBalance);
   setText(els.autoBalanceHint, mods.autoBalance ? '已解锁：按食物/净水需求与技术员瓶颈一键分配' : '需科技「自动均衡人力」（自动化分支）');
-  // 岗位
+  // 岗位（极简 1 行：实时产出短句）
   setText(els.jobsSub, `人口 ${state.survivors} · 在岗 ${totalAssigned(state)} · 闲置 ${idleSurvivors(state)}`);
   for (const job of JOBS) {
-    const meta = JOB_META[job];
     const ref = refs.jobs[job];
     const n = state.jobs[job] || 0;
     const out = getJobDisplayOutput(state, job, { mods, eff: rates.eff });
-    const outTxt = Object.keys(out).length
-      ? Object.entries(out).map(([k, v]) => `${RESOURCES[k]?.name || k} +${fmtRate(v).replace('+', '')}`).join(' · ')
-      : '当前阶段无产出';
+    const entries = Object.entries(out);
+    let rateTxt;
+    if (!entries.length) rateTxt = '—';
+    else if (entries.length === 1) rateTxt = fmtRate(entries[0][1]);
+    else rateTxt = entries.map(([k, v]) => `${(RESOURCES[k]?.name || k).slice(0, 1)}${fmtRate(v)}`).join(' ');
     setText(ref.num, String(n));
     setText(ref.cntTag, `×${n}`);
-    setText(ref.desc, `${meta.desc} 每名：${outTxt}`);
+    setText(ref.rate, rateTxt);
     setDisabled(ref.minus, n <= 0);
     setDisabled(ref.plus, idleSurvivors(state) <= 0);
   }
@@ -482,23 +513,23 @@ function renderCamp(state, mods, rates) {
     const lv = state.buildings[def.id] || 0;
     const q = quoteBuilding(state, def.id, mode);
     setText(ref.lv, `Lv ${lv}`);
-    // 实时产出说明（全部由公式计算）
+    // 实时短标签（公式驱动，单行极简）
     const out = getBuildingDisplayOutput(state, def, lv > 0 ? lv : 1, { mods, eff: rates.eff });
     const prodKeys = Object.keys(out);
     const consumeKeys = Object.keys(def.consume || {});
     const outParts = [];
     if (prodKeys.length) {
-      outParts.push(`${lv > 0 ? '当前产出' : '每级产出'} ` + prodKeys.map(k => `${RESOURCES[k]?.name || k} +${fmtRate(out[k]).replace('+', '')}`).join(' · '));
-    } else {
-      outParts.push(def.id === 'ark' ? '每级：全局营地与小队产出 +25% · 迁徙辐尘 +15%' : '无直接产出');
+      outParts.push(prodKeys.map(k => `${RESOURCES[k]?.name || k} +${fmtRate(out[k]).replace('+', '')}`).join(' · '));
+    } else if (def.id === 'ark') {
+      outParts.push('全局 +25% · 辐尘 +15%');
     }
     if (consumeKeys.length) {
       const lvMul = lv > 0 ? lv : 1;
-      outParts.push(`耗能 ` + consumeKeys.map(k => `${RESOURCES[k]?.name || k} ${fmtRate((def.consume[k] || 0) * lvMul).replace('+', '')}`).join(' · '));
+      outParts.push('耗' + consumeKeys.map(k => `${RESOURCES[k]?.name || k} ${fmtRate((def.consume[k] || 0) * lvMul).replace('+', '')}`).join(' '));
     }
-    if (def.squadBonusPerLv && lv > 0) outParts.push(`整备室加成 +${Math.round(def.squadBonusPerLv * lv * 100)}%`);
-    if (mods.autoFarm && def.manualBoost) outParts.push('自动化托管中（等效 ×1.5）');
-    setText(ref.out, outParts.join(' ｜ '));
+    if (def.squadBonusPerLv && lv > 0) outParts.push(`整备 +${Math.round(def.squadBonusPerLv * lv * 100)}%`);
+    if (mods.autoFarm && def.manualBoost) outParts.push('托管 ×1.5');
+    setText(ref.out, outParts.join(' · '));
     // 价格
     const total = q.total;
     for (const k of Object.keys(ref.parts)) {
@@ -523,22 +554,22 @@ function renderCamp(state, mods, rates) {
       if (mods.autoFarm) {
         setText(ref.boost, '已托管');
         setDisabled(ref.boost, true);
-        setText(ref.boostGain, cd > 0 ? `自动领取冷却 ${fmtCooldown(cd)}` : '自动领取中');
+        setText(ref.boostGain, cd > 0 ? `冷却 ${fmtCooldown(cd)}` : '自动中');
         setClass(ref.boostGain, 'bld-boost');
       } else if (lv <= 0) {
         setText(ref.boost, '抢收');
         setDisabled(ref.boost, true);
-        setText(ref.boostGain, '建成后可用：立即获得 10 秒产量');
+        setText(ref.boostGain, '');
         setClass(ref.boostGain, 'bld-boost');
       } else if (cd > 0) {
         setText(ref.boost, `冷却 ${fmtCooldown(cd)}`);
         setDisabled(ref.boost, true);
-        setText(ref.boostGain, `冷却结束后再抢收 10 秒产量`);
+        setText(ref.boostGain, '10s 产量');
         setClass(ref.boostGain, 'bld-boost');
       } else {
         setText(ref.boost, `抢收 +${fnum(gain)}`);
         setDisabled(ref.boost, false);
-        setText(ref.boostGain, `立即获得 10 秒产量（冷却 20s）`);
+        setText(ref.boostGain, 'CD 20s');
         setClass(ref.boostGain, 'bld-boost ready');
       }
     }
@@ -590,8 +621,7 @@ function buildSquad() {
     const name = make('span', '', `队员 ${i + 1}`);
     const clsTag = make('span', 'member-cls', '');
     nameRow.append(name, clsTag);
-    const desc = make('div', 'member-desc', '');
-    idBox.append(nameRow, desc);
+    idBox.append(nameRow);
     head.append(avatar, idBox);
     const stats = make('div', 'member-stats');
     const stAtk = make('span', 'st-atk'); stAtk.append('攻 ', make('b', '', '0'));
@@ -620,7 +650,7 @@ function buildSquad() {
     card.append(head, stats, switchRow);
     els.squadMembers.appendChild(card);
     refs.squad[i] = {
-      card, avatar, name, clsTag, desc, stats,
+      card, avatar, name, clsTag, stats,
       atk: stAtk.querySelector('b'), hp: stHp.querySelector('b'), crit: stCrit.querySelector('b'),
       loot: stLoot.querySelector('b'), heal: stHeal.querySelector('b'), classBtns,
     };
@@ -727,7 +757,6 @@ function renderSquad(state, mods, rates) {
     setIcon(ref.avatar, `cls_${st.cls}`);
     setText(ref.name, member.name);
     setText(ref.clsTag, `${st.clsName}`);
-    setText(ref.desc, `${CLASSES[st.cls].desc}`);
     setText(ref.atk, String(st.atk));
     setText(ref.hp, String(st.maxHp));
     setText(ref.crit, fmtPct(st.crit, 0));
@@ -755,6 +784,8 @@ function renderSquad(state, mods, rates) {
     if (cleared) cls += ' cleared';
     setClass(ref.btn, cls);
     setDisabled(ref.btn, !unlocked);
+    // v3.1 收拢：只显示已解锁区域 + 下一个待解锁区域预览，其余锁定区折叠隐藏
+    setHidden(ref.btn, !unlocked && z !== Math.min(6, (prog.unlockedZones || 1)));
     const maxF = prog.maxFloorByZone[z] || 0;
     setText(ref.status, !unlocked ? '未解锁' : cleared ? `已通关 · 最高 ${maxF} 层` : `第 ${maxF}/10 层 · 挑战 BOSS`);
     setTitle(ref.btn, `${zone.name}（T${zone.tier}）：${zone.desc}｜解锁条件：${zone.unlockText}`);
@@ -779,9 +810,9 @@ function renderSquad(state, mods, rates) {
   const autoUnlocked = !!mods.autoAdvance;
   setDisabled(els.chkAutoAdvance, !autoUnlocked);
   setChecked(els.chkAutoAdvance, autoUnlocked && state.settings.autoAdvance !== false);
-  if (!autoUnlocked) setText(els.autoAdvanceHint, '未解锁：需科技「自动推进」（自动化分支 · 450 废料）');
-  else if (state.settings.autoAdvance === false) setText(els.autoAdvanceHint, '已解锁但已关闭：手动选层挂机');
-  else setText(els.autoAdvanceHint, '已开启：清层自动推进；受挫会回退刷装备，战力 +8% 后再挑战');
+  if (!autoUnlocked) setText(els.autoAdvanceHint, '需科技「自动推进」');
+  else if (state.settings.autoAdvance === false) setText(els.autoAdvanceHint, '已关闭 · 手动选层');
+  else setText(els.autoAdvanceHint, '自动清层 · 受挫回退刷装');
   // 战斗状态（文本 + 进度条）
   const c = state.combat;
   const zone = ZONES[zoneIdx];
@@ -790,19 +821,19 @@ function renderSquad(state, mods, rates) {
   let progress = 0;
   let modeCls = 'combat-status fight';
   if (c.mode === 'fight') {
-    status = `自动战斗中 · 第 ${c.round || 0} 回合${c.boss ? ' · BOSS 战' : ` · 敌人 ${c.enemies.length}`} · 每回合 1s`;
+    status = `自动战斗 · 第 ${c.round || 0} 回合${c.boss ? ' · BOSS' : ` · 敌 ${c.enemies.length}`}`;
     progress = 0;
   } else if (c.mode === 'rest') {
     const restSec = Math.max(2, +((rates.eff < 1 ? COMBAT_TIMING.restPenaltySec : COMBAT_TIMING.restSec) * mods.restMult).toFixed(2));
-    status = `全队撤回营地休整中 · ${Math.max(0, c.timer).toFixed(1)}s 后满血再出击（阵亡 0 人，全员存活）`;
+    status = `休整 ${Math.max(0, c.timer).toFixed(1)}s · 全员存活`;
     progress = Math.max(0, Math.min(100, (1 - c.timer / restSec) * 100));
     modeCls = 'combat-status rest';
   } else {
-    status = `搜刮中 · 下一场遭遇 ${Math.max(0, c.timer).toFixed(1)}s 后开始${curFloor === 10 ? ' · 第 10 层 BOSS 战' : ''}`;
+    status = `搜刮中 · ${Math.max(0, c.timer).toFixed(1)}s 后遭遇${curFloor === 10 ? ' · BOSS' : ''}`;
     progress = Math.max(0, Math.min(100, (1 - c.timer / COMBAT_TIMING.searchSec) * 100));
     modeCls = 'combat-status search';
   }
-  if (prog.blocked) status += ` ｜ 受挫回退刷装备中（战力 +8% 后自动再挑战）`;
+  if (prog.blocked) status += ` · 回退刷装备`;
   if (refs.combatStatus) {
     setText(refs.combatStatus.text, status);
     setStyle(refs.combatStatus.fill, 'width', `${progress.toFixed(1)}%`);
@@ -1146,9 +1177,8 @@ function buildTech() {
     tbIco.style.color = br.color;
     const nm = make('span', 'tb-name', br.name);
     nm.style.color = br.color;
-    const ds = make('span', 'tb-desc', br.desc);
     const cnt = make('span', 'tb-cnt', '');
-    head.append(tbIco, nm, ds, cnt);
+    head.append(tbIco, nm, cnt);
     sec.appendChild(head);
     const list = make('div', 'tech-list');
     sec.appendChild(list);
@@ -1162,7 +1192,8 @@ function buildTech() {
       const main = make('div', 'tc-main');
       const name = make('div', 'tc-name');
       name.appendChild(make('span', '', t.name));
-      const desc = make('div', 'tc-desc', `${t.desc}（前置：${t.req.length ? t.req.map(r => TECHS.find(x => x.id === r)?.name || r).join('、') : '无'}）`);
+      const desc = make('div', 'tc-desc', t.desc);
+      card.title = `前置：${t.req.length ? t.req.map(r => TECHS.find(x => x.id === r)?.name || r).join('、') : '无'}`;
       const cost = make('div', 'tc-cost');
       cost.appendChild(document.createTextNode('费用 '));
       const parts = {};
@@ -1275,7 +1306,7 @@ function renderPrestige(state) {
   setText(els.prestigeSub, `已迁徙 ${state.prestigeCount} 次 · 历史辐尘 ${fmtStock(state.meta.dustEarned)}`);
   setText(els.prestigeDust, String(dustGain));
   const bonusPct = (getMods(state).dustBonus * 100).toFixed(0);
-  setText(els.prestigeBonus, `历史累计 ${fmtStock(state.meta.dustEarned)} 点辐尘 → 全局营地与小队 +${bonusPct}%（每点 +3%，永不重置）`);
+  setText(els.prestigeBonus, `历史 ${fmtStock(state.meta.dustEarned)} 辐尘 → 全局 +${bonusPct}%（每点 +3%）`);
   // 需求行：结构变化才重建（预热后固定 4 行）
   if (refs.prestigeReq.length !== chk.items.length) {
     els.prestigeReqs.textContent = '';
@@ -1330,7 +1361,7 @@ function renderPrestige(state) {
     setDataset(ref.btn, 'talentId', item.def.id);
   });
   setText(els.talentsSub, `${lvSum}/${lvMax} 级`);
-  setText(els.talentsDustHint, `持有 ☢️ ${fmtStock(dust)} 枚辐尘核心 · ${modsDustHint(state)}`);
+  setText(els.talentsDustHint, `☢️ ${fmtStock(dust)} · ${modsDustHint(state)}`);
   // 成就
   const ach = state.meta.achievements || {};
   let doneCount = 0;
@@ -1351,6 +1382,189 @@ function modsDustHint(state) {
   return `辐尘全局加成 +${p.toFixed(0)}%`;
 }
 
+// ===== v3.1 顶部「当前目标」引导条 =====
+function buildGoalBar() {
+  const bar = els.goalBar;
+  if (!bar) return;
+  const ico = make('span', 'goal-ico');
+  ico.appendChild(svgIcon('target'));
+  const main = make('div', 'goal-main');
+  const line = make('div', 'goal-line');
+  const text = make('span', 'goal-text', '');
+  const nums = make('span', 'goal-nums', '');
+  line.append(text, nums);
+  const track = make('div', 'goal-track');
+  const fill = make('i', '');
+  track.appendChild(fill);
+  main.append(line, track);
+  const btn = make('button', 'btn small goal-btn go', '去看看 →');
+  btn.type = 'button';
+  btn.id = 'btn-goal';
+  btn.setAttribute('aria-label', '当前目标操作');
+  btn.addEventListener('click', onGoalClick);
+  bar.append(ico, main, btn);
+  refs.goal = { bar, text, nums, fill, btn };
+}
+
+function renderGoal(state) {
+  if (!refs.goal) return;
+  if (!state.goals || typeof state.goals !== 'object') state.goals = { current: 0, done: {} };
+  const idx = Math.max(0, Math.min(GOALS.length, state.goals.current || 0));
+  const goal = GOALS[idx];
+  const { text, nums, fill, btn } = refs.goal;
+  if (!goal) {
+    setText(text, '目标全部完成 · 自由拾荒');
+    setText(nums, '');
+    setStyle(fill, 'width', '100%');
+    setClass(btn, 'btn small goal-btn done');
+    setText(btn, '已完成');
+    setDisabled(btn, true);
+    return;
+  }
+  const done = goalDone(goal, state);
+  const prog = goalProgress(goal, state);
+  setText(text, goalTitle(goal, state));
+  setText(nums, `${prog.cur}/${prog.need}`);
+  setStyle(fill, 'width', `${prog.need > 0 ? Math.max(0, Math.min(100, Math.round((prog.cur / prog.need) * 100))) : 0}%`);
+  setClass(btn, 'btn small goal-btn ' + (done ? 'claim' : 'go'));
+  setText(btn, done ? `领 +${goal.reward.amount} ${RESOURCES[goal.reward.key]?.name || goal.reward.key}` : '去看看 →');
+  setDisabled(btn, false);
+}
+
+function onGoalClick() {
+  const state = lastState;
+  if (!state) return;
+  const goals = state.goals || { current: 0 };
+  const idx = Math.max(0, Math.min(GOALS.length, goals.current || 0));
+  const goal = GOALS[idx];
+  if (!goal) return;
+  if (goalDone(goal, state)) { action('claimGoal', {}); return; }
+  navigateToGoal(goal, state);
+}
+
+function pulseGoalTarget(selector, fallbackTab) {
+  let el = selector ? document.querySelector(selector) : null;
+  if (!el || el.getClientRects().length === 0 || el.closest('[hidden]')) {
+    el = document.querySelector(`#tab-${fallbackTab}`) || document.querySelector('.tab-panel:not([hidden])');
+  }
+  if (!el) return;
+  for (const old of document.querySelectorAll('.goal-pulse')) old.classList.remove('goal-pulse');
+  void el.offsetWidth;
+  el.classList.add('goal-pulse');
+  clearTimeout(goalPulseTimer);
+  goalPulseTimer = setTimeout(() => { try { el.classList.remove('goal-pulse'); } catch (e) { /* ignore */ } }, 1600);
+  try { el.scrollIntoView({ block: 'center', behavior: 'auto' }); } catch (e) { /* ignore */ }
+}
+
+function navigateToGoal(goal, state) {
+  const tab = goalTab(goal, state);
+  let targetTab = tab;
+  let blocked = false;
+  if (targetTab && !(state.unlockedTabs || []).includes(targetTab)) { blocked = true; targetTab = 'squad'; }
+  if (targetTab) switchTab(targetTab);
+  let sub = goalSub(goal, state);
+  if (blocked) sub = 'squad:battle';
+  if (sub) switchSubTab(sub);
+  if (blocked && tab === 'gear') toast('战斗掉落装备后解锁「装备」页', '');
+  pulseGoalTarget(goalSelector(goal, state), targetTab || 'camp');
+}
+
+// ===== v3.1 页内轻子标签（Segmented Control） =====
+function applySubTabs() {
+  for (const btn of els.subtabs || []) {
+    const key = btn.dataset.subtab;
+    const tab = key.split(':')[0];
+    const on = activeSub[tab] === key;
+    setAriaSelected(btn, on);
+    if (btn.__on !== on) { btn.__on = on; btn.classList.toggle('on', on); }
+  }
+  for (const panel of els.subpanels || []) {
+    const key = panel.dataset.subpanel;
+    const tab = key.split(':')[0];
+    setHidden(panel, activeSub[tab] !== key);
+  }
+}
+
+function switchSubTab(key) {
+  if (!key || !key.includes(':')) return;
+  const tab = key.split(':')[0];
+  if (tab !== 'camp' && tab !== 'squad') return;
+  activeSub[tab] = key;
+  applySubTabs();
+  if (els.panelHost) els.panelHost.scrollTop = 0;
+  if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' });
+}
+
+// ===== v3.1 页签渐进解锁 + 行动红点 =====
+const TAB_LABELS = { gear: '装备', tech: '科技', prestige: '迁徙' };
+
+function syncTabUnlocks(state) {
+  if (!Array.isArray(state.unlockedTabs)) state.unlockedTabs = ['camp', 'squad'];
+  const auto = autoUnlockedTabs(state);
+  const added = [];
+  for (const t of auto) if (!state.unlockedTabs.includes(t)) { state.unlockedTabs.push(t); added.push(t); }
+  state.unlockedTabs = ALL_TABS.filter(t => t === 'camp' || t === 'squad' || state.unlockedTabs.includes(t));
+  if (added.length) for (const t of added) toast(`新页签解锁：${TAB_LABELS[t] || t}`, 'good');
+  if (els.tabbar) {
+    for (const btn of els.tabbar.querySelectorAll('.tab-btn')) setHidden(btn, !state.unlockedTabs.includes(btn.dataset.tab));
+  }
+}
+
+function hasBetterInventoryGear(state, mods) {
+  for (const it of state.inventory || []) {
+    for (const m of state.squad.members) {
+      const cur = m.gear && m.gear[it.slot];
+      if (!cur) return true;
+      if (it.slot === 'chip' && cur.enh < it.enh
+        && itemScore(it, m.cls, mods.enhancePowerMult) >= itemScore(cur, m.cls, mods.enhancePowerMult)) return true;
+      if (itemScore(it, m.cls, mods.enhancePowerMult) > itemScore(cur, m.cls, mods.enhancePowerMult) + 1e-9) return true;
+    }
+  }
+  return false;
+}
+
+function renderDots(state, mods) {
+  if (!refs.dots) return;
+  let dotBuild = false;
+  for (const def of BUILDINGS) {
+    if (!isBuildingAvailable(def, state)) continue;
+    if (quoteBuilding(state, def.id, 'x1').affordable) { dotBuild = true; break; }
+  }
+  const dotWorkforce = idleSurvivors(state) > 0;
+  const prog = state.progress || {};
+  const bc = prog.bossCleared || [];
+  const mf = prog.maxFloorByZone || [];
+  let dotBattle = false;
+  for (let z = 0; z < 6; z++) {
+    if ((mf[z] || 0) < 1 || bc[z]) continue;
+    if (z > 0 || (mf[z] || 0) >= 10) { dotBattle = true; break; }
+  }
+  let dotTech = false;
+  try {
+    const tree = getTechTreeState(state);
+    for (const br of Object.keys(tree)) if (tree[br].some(x => x.canResearch)) { dotTech = true; break; }
+  } catch (e) { dotTech = false; }
+  let dotPrestige = false;
+  try {
+    dotPrestige = checkPrestige(state).eligible || getTalentStateList(state).some(t => !t.maxed && t.affordable);
+  } catch (e) { dotPrestige = false; }
+  const dotGear = hasBetterInventoryGear(state, mods);
+  const dots = {
+    build: dotBuild,
+    workforce: dotWorkforce,
+    battle: dotBattle,
+    camp: dotBuild || dotWorkforce,
+    squad: dotBattle,
+    gear: dotGear,
+    tech: dotTech,
+    prestige: dotPrestige,
+  };
+  for (const key of Object.keys(dots)) {
+    const el = refs.dots[key];
+    if (el) setHidden(el, !dots[key]);
+  }
+}
+
 // ===== 顶栏与 Tab 切换 =====
 function renderTopbar(state) {
   const days = 1 + Math.floor((state.runStats.playSec || 0) / 86400);
@@ -1363,17 +1577,11 @@ function renderTopbar(state) {
   }
   const soundOn = state.settings.sound !== false;
   setIcon(els.soundIco, soundOn ? 'soundOn' : 'soundOff');
-  // 迁徙页签红点
-  const eligible = checkPrestige(state).eligible;
-  if (!els.tabPrestigeDot) {
-    const b = els.tabbar.querySelector('button[data-tab="prestige"]');
-    if (b) { els.tabPrestigeDot = make('span', 'tab-dot'); b.appendChild(els.tabPrestigeDot); }
-  }
-  if (els.tabPrestigeDot) setHidden(els.tabPrestigeDot, !eligible);
 }
 
 export function switchTab(tab) {
-  if (!['camp', 'squad', 'gear', 'tech', 'prestige'].includes(tab)) return;
+  if (!['camp', 'squad', 'gear', 'tech', 'prestige'].includes(tab)) return false;
+  if (lastState && Array.isArray(lastState.unlockedTabs) && !lastState.unlockedTabs.includes(tab)) return false;
   activeTab = tab;
   for (const panel of document.querySelectorAll('.tab-panel')) {
     panel.hidden = panel.dataset.tab !== tab;
@@ -1381,8 +1589,10 @@ export function switchTab(tab) {
   for (const btn of els.tabbar.querySelectorAll('.tab-btn')) {
     btn.classList.toggle('on', btn.dataset.tab === tab);
   }
+  applySubTabs();
   if (els.panelHost) els.panelHost.scrollTop = 0;
   if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' });
+  return true;
 }
 
 let toastSeq = 0;
@@ -1400,16 +1610,20 @@ export function toast(msg, cls = '') {
 // ===== 主渲染入口（每帧 250ms 调用；只更新变化节点）=====
 export function render(state) {
   if (!els.resourceBar) return;
+  lastState = state;
   invalidateIfStale(state);
   const mods = getMods(state);
   const rates = getRates(state, mods);
+  syncTabUnlocks(state);
   renderTopbar(state);
+  renderGoal(state);
   renderResources(state, rates, mods);
   renderCamp(state, mods, rates);
   renderSquad(state, mods, rates);
   renderGear(state, mods);
   renderTech(state);
   renderPrestige(state);
+  renderDots(state, mods);
 }
 
 let lastActedAt = 0;
@@ -1437,10 +1651,39 @@ function bindEvents() {
   // Tab 切换
   els.tabbar.addEventListener('click', (e) => {
     const btn = e.target.closest('.tab-btn');
-    if (!btn) return;
+    if (!btn || btn.hidden || btn.disabled) return;
+    if (lastState && Array.isArray(lastState.unlockedTabs) && !lastState.unlockedTabs.includes(btn.dataset.tab)) return;
     handlers.onAction && handlers.onAction('sfx', { name: 'click' });
     switchTab(btn.dataset.tab);
   });
+  // 页内轻子标签（营地：建设/人力；小队：战况/队员）
+  for (const tb of document.querySelectorAll('.subtabs')) {
+    tb.addEventListener('click', (e) => {
+      const btn = e.target.closest('.subtab-btn');
+      if (!btn) return;
+      handlers.onAction && handlers.onAction('sfx', { name: 'click' });
+      switchSubTab(btn.dataset.subtab);
+    });
+  }
+  // 点击顶部任意资源卡 → 展开补给明细（details）
+  const openSupplyDetails = (e) => {
+    const cell = e.target.closest && e.target.closest('.res');
+    if (!cell || !els.supplyDetails) return;
+    if (!els.supplyDetails.open) {
+      els.supplyDetails.open = true;
+      try { els.supplyDetails.scrollIntoView({ block: 'nearest' }); } catch (err) { /* ignore */ }
+    }
+  };
+  if (els.resourceBar) {
+    els.resourceBar.addEventListener('click', openSupplyDetails);
+    els.resourceBar.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const cell = e.target.closest && e.target.closest('.res');
+      if (!cell) return;
+      e.preventDefault();
+      openSupplyDetails(e);
+    });
+  }
   // 营地：购买模式
   els.buySwitch.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-buy]');

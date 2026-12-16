@@ -188,6 +188,9 @@ async function main() {
     const booted = await cdp.eval(`!!(window.__WASTELAND__ && window.__WASTELAND__.getState())`);
     check('首屏加载且调试句柄就绪', booted);
     check('首屏无 JS 异常 / 404 / console error', errors.length === 0, errors.slice(0, 2).join(' | '));
+    // v3.1：页签改为渐进解锁；本套回归先用公开调试接口解锁全部页签，确保后续真实切换页签成功（渐进解锁专项由 qa-v31-ux.mjs 覆盖）
+    await cdp.eval(`window.__WASTELAND__.unlockAllTabs()`);
+    await sleep(80);
 
     // =====================================================================
     console.log('\n── A. 移动端文案与数值一致性 ──');

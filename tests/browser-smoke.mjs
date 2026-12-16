@@ -175,6 +175,8 @@ async function main() {
     check('天赋树 10 项 / 成就 18 项已挂载', init.talentCount === 10 && init.achCount === 18, `${init.talentCount}/${init.achCount}`);
     // 关闭欢迎弹窗（全新存档时出现）
     await cdp.eval(`(() => { const b = document.querySelector('.modal-box .modal-btns .btn'); if (b) b.click(); })()`);
+    // v3.1：页签改为渐进解锁；本套回归测试先用公开调试接口解锁全部 5 个页签（渐进解锁专项由 tests/qa-v31-ux.mjs 覆盖）
+    await cdp.eval(`window.__WASTELAND__.unlockAllTabs()`);
     await sleep(120);
 
     console.log('\n── 营地操作：购买建筑 / 岗位 / 手动加速 ──');
@@ -200,6 +202,8 @@ async function main() {
     })()`);
     check('温室菜棚「抢收」立即获得 10 秒产量并进入冷却', boost.ok && boost.cd > 15, `cd=${boost.cd}`);
     const job = await cdp.eval(`(() => {
+      // v3.1：岗位在营地「人力」子标签，真实点击需先切到人力
+      document.querySelector('.subtab-btn[data-subtab="camp:workforce"]').click();
       const clone = () => JSON.parse(JSON.stringify(window.__WASTELAND__.getState().jobs));
       const before = clone().farmer;
       const row = [...document.getElementById('jobs-list').children][0];
@@ -209,6 +213,7 @@ async function main() {
       const after = clone().farmer;
       btns[0].click(); btns[0].click(); // -2 农夫
       const after2 = clone().farmer;
+      document.querySelector('.subtab-btn[data-subtab="camp:build"]').click();
       return { before, plusDisabled, after, after2 };
     })()`);
     check('岗位 +/- 调整并受人口上限约束（满员时 + 禁用）', job.plusDisabled === true && job.after === job.before && job.after2 === Math.max(0, job.before - 2), `${job.before}→${job.after}→${job.after2}`);
@@ -238,11 +243,13 @@ async function main() {
       const floors = document.getElementById('floor-list').children.length;
       const zoneUnlocked = [...document.getElementById('zone-list').children].filter(b => !b.disabled).length;
       const clsBtns = document.getElementById('squad-members').children[0].querySelectorAll('.class-btn').length;
-      // 切换职业
+      // v3.1：职业切换在「队员」子标签，先切到队员再点
+      document.querySelector('.subtab-btn[data-subtab="squad:members"]').click();
       const rangerCard = document.getElementById('squad-members').children[0];
       [...rangerCard.querySelectorAll('.class-btn')].find(b => b.dataset.cls === 'medic').click();
       const afterCls = window.__WASTELAND__.getState().squad.members[0].cls;
       [...rangerCard.querySelectorAll('.class-btn')].find(b => b.dataset.cls === 'ranger').click();
+      document.querySelector('.subtab-btn[data-subtab="squad:battle"]').click();
       return { visibleMembers, zones, floors, zoneUnlocked, clsBtns, afterCls, hourlyCells: document.getElementById('hourly-estimate').children.length };
     })()`);
     check('小队页：1 名队员 / 6 区域仅 1 区解锁 / 10 层按钮 / 职业切换生效', squadInfo.visibleMembers === 1 && squadInfo.zones === 6 && squadInfo.floors === 10 && squadInfo.zoneUnlocked === 1 && squadInfo.afterCls === 'medic' && squadInfo.clsBtns === 4, JSON.stringify(squadInfo));
@@ -365,6 +372,7 @@ async function main() {
     // 重载后重新绑定错误监听（Page.reload 后 Runtime 上下文重连，事件仍有效）
     console.log('\n── 迁徙页签（大迁徙条件与天赋树渲染）──');
     const prest = await cdp.eval(`(() => {
+      window.__WASTELAND__.unlockAllTabs();
       document.querySelector('.tab-btn[data-tab="prestige"]').click();
       const st = window.__WASTELAND__.getState();
       const reqs = [...document.querySelectorAll('#prestige-reqs .preq')].map(r => r.querySelector('.pq-label').textContent);

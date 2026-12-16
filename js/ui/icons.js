@@ -79,6 +79,7 @@ const SHAPES = {
   bolt: '<path d="M13 2L5 14h6l-1 8 8-12h-6z"/>',
   heart: '<path d="M12 20s-7-4.4-7-9.5A4 4 0 0 1 12 7a4 4 0 0 1 7 3.5C19 15.6 12 20 12 20z"/>',
   crosshair: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
+  target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   arrowRight: '<path d="M4 12h15M13 6l6 6-6 6"/>',
 };
 

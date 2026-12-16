@@ -5,7 +5,7 @@ import {
   SAVE_KEY, createInitialState, cloneState, pushLog,
 } from './engine/state.js';
 import {
-  getMods, buyBuilding, manualBoost, addJobCount, autoBalanceJobs, hasAuto, getRates,
+  getMods, buyBuilding, manualBoost, addJobCount, autoBalanceJobs, hasAuto, getRates, addResource,
 } from './engine/economy.js';
 import {
   tick, advanceState, researchTech, checkPrestige, calcDustGain, prestige, buyTalent, setRadioProtocol,
@@ -22,6 +22,7 @@ import {
   loadGame, saveGame, createWebStorage, clearSave,
 } from './engine/save.js';
 import { RESOURCES } from './config/resources.js';
+import { GOALS, goalDone, goalTitle } from './config/goals.js';
 import { QUALITIES, itemScore, getItemStats } from './config/gear.js';
 import { initScene, updateScene } from './ui/scene.js';
 import { initIcons } from './ui/icons.js';
@@ -286,6 +287,24 @@ function handleAction(action, payload = {}) {
       res = { ok: true, count: r.count };
       break;
     }
+    case 'claimGoal': {
+      if (!state.goals || typeof state.goals !== 'object') state.goals = { current: 0, done: {} };
+      const idx = Math.max(0, Math.min(GOALS.length - 1, state.goals.current || 0));
+      const goal = GOALS[idx];
+      if (!goal || !goalDone(goal, state)) { res = { ok: false, reason: '目标尚未达成' }; break; }
+      const reward = goal.reward || { key: 'scrap', amount: 10 };
+      addResource(state, reward.key, reward.amount);
+      state.goals.done = state.goals.done || {};
+      state.goals.done[goal.id] = true;
+      state.goals.current = Math.min(GOALS.length, idx + 1);
+      state.goals.updatedAt = Date.now();
+      sfx('good');
+      toast(`目标完成：${goalTitle(goal, state)} +${reward.amount} ${RESOURCES[reward.key]?.name || reward.key}`, 'ok');
+      invalidateEstimate();
+      saveNow();
+      res = { ok: true, id: goal.id, reward };
+      break;
+    }
     case 'prestigeRequest': {
       const chk = checkPrestige(state);
       if (!chk.eligible) {
@@ -416,9 +435,9 @@ function boot() {
       }
     }
   }
-  parseAndSetHashTab();
   updateScene(state);
   renderUI(state);
+  parseAndSetHashTab();
   if (loadResult.migrated) {
     toast('检测到旧版存档，已发放「旧世界先驱礼包」！', 'gold');
   }
@@ -488,10 +507,16 @@ function boot() {
   // 调试 / 烟雾测试句柄（只读状态获取 + 主动存盘，不暴露任何危险能力）
   try {
     window.__WASTELAND__ = {
-      version: '3.0.0',
+      version: '3.1.0',
       getState: () => state,
       saveNow,
       refresh: () => { updateScene(state); renderUI(state); },
+      unlockAllTabs: () => {
+        state.unlockedTabs = ['camp', 'squad', 'gear', 'tech', 'prestige'];
+        updateScene(state);
+        renderUI(state);
+        return state.unlockedTabs.slice();
+      },
       storageKey: SAVE_KEY,
     };
   } catch (e) { /* ignore */ }

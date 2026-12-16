@@ -307,7 +307,7 @@ export function showSettings() {
     h('div', { class: 'sb-title' }, icon('crate'), '存档状态'),
     h('div', { class: 'kv-line' }, `存档键：${SAVE_KEY}`),
     h('div', { class: 'kv-line' }, `自动存盘：每 5 秒节流 + 切后台/关闭页面时立即保存（上次 ${saveTime}）`),
-    h('div', { class: 'kv-line' }, `版本：v3.0 · 第 ${state.prestigeCount} 次纪元 · 历史辐尘 ${state.meta.dustEarned}`),
+    h('div', { class: 'kv-line' }, `版本：v3.1 · 第 ${state.prestigeCount} 次纪元 · 历史辐尘 ${state.meta.dustEarned}`),
     h('div', { class: 'kv-line' }, `旧世界先驱礼包：${state.meta.veteranGift ? '已领取' : '未领取（检测到旧版存档时自动发放）'}`),
     h('div', { class: 'kv-line' }, `原生推送桥接：${bridgeOn ? '已检测到 AndroidBridge.schedule' : '未检测到（网页环境自动跳过）'}`),
     h('div', { class: 'settings-row' },
@@ -406,7 +406,7 @@ export function showWelcome() {
     h('div', {}, '离线也在推进：关掉页面后营地与小队自动挂机，默认 75% 效率、8 小时上限（科技可扩到 24h，天赋升到 100%）。')
   ));
   nodes.push(h('div', { class: 'modal-text' },
-    '底部 5 个页签：营地（岗位与建筑）/ 小队（选区域自动战斗）/ 装备（换装与芯片强化）/ 科技（4 支 24 节点）/ 迁徙（达成里程碑后重置换取永久辐尘天赋）。'));
+    '底部页签按进度解锁：营地（建设/人力）、小队（战况/队员），随后解锁装备、科技、迁徙；跟着顶部目标条走即可。'));
   nodes.push(h('div', { class: 'modal-btns' },
     h('button', { class: 'btn primary wide', type: 'button', onClick: closeModal }, '开始拾荒')
   ));

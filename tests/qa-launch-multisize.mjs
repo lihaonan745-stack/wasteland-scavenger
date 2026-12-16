@@ -155,6 +155,7 @@ async function runViewport(cdp, vp, errors) {
 
   // ── 1. 营地：×1 / ×10 / MAX 升级 + 分配人力 ──
   const camp = await cdp.eval(`(() => {
+    window.__WASTELAND__.unlockAllTabs();
     const st = window.__WASTELAND__.getState();
     Object.assign(st.resources, { scrap: 500000, food: 500000, water: 500000, power: 500000, parts: 200000, data: 200000, chips: 5000 });
     window.__WASTELAND__.refresh();
@@ -169,11 +170,13 @@ async function runViewport(cdp, vp, errors) {
     buyBtn().click();
     const lvMax = st.buildings.greenhouse;
     document.querySelector('#buy-switch button[data-buy="x1"]').click();
-    // 分配人力：农夫 -1 → 闲置 1；拾荒工 +1
+    // 分配人力：切到营地「人力」子标签，农夫 -1 → 闲置 1；拾荒工 +1
+    document.querySelector('.subtab-btn[data-subtab="camp:workforce"]').click();
     const rows = [...document.getElementById('jobs-list').children];
     rows[0].querySelectorAll('button')[0].click();
     rows[2].querySelectorAll('button')[1].click();
     const jobs = { ...st.jobs };
+    document.querySelector('.subtab-btn[data-subtab="camp:build"]').click();
     const overflowX = document.documentElement.scrollWidth - window.innerWidth;
     return { lv0, lv1, lv10, lvMax, jobs, overflowX };
   })()`);
@@ -187,9 +190,11 @@ async function runViewport(cdp, vp, errors) {
     st.squad.members[0].gear.weapon = { id: 'qa_strong_w', slot: 'weapon', quality: 4, tier: 6, enh: 0, stats: { atk: 500, hp: 0, crit: 0.3, loot: 0.2, campProd: 0, offline: 0, power: 0 } };
     document.querySelector('.tab-btn[data-tab="squad"]').click();
     window.__WASTELAND__.refresh();
+    document.querySelector('.subtab-btn[data-subtab="squad:members"]').click();
     const card = document.getElementById('squad-members').children[0];
     [...card.querySelectorAll('.class-btn')].find(b => b.dataset.cls === 'tank').click();
     const cls = st.squad.members[0].cls;
+    document.querySelector('.subtab-btn[data-subtab="squad:battle"]').click();
     st.progress.maxFloorByZone[1] = 3; st.progress.unlockedZones = 2;
     window.__WASTELAND__.refresh();
     document.querySelector('#zone-list button[data-action="selectZone"][data-zone="1"]').click();

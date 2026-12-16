@@ -1052,3 +1052,185 @@ dialog.modal-box::backdrop { background: rgba(4, 5, 7, .82); overflow: hidden; o
   dialog.modal-box, .toast { animation: none !important; }
   .hpbar > i, .hourly-item .hi-meter > i { transition: none !important; }
 }
+
+/* ============================================================
+   v3.1「一眼懂 · 去文字大瘦身」新增层
+   目标引导条 / 渐进解锁页签 / 页内子标签 / 行动红点 / 补给明细折叠
+   ============================================================ */
+
+/* ===== 顶部常驻目标引导条（高 ≤ 44px） ===== */
+.goal-bar {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 38px; max-height: 44px;
+  padding: 4px 8px; margin-bottom: 6px;
+  background: var(--panel); border: 1px solid var(--accent-dim); border-radius: var(--radius);
+  box-shadow: var(--bevel);
+  overflow: hidden;
+}
+.goal-ico { flex: none; color: var(--accent); display: grid; place-items: center; }
+.goal-ico .ico { width: 18px; height: 18px; }
+.goal-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.goal-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.goal-text {
+  font-size: 12px; font-weight: bold; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.goal-nums { font-family: var(--mono); font-size: 10px; color: var(--accent); flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.goal-track { height: 3px; border-radius: 2px; background: var(--panel3); overflow: hidden; }
+.goal-track > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent-dim), var(--accent)); transition: width .25s ease; }
+.goal-btn { flex: none; min-height: 30px; padding: 3px 7px; font-size: 10.5px; white-space: nowrap; min-width: 0; }
+.goal-btn.go { color: var(--accent-soft); border-color: var(--accent-dim); }
+.goal-btn.claim {
+  background: var(--accent); border-color: var(--accent); color: #141816; font-weight: bold;
+  box-shadow: 0 0 10px rgba(232, 163, 61, .35), var(--bevel);
+}
+.goal-btn.claim:active:not(:disabled) { background: var(--accent-soft); color: #141816; }
+.goal-btn.done { opacity: .6; }
+@media (max-width: 360px) {
+  .goal-btn { padding: 3px 5px; font-size: 10px; }
+  .goal-text { font-size: 11.5px; }
+}
+
+/* 目标定位 1.5s 暖琥珀脉冲高亮 */
+.goal-pulse { animation: goalPulse 1.5s ease-out 1; position: relative; z-index: 1; }
+@keyframes goalPulse {
+  0% { box-shadow: 0 0 0 0 rgba(232, 163, 61, .72); outline: 2px solid rgba(232, 163, 61, 0); outline-offset: 1px; }
+  22% { box-shadow: 0 0 0 3px rgba(232, 163, 61, .5), 0 0 18px rgba(232, 163, 61, .32); outline: 2px solid var(--accent); outline-offset: 1px; }
+  60% { box-shadow: 0 0 0 2px rgba(232, 163, 61, .32), 0 0 14px rgba(232, 163, 61, .22); outline: 2px solid var(--accent-soft); outline-offset: 1px; }
+  100% { box-shadow: 0 0 0 0 rgba(232, 163, 61, 0); outline: 2px solid rgba(232, 163, 61, 0); outline-offset: 1px; }
+}
+
+/* ===== 资源卡状态色点 + 点击展开 ===== */
+.res { cursor: pointer; }
+.res:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.res-dot {
+  width: 6px; height: 6px; border-radius: 1px; flex: none; margin-left: auto;
+  background: var(--dim); display: inline-block;
+}
+.res-dot.full { background: var(--ok); box-shadow: 0 0 5px rgba(107, 214, 114, .45); }
+.res-dot.tight { background: var(--warn); }
+.res-dot.dry { background: var(--danger); animation: blink 1.4s steps(1) infinite; }
+.res-dot.off { background: var(--dim); opacity: .5; }
+
+/* ===== 补给明细：原生 details 折叠（默认收起） ===== */
+.supply-details {
+  margin-bottom: 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm);
+}
+.supply-details > summary {
+  display: flex; align-items: center; gap: 5px;
+  min-height: 28px; padding: 4px 8px;
+  font-family: var(--mono); font-size: 10px; color: var(--dim);
+  cursor: pointer; list-style: none;
+}
+.supply-details > summary::-webkit-details-marker { display: none; }
+.supply-details > summary::after { content: "▾"; margin-left: auto; font-size: 10px; color: var(--dim); }
+.supply-details[open] > summary::after { content: "▴"; color: var(--accent); }
+.supply-details > summary .ico-slot .ico { width: 12px; height: 12px; }
+.supply-details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.supply-detail-body { padding: 2px 8px 8px; border-top: 1px solid var(--line); }
+
+/* ===== 页内轻子标签（Segmented Control） ===== */
+.subtabs {
+  display: flex; gap: 4px; padding: 3px; margin-bottom: 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  box-shadow: var(--bevel);
+}
+.subtab-btn {
+  flex: 1 1 0; min-width: 0; min-height: 38px;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  background: transparent; border: 1px solid transparent; border-radius: 3px;
+  color: var(--dim); font-family: var(--sans); font-size: 12px;
+  position: relative;
+}
+.subtab-btn .ico-slot .ico { width: 14px; height: 14px; }
+.subtab-btn.on {
+  color: var(--accent); background: rgba(232, 163, 61, .1);
+  border-color: var(--accent-dim); font-weight: bold;
+}
+.subtab-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.subtab-btn .tab-dot {
+  position: static; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--danger); box-shadow: none; flex: none;
+}
+.subpanel { display: flex; flex-direction: column; gap: var(--gap); }
+
+/* ===== 底部主 Tab：flex 自适应可见数量（渐进解锁） ===== */
+.tabbar { display: flex; }
+.tab-btn { flex: 1 1 0; min-width: 0; }
+.tab-btn .tab-dot { position: absolute; top: 5px; right: 24%; }
+
+/* ===== 人力岗位：极简 1 行 ===== */
+.job { padding: 5px 8px; }
+.job .job-info { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.job .job-name { white-space: nowrap; flex: none; }
+.job .job-rate {
+  font-family: var(--mono); font-size: 10px; color: var(--ok);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  min-width: 0; margin-left: auto; text-align: right; font-variant-numeric: tabular-nums;
+}
+
+/* ===== 建筑升级卡：极简 1 行短效果标签 ===== */
+.bld { padding: 7px 8px; align-items: center; }
+.bld-out {
+  margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: 10px; color: var(--text-soft);
+}
+.bld-side { gap: 3px; }
+
+/* ===== 其它文案瘦身配套 ===== */
+.flavor { font-size: 11.5px; margin-bottom: 7px; }
+.tech-branch-head { margin-bottom: 6px; }
+.member-head { min-height: 26px; }
+.hourly-gauge { padding: 5px 7px; margin-bottom: 5px; }
+.hourly-gauge .hg-dial { width: 38px; height: 38px; }
+.hourly-gauge .hg-val { font-size: 16px; }
+.hourly-item { padding: 4px 6px 5px; }
+.hourly-item .hi-val { font-size: 13px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .goal-pulse { animation: none !important; outline: 2px solid var(--accent); outline-offset: 1px; }
+  .res-dot.dry { animation: none !important; }
+  .goal-track > i { transition: none !important; }
+}
+
+/* ===== 小队·战况：紧凑每小时收益条 + 战斗面板压缩 ===== */
+.hourly-strip {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 5px 8px; margin-bottom: var(--gap);
+  display: flex; flex-direction: column; gap: 4px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 1px 0 rgba(0, 0, 0, .5);
+}
+.hourly-strip .hs-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hourly-strip .hs-title {
+  display: inline-flex; align-items: center; gap: 4px; flex: none;
+  font-family: var(--mono); font-size: 10px; color: var(--accent); white-space: nowrap;
+}
+.hourly-strip .hs-title .ico { width: 12px; height: 12px; }
+.hourly-strip .hourly-gauge {
+  display: inline-flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0;
+  margin: 0; padding: 0; border: none; border-radius: 0; background: transparent; box-shadow: none;
+}
+.hourly-strip .hg-dial { width: 18px; height: 18px; border-width: 1.5px; }
+.hourly-strip .hg-val { font-family: var(--mono); font-size: 11px; font-weight: bold; color: var(--accent); line-height: 1; font-variant-numeric: tabular-nums; }
+.hourly-strip .hg-sub {
+  font-family: var(--mono); font-size: 8.5px; color: var(--dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.hourly-strip .panel-sub { font-size: 8px; white-space: nowrap; flex: none; }
+.hourly-strip .hourly-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; }
+.hourly-strip .hourly-item { padding: 2px 3px 3px; }
+.hourly-strip .hourly-item .hi-lbl { font-size: 7.5px; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; }
+.hourly-strip .hourly-item .hi-val { font-size: 10.5px; }
+.hourly-strip .hourly-item .hi-meter { display: none; }
+
+#tab-squad .panel { padding: 8px; margin-bottom: 7px; }
+#tab-squad .panel-title { margin-bottom: 6px; }
+#tab-squad .zone-list { margin-bottom: 4px; }
+#tab-squad .floor-list { margin-bottom: 5px; }
+#tab-squad .toggle { min-height: 32px; }
+#tab-squad .combat-row { margin-bottom: 4px; }
+#tab-squad .combat-status { padding: 4px 7px; margin-bottom: 5px; line-height: 1.45; }
+#tab-squad .enemy-list { margin-bottom: 4px; gap: 3px; }
+#tab-squad .enemy-row { padding: 3px 6px; }
+#tab-squad .subpanel { gap: 0; }
