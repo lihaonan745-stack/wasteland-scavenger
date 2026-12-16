@@ -1,0 +1,97 @@
+// 营地建筑配置：全部费用采用 base * rate^lv 的指数曲线（rate 1.18 ~ 1.26）
+// output / consume 为「每级每秒」的基础值（100% 补给效率下），实际产出由 engine/economy.js 的公式实时计算
+
+export const BUILDINGS = [
+  {
+    id: 'greenhouse', name: '温室菜棚', icon: '🌱', phase: 1,
+    costBase: { scrap: 36, water: 18 }, costRate: 1.18,
+    output: { food: 0.03 }, consume: {}, manualBoost: true,
+    desc: '在废土上撑起塑料棚，种下变异前的老种子。',
+  },
+  {
+    id: 'well', name: '深井水站', icon: '💧', phase: 1,
+    costBase: { food: 36, scrap: 36 }, costRate: 1.18,
+    output: { water: 0.03 }, consume: {}, manualBoost: true,
+    desc: '向下钻透污染层，抽取仍可过滤的地下水。',
+  },
+  {
+    id: 'scrapyard', name: '废料拆解场', icon: '⚙️', phase: 1,
+    costBase: { food: 54, water: 54 }, costRate: 1.19,
+    output: { scrap: 0.04 }, consume: {},
+    desc: '把旧世界的残骸敲碎、分类、码成营地最硬的通货。升到 Lv4 后营地进化为铁皮前哨。',
+  },
+  {
+    id: 'wind', name: '风能电站', icon: '⚡', phase: 2,
+    costBase: { scrap: 360, water: 216 }, costRate: 1.20,
+    output: { power: 0.06 }, consume: {},
+    desc: '用废车叶片拼出的风力机，为整座前哨供电。',
+  },
+  {
+    id: 'partsFactory', name: '零件加工厂', icon: '🔩', phase: 2,
+    costBase: { scrap: 756, power: 144 }, costRate: 1.22,
+    output: { parts: 0.015 }, consume: { power: 0.04 },
+    desc: '车床、冲压机、焊枪齐鸣，把废料变成精密零件。升到 Lv2 后营地进化为地下掩体。',
+  },
+  {
+    id: 'research', name: '科研观测站', icon: '🔭', phase: 3,
+    costBase: { scrap: 2160, parts: 270, power: 324 }, costRate: 1.23,
+    output: { data: 0.012 }, consume: { power: 0.06 },
+    desc: '地下掩体里的旧世界终端重新亮起，开始解算废土数据。',
+  },
+  {
+    id: 'tactical', name: '战术整备室', icon: '🎯', phase: 3,
+    costBase: { scrap: 2880, parts: 432, data: 216 }, costRate: 1.24,
+    output: { chips: 0.002 }, consume: { power: 0.05 }, squadBonusPerLv: 0.08,
+    desc: '靶场、沙盘与芯片烧录台，每级为全队提供 +8% 攻击与生命，并缓慢产出强化芯片。',
+  },
+  {
+    id: 'ark', name: '方舟奇观工程', icon: '🚀', phase: 3,
+    costBase: { scrap: 15000, parts: 1500, data: 900, power: 600 }, costRate: 1.26,
+    output: {}, consume: { power: 0.3 }, arkPerLv: 0.25,
+    desc: '营地进化为末日方舟：每级全局营地与小队产出 +25%，大迁徙辐尘奖励 +15%。',
+  },
+];
+
+export const BUILDING_MAP = Object.fromEntries(BUILDINGS.map(b => [b.id, b]));
+
+export const MANUAL_BOOST_SECONDS = 10;
+export const MANUAL_BOOST_COOLDOWN = 20;
+
+// 营地阶段（4 阶段）：只依赖建筑等级，纯函数
+// Phase 1 荒野篝火：开局
+// Phase 2 铁皮前哨：废料拆解场 Lv4
+// Phase 3 地下掩体：Phase 2 基础上，零件加工厂 Lv2（或已建成科研站/整备室）
+// Phase 4 末日方舟：方舟奇观工程 Lv1
+export const PHASE2_SCRAPYARD_LEVEL = 4;
+export const PHASE3_PARTS_FACTORY_LEVEL = 2;
+
+export function computePhase(buildings) {
+  const b = buildings || {};
+  let phase = 1;
+  if ((b.scrapyard || 0) >= PHASE2_SCRAPYARD_LEVEL) phase = 2;
+  if (phase >= 2 && ((b.partsFactory || 0) >= PHASE3_PARTS_FACTORY_LEVEL || (b.research || 0) >= 1 || (b.tactical || 0) >= 1)) phase = 3;
+  if ((b.ark || 0) >= 1) phase = 4;
+  return phase;
+}
+
+// 营地像素场景阶数 1..5：荒野篝火 → 铁皮前哨 → 电力哨站 → 地下掩体 → 末日方舟
+export function computeCampTier(buildings) {
+  const b = buildings || {};
+  const phase = computePhase(b);
+  if (phase >= 4) return 5;
+  if (phase >= 3) return 4;
+  if (phase >= 2 && (b.wind || 0) >= 2 && (b.partsFactory || 0) >= 1) return 3;
+  if (phase >= 2) return 2;
+  return 1;
+}
+
+export function isBuildingAvailable(def, state) {
+  if (def.id === 'ark') {
+    return (state.buildings.research || 0) >= 1 && (state.buildings.tactical || 0) >= 1;
+  }
+  return computePhase(state.buildings) >= def.phase;
+}
+
+export function isBuildingVisible(def, state) {
+  return isBuildingAvailable(def, state);
+}

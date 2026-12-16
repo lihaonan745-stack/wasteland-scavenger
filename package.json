@@ -1,0 +1,13 @@
+{
+  "name": "wasteland-scavenger",
+  "version": "3.0.0",
+  "private": true,
+  "description": "《废土拾荒》v3.0 长线挂机版：零构建纯静态 ES Modules 架构（营地 × 自动小队 × 离线补产 × 大迁徙）",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/engine.test.mjs",
+    "sim": "node tests/sim-longterm.mjs",
+    "smoke": "node tests/browser-smoke.mjs",
+    "serve": "python -m http.server 8080"
+  }
+}

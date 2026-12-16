@@ -1,0 +1,374 @@
+// 模态框：离线战报 / 无线电收件箱（电报阅读与选项）/ 设置与 Base64 导入导出 / 首次欢迎 / 确认框
+// 全部通过 DOM API 构建，不拼 innerHTML
+
+import { EVENT_MAP, RADIO_PROTOCOLS } from '../config/events.js';
+import { RESOURCES } from '../config/resources.js';
+import { canChooseEvent } from '../engine/events.js';
+import { exportSave, importSave, SAVE_KEY } from '../engine/save.js';
+import { getMods } from '../engine/economy.js';
+
+let root = null;
+let ctx = { getState: () => null, dispatch: () => ({ ok: false }), toast: () => {} };
+
+export function initModals(context) {
+  ctx = { ...ctx, ...context };
+  root = document.getElementById('modal-root');
+}
+
+export function closeModal() {
+  if (root) root.textContent = '';
+  document.removeEventListener('keydown', onKey);
+}
+
+function onKey(e) {
+  if (e.key === 'Escape') closeModal();
+}
+
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const k of Object.keys(attrs || {})) {
+    const v = attrs[k];
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k === 'html') el.innerHTML = v;
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === 'value') el.value = v;
+    else if (k === 'disabled' || k === 'readOnly' || k === 'checked') el[k] = !!v;
+    else el.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const c of children.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+  }
+  return el;
+}
+
+function openBox(title, bodyNodes, opts = {}) {
+  if (!root) return;
+  root.textContent = '';
+  const box = h('div', { class: 'modal-box', role: 'dialog', 'aria-modal': 'true' },
+    h('div', { class: 'modal-title' }, title,
+      opts.closable === false ? null : h('button', { class: 'btn tiny ghost', type: 'button', 'aria-label': '关闭', onClick: closeModal }, '✕')),
+    ...bodyNodes
+  );
+  const backdrop = h('div', {
+    class: 'modal-backdrop',
+    onClick: (e) => { if (e.target === backdrop && opts.closable !== false) closeModal(); },
+  }, box);
+  root.appendChild(backdrop);
+  document.addEventListener('keydown', onKey);
+  return box;
+}
+
+// 把文本里与当前资源/增益相关的负数与正数高亮（用于战报面板）
+function fmtSigned(n) {
+  if (!Number.isFinite(n)) return '0';
+  const sign = n > 0 ? '+' : '';
+  const abs = Math.abs(n);
+  const s = abs >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : abs >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : (Math.round(n * 10) / 10).toString();
+  return sign + s;
+}
+
+// ===== 📡 离线战报 =====
+export function showOfflineReport(rep, onClose) {
+  if (!rep || !(rep.simulatedSec > 0)) { if (onClose) onClose(); return; }
+  const nodes = [];
+  nodes.push(h('div', { class: 'offline-hero' },
+    h('div', { class: 'oh-icon' }, '📡'),
+    h('div', {},
+      h('div', { class: 'oh-main' }, `离线 ${rep.elapsedText} · 效率 ${Math.round(rep.efficiency * 100)}%`),
+      h('div', { class: 'oh-sub' },
+        rep.capped
+          ? `已补产至上限 ${Math.round(rep.capSec / 3600)} 小时（离线扩容科技可提升至 12/18/24h；实际离开 ${Math.round(rep.requestedSec / 3600 * 10) / 10}h）`
+          : `按真实离线时长结算，当前离线补产上限 ${Math.round(rep.capSec / 3600)} 小时`)
+    )
+  ));
+
+  nodes.push(h('div', { class: 'offline-grid' },
+    h('div', { class: 'offline-item' }, h('span', { class: 'oi-lbl' }, '击杀'), h('span', { class: 'oi-val' }, String(rep.kills))),
+    h('div', { class: 'offline-item' }, h('span', { class: 'oi-lbl' }, '击败 BOSS'), h('span', { class: 'oi-val' }, String(rep.bossKills))),
+    h('div', { class: 'offline-item' }, h('span', { class: 'oi-lbl' }, '休整次数'), h('span', { class: 'oi-val' }, String(rep.wipes))),
+    h('div', { class: 'offline-item' }, h('span', { class: 'oi-lbl' }, '自动分解'), h('span', { class: 'oi-val' }, `${rep.itemsDismantled} 件 → 💠${Math.round(rep.dismantleYield.chips)} 🔩${Math.round(rep.dismantleYield.parts)}`)),
+    h('div', { class: 'offline-item' }, h('span', { class: 'oi-lbl' }, '处理电报'), h('span', { class: 'oi-val' }, String(rep.eventsResolved))),
+    h('div', { class: 'offline-item' }, h('span', { class: 'oi-lbl' }, '待读电报'), h('span', { class: 'oi-val' }, String(rep.eventsPending))),
+  ));
+
+  // 资源净变化
+  const resKeys = ['food', 'water', 'scrap', 'power', 'parts', 'data', 'chips'];
+  const deltaRows = resKeys.map(k => {
+    const d = rep.delta[k] || 0;
+    const meta = RESOURCES[k];
+    return h('div', { class: `offline-item ${d > 0 ? 'pos' : ''}` },
+      h('span', { class: 'oi-lbl' }, `${meta.icon} ${meta.name}`),
+      h('span', { class: 'oi-val' }, fmtSigned(d))
+    );
+  });
+  nodes.push(h('div', { class: 'offline-loot' }, deltaRows));
+
+  if (rep.itemsKept && rep.itemsKept.length) {
+    nodes.push(h('div', { class: 'hint', style: 'margin:4px 0 3px' }, `保留的稀有装备（${rep.itemsKept.length} 件）：`));
+    nodes.push(h('div', { class: 'offline-loot' }, rep.itemsKept.slice(0, 12).map(it =>
+      h('div', { class: `offline-loot-item q${it.quality}` }, `${it.name} · ${it.slot === 'weapon' ? '武器' : it.slot === 'armor' ? '护甲' : it.slot === 'trinket' ? '饰品' : '战术芯片'}`)
+    )));
+  }
+  if (rep.zoneNamesUnlocked && rep.zoneNamesUnlocked.length) {
+    nodes.push(h('div', { class: 'modal-text good' }, `🗺️ 新区域解锁：${rep.zoneNamesUnlocked.join('、')}`));
+  }
+  if (rep.survivorsGained > 0) {
+    nodes.push(h('div', { class: 'modal-text good' }, `🧍 新幸存者加入营地：+${rep.survivorsGained}`));
+  }
+  nodes.push(h('div', { class: 'hint', style: 'margin-bottom:4px' },
+    `小队当前在「${rep.combatEnd.zone}」第 ${rep.combatEnd.floor} 层${rep.eventsPending > 0 ? '；收件箱有未读电报等你查看' : ''}。`));
+  nodes.push(h('div', { class: 'modal-btns' },
+    h('button', { class: 'btn primary', type: 'button', onClick: () => { closeModal(); if (onClose) onClose(); } }, '📦 收下物资，继续拾荒')
+  ));
+  openBox('📡 离线战报', nodes);
+}
+
+// ===== 📻 收件箱列表 =====
+export function showInbox() {
+  const state = ctx.getState();
+  const inbox = state.events.inbox || [];
+  const nodes = [];
+
+  if (inbox.length === 0) {
+    nodes.push(h('div', { class: 'modal-text' }, '收件箱空空如也。营地电台仍在沙沙作响——每 2.5~5 分钟会收到一封新电报，最多囤积 5 条，绝不强制弹窗。'));
+  } else {
+    nodes.push(h('div', { class: 'modal-text' }, `未读电报 ${inbox.length}/5。点击任意电报阅读并选择应对方式：`));
+    const list = h('div', { class: 'inbox-list' });
+    for (const entry of inbox) {
+      const def = EVENT_MAP[entry.eventId];
+      if (!def) continue;
+      const firstPreview = def.choices[0]?.preview || '';
+      list.appendChild(h('button', {
+        class: 'inbox-card', type: 'button', 'data-event-id': def.id,
+        onClick: () => showEventModal(entry.uid),
+      },
+        h('span', { class: 'ic-icon', 'aria-hidden': 'true' }, def.icon),
+        h('span', { class: 'ic-main' },
+          h('span', { class: 'ic-title' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), def.title),
+          h('span', { class: 'ic-preview' }, def.text.slice(0, 26) + '…')
+        ),
+        h('span', { class: 'ic-go' }, '阅读 ›')
+      ));
+    }
+    nodes.push(list);
+  }
+
+  // 无线电自动协议（科技解锁后）
+  const mods = getMods(state);
+  if (mods.radioAI) {
+    nodes.push(h('div', { class: 'settings-block' },
+      h('div', { class: 'sb-title' }, '🤖 无线电自动协议 AI'),
+      h('div', { class: 'hint', style: 'margin-bottom:6px' }, '新电报到达时会按所选协议自动抉择；资源不足时自动降级到免费选项。'),
+      h('div', { class: 'protocol-row' },
+        ...['safe', 'balanced', 'bold'].map(id => h('button', {
+          class: `btn small ${state.settings.radioProtocol === id ? 'on' : ''}`,
+          type: 'button', 'data-protocol': id,
+          onClick: () => {
+            const r = ctx.dispatch('setProtocol', { protocol: id });
+            if (r && r.ok) { ctx.toast(`已切换为「${RADIO_PROTOCOLS[id].name}」`, 'ok'); showInbox(); }
+          },
+        }, `${RADIO_PROTOCOLS[id].icon} ${RADIO_PROTOCOLS[id].name}`))
+      ),
+      h('div', { class: 'hint', style: 'margin-top:5px' }, RADIO_PROTOCOLS[state.settings.radioProtocol].desc)
+    ));
+  } else {
+    nodes.push(h('div', { class: 'hint', style: 'margin-bottom:6px' }, '研究「无线电自动协议」后，可解锁 稳健 / 均衡 / 进取 三种 AI 托管模式自动处理电报。'));
+  }
+
+  const hist = (state.events.history || []).slice(-3).reverse();
+  if (hist.length) {
+    nodes.push(h('div', { class: 'codex-line' },
+      '最近处理：' + hist.map(x => {
+        const def = EVENT_MAP[x.eventId];
+        return def ? `${def.icon}${def.title}` : '';
+      }).filter(Boolean).join(' · '))
+    );
+  }
+  nodes.push(h('div', { class: 'modal-btns' },
+    h('button', { class: 'btn', type: 'button', onClick: closeModal }, '返回营地')
+  ));
+  openBox(`📻 无线电收件箱（${inbox.length}/5）`, nodes);
+}
+
+// ===== 阅读单封电报并作选择 =====
+export function showEventModal(uid) {
+  const state = ctx.getState();
+  const entry = state.events.inbox.find(e => e.uid === uid);
+  if (!entry) { showInbox(); return; }
+  const def = EVENT_MAP[entry.eventId];
+  if (!def) { showInbox(); return; }
+  const nodes = [];
+  nodes.push(h('div', { class: 'event-body' }, def.text));
+  const choices = h('div', { class: 'event-choices' });
+  const tagLabel = { safe: '稳健', balanced: '均衡', bold: '进取' };
+  def.choices.forEach((c, idx) => {
+    const ok = canChooseEvent(state, def.id, idx);
+    const costText = c.cost ? '费用：' + Object.entries(c.cost).map(([k, v]) => `${RESOURCES[k]?.icon || ''}${RESOURCES[k]?.name || k} ${v}`).join('  ') + ' · ' : '';
+    choices.appendChild(h('button', {
+      class: 'choice-btn', type: 'button', disabled: !ok, 'data-choice': String(idx),
+      onClick: () => {
+        const r = ctx.dispatch('resolveEvent', { uid, idx });
+        if (r && r.ok) {
+          ctx.toast(`📻 ${def.title}：${c.label}（${c.preview}）`, 'ok');
+          if (ctx.getState().events.inbox.length > 0) showInbox();
+          else closeModal();
+        } else {
+          ctx.toast((r && r.reason) || '资源不足，无法选择该选项', 'bad');
+        }
+      },
+    },
+      h('span', { class: 'ch-label' }, h('span', { class: `ch-tag ${c.tag}` }, tagLabel[c.tag]), c.label),
+      h('span', { class: 'ch-preview' }, (ok ? '' : '（资源不足）') + costText + c.preview)
+    ));
+  });
+  nodes.push(choices);
+  nodes.push(h('div', { class: 'modal-btns row' },
+    h('button', { class: 'btn', type: 'button', onClick: showInbox }, '← 返回收件箱')
+  ));
+  openBox(`${def.icon} ${def.title}`, nodes);
+}
+
+// ===== ⚙️ 设置与存档 =====
+export function showSettings() {
+  const state = ctx.getState();
+  const mods = getMods(state);
+  const saveTime = state.savedAt ? new Date(state.savedAt).toLocaleTimeString('zh-CN', { hour12: false }) : '—';
+  const bridgeOn = typeof window !== 'undefined' && !!(window.AndroidBridge && window.AndroidBridge.schedule);
+  const nodes = [];
+
+  nodes.push(h('div', { class: 'settings-block' },
+    h('div', { class: 'sb-title' }, '📦 存档状态'),
+    h('div', { class: 'kv-line' }, `存档键：${SAVE_KEY}`),
+    h('div', { class: 'kv-line' }, `自动存盘：每 5 秒节流 + 切后台/关闭页面时立即保存（上次 ${saveTime}）`),
+    h('div', { class: 'kv-line' }, `版本：v3.0 · 第 ${state.prestigeCount} 次纪元 · 历史辐尘 ${state.meta.dustEarned}`),
+    h('div', { class: 'kv-line' }, `旧世界先驱礼包：${state.meta.veteranGift ? '已领取' : '未领取（检测到旧版存档时自动发放）'}`),
+    h('div', { class: 'kv-line' }, `原生推送桥接：${bridgeOn ? '已检测到 AndroidBridge.schedule' : '未检测到（网页环境自动跳过）'}`),
+    h('div', { class: 'settings-row' },
+      h('button', { class: 'btn small', type: 'button', onClick: () => {
+        const r = ctx.dispatch('toggleSound', {});
+        ctx.toast(r && r.sound ? '🔊 声音已开启' : '🔇 声音已关闭', 'ok');
+        showSettings();
+      } }, state.settings.sound ? '🔊 声音：开' : '🔇 声音：关'),
+    )
+  ));
+
+  if (mods.radioAI) {
+    nodes.push(h('div', { class: 'settings-block' },
+      h('div', { class: 'sb-title' }, '🤖 无线电自动协议'),
+      h('div', { class: 'protocol-row' },
+        ...['safe', 'balanced', 'bold'].map(id => h('button', {
+          class: `btn small ${state.settings.radioProtocol === id ? 'on' : ''}`,
+          type: 'button',
+          onClick: () => { ctx.dispatch('setProtocol', { protocol: id }); showSettings(); },
+        }, `${RADIO_PROTOCOLS[id].icon} ${RADIO_PROTOCOLS[id].name}`))
+      ),
+      h('div', { class: 'hint', style: 'margin-top:5px' }, RADIO_PROTOCOLS[state.settings.radioProtocol].desc)
+    ));
+  }
+
+  // 导出
+  let exportCode = '';
+  try { exportCode = exportSave(state); } catch (e) { exportCode = ''; }
+  const exportArea = h('textarea', { readOnly: true, 'aria-label': '导出存档 Base64', spellcheck: 'false' });
+  exportArea.value = exportCode;
+  nodes.push(h('div', { class: 'settings-block' },
+    h('div', { class: 'sb-title' }, '📤 导出存档（Base64）'),
+    exportArea,
+    h('div', { class: 'settings-row' },
+      h('button', { class: 'btn small', type: 'button', onClick: () => {
+        exportArea.focus(); exportArea.select();
+        let done = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(exportCode).then(() => ctx.toast('已复制导出码到剪贴板', 'ok')).catch(() => {});
+            done = true;
+          }
+        } catch (e) { done = false; }
+        if (!done) {
+          try { document.execCommand('copy'); ctx.toast('已复制导出码', 'ok'); }
+          catch (e) { ctx.toast('请手动全选复制上方文本', 'bad'); }
+        }
+      } }, '📋 全选并复制')
+    )
+  ));
+
+  // 导入
+  const importArea = h('textarea', { placeholder: '把这里替换为导出的 Base64 存档码，然后点击「导入存档」…', 'aria-label': '导入存档 Base64', spellcheck: 'false' });
+  nodes.push(h('div', { class: 'settings-block' },
+    h('div', { class: 'sb-title' }, '📥 导入存档'),
+    importArea,
+    h('div', { class: 'settings-row' },
+      h('button', { class: 'btn small ok', type: 'button', onClick: () => {
+        const code = (importArea.value || '').trim();
+        if (!code) { ctx.toast('请先粘贴导出码', 'bad'); return; }
+        const r = importSave(code);
+        if (!r.ok) { ctx.toast(r.reason || '导入失败', 'bad'); return; }
+        const res = ctx.dispatch('importState', { state: r.state });
+        if (res && res.ok) { ctx.toast('存档导入成功，进度已恢复', 'ok'); closeModal(); }
+        else ctx.toast('导入失败：存档无效', 'bad');
+      } }, '📥 导入存档')
+    ),
+    h('div', { class: 'hint', style: 'margin-top:5px' }, '导入会立即覆盖当前进度并重载页面。也可把旧版 v2/v3 存档的旧 key 保留在浏览器中，下次打开会自动迁移并发放「旧世界先驱礼包」。')
+  ));
+
+  nodes.push(h('div', { class: 'settings-block' },
+    h('div', { class: 'sb-title' }, '⚠️ 危险操作'),
+    h('div', { class: 'settings-row' },
+      h('button', { class: 'btn small danger', type: 'button', onClick: () => {
+        showConfirm('清空存档？', '将删除本机全部进度（含辐尘、天赋、成就），从第 1 天重新开始，且无法恢复。', () => {
+          ctx.dispatch('resetSave', {});
+        });
+      } }, '🗑️ 清空存档重新开始')
+    )
+  ));
+
+  nodes.push(h('div', { class: 'modal-btns' },
+    h('button', { class: 'btn', type: 'button', onClick: closeModal }, '关闭')
+  ));
+  openBox('⚙️ 设置与存档', nodes);
+}
+
+// ===== 👋 首次欢迎 =====
+export function showWelcome() {
+  const nodes = [];
+  nodes.push(h('div', { class: 'modal-text' },
+    '欢迎回到废土。这里是你的营地终端 WASTELAND-OS —— 三条生存守则请记好：'));
+  nodes.push(h('div', { class: 'modal-text' },
+    h('div', {}, '🛡️ 绝对不死人：食物 / 净水 / 电力见底只会让营地降效（100% → 50% → 25%）并延长小队休整，不会饿死任何人。'),
+    h('div', {}, '📻 没有强制弹窗：随机电报全部进顶部收件箱（最多囤 5 条），有空再看。'),
+    h('div', {}, '😴 离线也在推进：关掉页面后营地与小队自动挂机，默认 75% 效率、8 小时上限（科技可扩到 24h，天赋升到 100%）。')
+  ));
+  nodes.push(h('div', { class: 'modal-text' },
+    '底部 5 个页签：营地（岗位与建筑）/ 小队（选区域自动战斗）/ 装备（换装与芯片强化）/ 科技（4 支 24 节点）/ 迁徙（达成里程碑后重置换取永久辐尘天赋）。'));
+  nodes.push(h('div', { class: 'modal-btns' },
+    h('button', { class: 'btn primary', type: 'button', onClick: closeModal }, '🔥 开始拾荒')
+  ));
+  openBox('👋 欢迎来到废土', nodes);
+}
+
+// ===== 确认框 =====
+export function showConfirm(title, text, onConfirm, confirmLabel = '确认') {
+  const nodes = [];
+  nodes.push(h('div', { class: 'modal-text' }, text));
+  nodes.push(h('div', { class: 'modal-btns row' },
+    h('button', { class: 'btn', type: 'button', onClick: closeModal }, '取消'),
+    h('button', { class: 'btn primary', type: 'button', onClick: () => { closeModal(); if (onConfirm) onConfirm(); } }, confirmLabel)
+  ));
+  openBox(title, nodes);
+}
+
+// 通用信息框（如介绍/说明）
+export function showInfo(title, text) {
+  openBox(title, [
+    h('div', { class: 'modal-text' }, text),
+    h('div', { class: 'modal-btns' }, h('button', { class: 'btn', type: 'button', onClick: closeModal }, '知道了')),
+  ]);
+}
+
+// 若当前无模态框返回 true（供 main 判断是否需要弹离线战报/欢迎）
+export function isModalOpen() {
+  return !!(root && root.childNodes.length > 0);
+}

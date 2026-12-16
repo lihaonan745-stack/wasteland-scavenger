@@ -1,0 +1,541 @@
+// 《废土拾荒》v3.0 入口：存档读取 → 离线补产 → 启动 UI 与 250ms 主循环
+// 存盘：每 5 秒节流 + visibilitychange / beforeunload / pagehide；切回前台补算离线
+
+import {
+  SAVE_KEY, createInitialState, cloneState, pushLog,
+} from './engine/state.js';
+import {
+  getMods, buyBuilding, manualBoost, addJobCount, autoBalanceJobs, hasAuto, getRates,
+} from './engine/economy.js';
+import {
+  tick, advanceState, researchTech, checkPrestige, calcDustGain, prestige, buyTalent, setRadioProtocol,
+} from './engine/game.js';
+import {
+  selectZone, selectFloor, changeClass, syncSquad, ensureHp, estimateSquadHourly,
+} from './engine/combat.js';
+import {
+  equipItem, equipBest, dismantleItem, enhanceChip, setAutoDismantle, findItem, itemName,
+} from './engine/loot.js';
+import { resolveEventChoice, canChooseEvent } from './engine/events.js';
+import { simulateOffline } from './engine/offline.js';
+import {
+  loadGame, saveGame, createWebStorage, clearSave,
+} from './engine/save.js';
+import { RESOURCES } from './config/resources.js';
+import { QUALITIES, itemScore, getItemStats } from './config/gear.js';
+import { initScene, updateScene } from './ui/scene.js';
+import { initRenderer, render as renderUI, invalidateEstimate } from './ui/renderer.js';
+import {
+  initModals, showOfflineReport, showInbox, showEventModal, showSettings, showWelcome, showConfirm, closeModal, isModalOpen,
+} from './ui/modals.js';
+import {
+  initAudio, setSoundEnabled, suspendAudio, resumeAudio, sfx,
+} from './ui/audio.js';
+
+const OFFLINE_MIN_REPORT_SEC = 60; // 离线超过 60 秒才弹战报
+const MAX_OFFLINE_CALC_SEC = 30 * 24 * 3600; // 防止改系统时间导致离谱补产
+
+let storage = null;
+let state = null;
+let loadResult = null;
+let pendingOffline = null;
+let toastHost = null;
+let audioUnlocked = false;
+let lastSaveAt = 0;
+let lastRemindAt = 0;
+let lastFrame = 0;
+let hiddenAt = 0;
+let booted = false;
+
+// ===== 轻提示 =====
+function toast(msg, cls = '') {
+  if (!toastHost) toastHost = document.getElementById('toast-host');
+  if (!toastHost) return;
+  const el = document.createElement('div');
+  el.className = `toast ${cls || ''}`.trim();
+  el.textContent = msg;
+  toastHost.appendChild(el);
+  while (toastHost.childNodes.length > 4) toastHost.removeChild(toastHost.firstChild);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 280);
+  }, 2200);
+}
+
+// ===== 存盘（节流 + 即时）=====
+function saveNow() {
+  if (!state || !storage) return false;
+  try {
+    state.lastTick = Date.now();
+    return saveGame(state, storage, Date.now());
+  } catch (e) {
+    return false;
+  }
+}
+
+// ===== 原生推送桥接（APP 内生效；网页环境无 AndroidBridge 自动跳过）=====
+const pushBridge = (typeof window !== 'undefined' && window.AndroidBridge && typeof window.AndroidBridge.schedule === 'function')
+  ? window.AndroidBridge : null;
+
+function scheduleReminders() {
+  if (!pushBridge || !state) return;
+  try {
+    const chk = checkPrestige(state);
+    if (chk.eligible) {
+      pushBridge.schedule(1, '☄️ 大迁徙就绪', `方舟已备好火种，可获得 ${calcDustGain(state)} 枚辐尘核心`, 5);
+    } else pushBridge.schedule(1, '', '', 0);
+    if (state.events.inbox.length > 0) {
+      pushBridge.schedule(2, '📻 无线电有新电报', `收件箱有 ${state.events.inbox.length} 条未读电报，回营地看看`, 10);
+    } else pushBridge.schedule(2, '', '', 0);
+    const mods = getMods(state);
+    pushBridge.schedule(3, '🌙 离线补给站', `离线补产上限 ${mods.offlineCapHours} 小时（效率 ${Math.round(mods.offlineEff * 100)}%），回来收菜吧`, 3600);
+  } catch (e) { /* 原生桥接异常不影响游戏 */ }
+}
+
+// ===== 音效开关 =====
+function toggleSound() {
+  state.settings.sound = !state.settings.sound;
+  setSoundEnabled(state.settings.sound);
+  if (!audioUnlocked) { audioUnlocked = true; initAudio(state.settings.sound); }
+  return { ok: true, sound: state.settings.sound };
+}
+
+// ===== 装备辅助 =====
+function equipToBestMember(itemId) {
+  const item = state.inventory.find(it => it.id === itemId);
+  if (!item) return { ok: false, reason: '装备不在背包中' };
+  const mods = getMods(state);
+  let best = null, bestGain = -Infinity;
+  for (const m of state.squad.members) {
+    const cur = m.gear[item.slot];
+    const gain = itemScore(item, m.cls, mods.enhancePowerMult) - (cur ? itemScore(cur, m.cls, mods.enhancePowerMult) : -1);
+    if (gain > bestGain) { bestGain = gain; best = m; }
+  }
+  if (!best) return { ok: false, reason: '没有可穿戴的队员' };
+  return equipItem(state, best.id, itemId);
+}
+
+function dismantleJunk() {
+  const mods = getMods(state);
+  let count = 0, chips = 0, parts = 0;
+  for (const item of [...state.inventory]) {
+    let worseForAll = true;
+    for (const m of state.squad.members) {
+      const cur = m.gear[item.slot];
+      if (!cur) { worseForAll = false; break; }
+      if (itemScore(item, m.cls, mods.enhancePowerMult) > itemScore(cur, m.cls, mods.enhancePowerMult) + 1e-6) {
+        worseForAll = false; break;
+      }
+    }
+    if (!worseForAll) continue;
+    const r = dismantleItem(state, item.id);
+    if (r.ok) { count++; chips += r.yield.chips; parts += r.yield.parts; }
+  }
+  return { count, chips, parts };
+}
+
+function doPrestige() {
+  const r = prestige(state, Date.now());
+  if (!r.ok) { toast(r.reason || '尚未达成大迁徙条件', 'bad'); sfx('error'); return r; }
+  state = r.state;
+  saveNow();
+  invalidateEstimate();
+  updateScene(state);
+  renderUI(state);
+  sfx('prestige');
+  toast(`☄️ 大迁徙完成！获得 ${r.dust} 枚辐尘核心（第 ${state.prestigeCount} 次迁徙）`, 'gold');
+  return { ok: true, dust: r.dust };
+}
+
+// ===== 统一动作分发（renderer 与 modals 共用）=====
+function handleAction(action, payload = {}) {
+  let res = { ok: false };
+  switch (action) {
+    case 'buyBuilding': {
+      const r = buyBuilding(state, payload.id, state.settings.buyAmount || 'x1');
+      if (r.ok) {
+        sfx('buy');
+        const defName = { greenhouse: '温室菜棚', well: '深井水站', scrapyard: '废料拆解场', wind: '风能电站', partsFactory: '零件加工厂', research: '科研观测站', tactical: '战术整备室', ark: '方舟奇观工程' }[payload.id] || payload.id;
+        toast(`🏗️ ${defName} 升至 Lv.${r.level}${r.count > 1 ? `（连升 ${r.count} 级）` : ''}`, 'ok');
+      } else if (r.reason && r.reason !== '资源不足') toast(r.reason, 'bad');
+      else sfx('error');
+      res = r; break;
+    }
+    case 'boost': {
+      const r = manualBoost(state, payload.id);
+      if (r.ok) {
+        sfx('boost');
+        toast(`⚡ 抢收成功：+${Math.round(r.amount * 10) / 10} ${RESOURCES[r.res]?.name || ''}`, 'ok');
+      } else if (r.reason) { toast(r.reason, ''); sfx('error'); }
+      res = r; break;
+    }
+    case 'jobDelta': {
+      const changed = addJobCount(state, payload.job, payload.delta);
+      res = { ok: true, changed };
+      break;
+    }
+    case 'autoBalance': {
+      const r = autoBalanceJobs(state);
+      if (r.ok) { sfx('good'); toast('⚖️ 已按当前瓶颈自动均衡人力', 'ok'); }
+      else { toast(r.reason, 'bad'); sfx('error'); }
+      res = r; break;
+    }
+    case 'setBuyMode': {
+      if (['x1', 'x10', 'max'].includes(payload.mode)) {
+        state.settings.buyAmount = payload.mode;
+        sfx('click');
+        res = { ok: true };
+      }
+      break;
+    }
+    case 'selectZone': {
+      const r = selectZone(state, payload.zone);
+      if (!r.ok) toast(r.reason, 'bad');
+      else { sfx('click'); invalidateEstimate(); }
+      res = r; break;
+    }
+    case 'selectFloor': {
+      const r = selectFloor(state, payload.floor);
+      if (!r.ok) toast(r.reason, 'bad');
+      else { sfx('click'); invalidateEstimate(); }
+      res = r; break;
+    }
+    case 'setAutoAdvance': {
+      if (!hasAuto(state, 'advance')) { toast('尚未研究「自动推进」科技', 'bad'); sfx('error'); res = { ok: false }; break; }
+      state.settings.autoAdvance = !!payload.value;
+      invalidateEstimate();
+      res = { ok: true };
+      break;
+    }
+    case 'changeClass': {
+      const member = payload.memberId
+        ? state.squad.members.find(m => m.id === payload.memberId)
+        : state.squad.members[payload.slot];
+      if (!member) break;
+      const r = changeClass(state, member.id, payload.cls);
+      if (r.ok) { sfx('click'); invalidateEstimate(); }
+      res = r; break;
+    }
+    case 'researchTech': {
+      const r = researchTech(state, payload.id);
+      if (r.ok) {
+        sfx('tech');
+        toast(`🔬 研究完成：${r.tech.name}`, 'ok');
+        if (payload.id === 'auto_dismantle') toast('♻️ 现可在「装备」页开启蓝装自动分解', '');
+        invalidateEstimate();
+      } else { toast(r.reason, 'bad'); sfx('error'); }
+      res = r; break;
+    }
+    case 'equipBest': {
+      const r = equipBest(state);
+      if (r.ok) {
+        if (r.changed > 0) { sfx('equip'); toast(`⚡ 已为队员换上 ${r.changed} 件更强装备`, 'ok'); }
+        else { sfx('click'); toast('当前已是背包里最强的配置', ''); }
+        invalidateEstimate();
+      }
+      res = r; break;
+    }
+    case 'equipItem': {
+      const item = state.inventory.find(it => it.id === payload.itemId);
+      const r = equipToBestMember(payload.itemId);
+      if (r.ok) {
+        sfx('equip');
+        toast(`🎒 已穿戴 ${item ? itemName(item) : '装备'}`, 'ok');
+        invalidateEstimate();
+      } else { toast(r.reason || '无法穿戴', 'bad'); sfx('error'); }
+      res = r; break;
+    }
+    case 'dismantleItem': {
+      const item = state.inventory.find(it => it.id === payload.itemId);
+      const nm = item ? itemName(item) : '装备';
+      const r = dismantleItem(state, payload.itemId);
+      if (r.ok) {
+        sfx('dismantle');
+        toast(`♻️ 分解 ${nm} → 💠${r.yield.chips} 芯片${r.yield.parts ? ` · 🔩${r.yield.parts} 零件` : ''}`, 'ok');
+        invalidateEstimate();
+      } else { toast(r.reason, 'bad'); sfx('error'); }
+      res = r; break;
+    }
+    case 'enhanceItem': {
+      const r = enhanceChip(state, payload.itemId);
+      if (r.ok) { sfx('enhance'); toast(`💠 芯片强化成功：+${r.enh}（消耗 ${r.cost} 芯片）`, 'ok'); invalidateEstimate(); }
+      else { toast(r.reason, 'bad'); sfx('error'); }
+      res = r; break;
+    }
+    case 'enhanceEquipped': {
+      const m = state.squad.members.find(x => x.id === payload.memberId);
+      const chip = m && m.gear.chip;
+      if (!chip) { toast('该队员尚未装备战术芯片', 'bad'); res = { ok: false }; break; }
+      const r = enhanceChip(state, chip.id);
+      if (r.ok) { sfx('enhance'); toast(`💠 芯片强化成功：+${r.enh}（消耗 ${r.cost} 芯片）`, 'ok'); invalidateEstimate(); }
+      else { toast(r.reason, 'bad'); sfx('error'); }
+      res = r; break;
+    }
+    case 'setAutoDismantle': {
+      const r = setAutoDismantle(state, payload.quality, payload.enabled);
+      if (!r.ok) { toast(r.reason, 'bad'); sfx('error'); res = false; break; }
+      sfx('click');
+      res = { ok: true };
+      break;
+    }
+    case 'dismantleJunk': {
+      const r = dismantleJunk();
+      if (r.count > 0) { sfx('dismantle'); toast(`♻️ 分解了 ${r.count} 件不如当前装备的装备 → 💠${r.chips} 芯片${r.parts ? ` · 🔩${r.parts} 零件` : ''}`, 'ok'); invalidateEstimate(); }
+      else { toast('没有可安全分解的次品装备（仅分解所有队员都已装备更好同槽位装备的物品）', ''); }
+      res = { ok: true, count: r.count };
+      break;
+    }
+    case 'prestigeRequest': {
+      const chk = checkPrestige(state);
+      if (!chk.eligible) {
+        toast('尚未达成全部大迁徙里程碑：' + chk.items.filter(i => !i.ok).map(i => i.label).join('、'), 'bad');
+        sfx('error');
+        res = { ok: false };
+        break;
+      }
+      const dust = calcDustGain(state);
+      showConfirm(
+        '☄️ 启动大迁徙？',
+        `将重置本轮资源、建筑、科技、小队（装备/背包）与区域进度，获得 ${dust} 枚 ☢️ 辐尘核心；成就、图鉴、辐尘与车队天赋永久保留。`,
+        () => doPrestige(),
+        `确认迁徙（+${dust} ☢️）`
+      );
+      res = { ok: true, prompted: true };
+      break;
+    }
+    case 'buyTalent': {
+      const r = buyTalent(state, payload.id);
+      if (r.ok) { sfx('good'); toast(`☢️ 车队天赋升级成功（Lv${r.lv}）`, 'gold'); invalidateEstimate(); }
+      else { toast(r.reason, 'bad'); sfx('error'); }
+      res = r; break;
+    }
+    case 'setProtocol': {
+      const r = setRadioProtocol(state, payload.protocol);
+      if (r.ok) sfx('click');
+      else toast('协议切换失败', 'bad');
+      res = r; break;
+    }
+    case 'resolveEvent': {
+      const r = resolveEventChoice(state, payload.uid, payload.idx);
+      r.remaining = state.events.inbox.length;
+      sfx(r.ok ? 'event' : 'error');
+      if (!r.ok && r.reason) toast(r.reason, 'bad');
+      return r;
+    }
+    case 'toggleSound': {
+      res = toggleSound();
+      break;
+    }
+    case 'importState': {
+      if (!payload.state) { res = { ok: false }; break; }
+      state = payload.state;
+      state.lastTick = Date.now();
+      saveNow();
+      invalidateEstimate();
+      updateScene(state);
+      renderUI(state);
+      res = { ok: true };
+      break;
+    }
+    case 'resetSave': {
+      try { clearSave(storage); } catch (e) { /* ignore */ }
+      try { window.location.reload(); } catch (e) { /* ignore */ }
+      res = { ok: true };
+      break;
+    }
+    case 'tabSwitch': {
+      res = { ok: true };
+      break;
+    }
+    default:
+      res = { ok: false, reason: '未知操作' };
+  }
+  // 每次动作后刷新界面（增量）
+  if (booted && state) {
+    updateScene(state);
+    renderUI(state);
+  }
+  return res;
+}
+
+// ===== 离线结算 =====
+function settleOffline(seconds) {
+  if (!(seconds > 1)) return null;
+  const capped = Math.min(seconds, MAX_OFFLINE_CALC_SEC);
+  const rep = simulateOffline(state, capped);
+  if (!rep || rep.simulatedSec <= 0) return null;
+  // 处理作为 AI 协议/收件箱：事件在 simulateOffline 内已按规则进入收件箱；若 AI 协议已解锁则已自动处理
+  return rep;
+}
+
+// ===== 启动 =====
+function boot() {
+  storage = createWebStorage();
+  const now = Date.now();
+  loadResult = loadGame(storage, now);
+  state = loadResult.state;
+  syncSquad(state);
+  ensureHp(state);
+
+  toastHost = document.getElementById('toast-host');
+  initScene();
+  updateScene(state);
+  initModals({
+    getState: () => state,
+    dispatch: (action, payload) => handleAction(action || '', payload || {}),
+    toast: (msg, cls) => toast(msg, cls),
+  });
+  initRenderer({
+    onAction: (action, payload) => handleAction(action, payload),
+    openInbox: () => { if (state.events.inbox.length === 0) { sfx('click'); toast('📭 收件箱暂时没有未读电报', ''); } showInbox(); },
+    openSettings: () => { sfx('click'); showSettings(); },
+    toggleSound: () => {
+      const r = toggleSound();
+      toast(r.sound ? '🔊 声音已开启' : '🔇 声音已关闭', '');
+    },
+  });
+
+  booted = true;
+
+  // 读取存档后的离线补产
+  if (loadResult.loaded && loadResult.savedLastTick) {
+    const elapsed = Math.max(0, Math.floor((now - loadResult.savedLastTick) / 1000));
+    if (elapsed > 5) {
+      if (elapsed >= OFFLINE_MIN_REPORT_SEC) {
+        const rep = settleOffline(elapsed);
+        if (rep) pendingOffline = rep;
+      } else {
+        advanceState(state, Math.min(elapsed, 600));
+      }
+    }
+  }
+  parseAndSetHashTab();
+  updateScene(state);
+  renderUI(state);
+  if (loadResult.migrated) {
+    toast('📻 检测到旧版存档，已发放「旧世界先驱礼包」！', 'gold');
+  }
+  if (pendingOffline) {
+    const rep = pendingOffline;
+    pendingOffline = null;
+    saveNow();
+    sfx('offline');
+    setTimeout(() => {
+      showOfflineReport(rep, () => { saveNow(); invalidateEstimate(); document.body.classList.remove('modal-open'); });
+    }, 120);
+  } else if (loadResult.fresh && !loadResult.migrated) {
+    setTimeout(() => showWelcome(), 160);
+  }
+
+  lastFrame = nowPerf();
+  lastSaveAt = Date.now();
+  lastRemindAt = Date.now();
+  scheduleReminders();
+
+  setInterval(loop, 250);
+  setInterval(() => { if (document.hidden) saveNow(); }, 5000);
+
+  // 首次交互解锁声音（浏览器策略要求）
+  document.addEventListener('pointerdown', () => {
+    if (!audioUnlocked) {
+      audioUnlocked = true;
+      initAudio(state.settings.sound);
+      return;
+    }
+    resumeAudio();
+  }, { passive: true });
+
+  // 切后台：立即保存并暂停音频；切回：补算隐藏期间离线收益
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      hiddenAt = Date.now();
+      saveNow();
+      suspendAudio();
+    } else {
+      resumeAudio();
+      lastFrame = nowPerf();
+      const away = hiddenAt ? (Date.now() - hiddenAt) / 1000 : 0;
+      hiddenAt = 0;
+      if (away > 5) {
+        if (away >= OFFLINE_MIN_REPORT_SEC) {
+          const rep = settleOffline(away);
+          saveNow();
+          invalidateEstimate();
+          updateScene(state);
+          renderUI(state);
+          if (rep) { sfx('offline'); showOfflineReport(rep, () => { saveNow(); invalidateEstimate(); }); }
+        } else {
+          advanceState(state, Math.min(away, 600));
+          saveNow();
+          invalidateEstimate();
+          updateScene(state);
+          renderUI(state);
+        }
+      }
+    }
+  });
+  window.addEventListener('beforeunload', saveNow);
+  window.addEventListener('pagehide', saveNow);
+  window.addEventListener('blur', saveNow);
+
+  // 调试 / 烟雾测试句柄（只读状态获取 + 主动存盘，不暴露任何危险能力）
+  try {
+    window.__WASTELAND__ = {
+      version: '3.0.0',
+      getState: () => state,
+      saveNow,
+      refresh: () => { updateScene(state); renderUI(state); },
+      storageKey: SAVE_KEY,
+    };
+  } catch (e) { /* ignore */ }
+}
+
+function nowPerf() {
+  return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+}
+
+// 主循环：每 250ms 推进 dt（来自 performance.now），渲染增量 UI，5 秒节流存盘
+function loop() {
+  if (!booted || !state) return;
+  if (typeof document !== 'undefined' && document.hidden) return;
+  const nowMs = Date.now();
+  const perf = nowPerf();
+  let dt = (perf - lastFrame) / 1000;
+  lastFrame = perf;
+  if (!(dt > 0)) dt = 0.25;
+  if (dt > 60) {
+    // 标签页被系统冻结等极端情况：按离线引擎补算
+    const rep = settleOffline(dt);
+    if (rep) { saveNow(); showOfflineReport(rep, () => saveNow()); }
+  } else if (dt > 0.02) {
+    tick(state, Math.min(dt, 5));
+  }
+  updateScene(state);
+  renderUI(state);
+
+  if (nowMs - lastSaveAt >= 5000) {
+    lastSaveAt = nowMs;
+    saveNow();
+  }
+  if (nowMs - lastRemindAt >= 30000) {
+    lastRemindAt = nowMs;
+    scheduleReminders();
+  }
+}
+
+function parseAndSetHashTab() {
+  // 可选 #tab 直达（不依赖 history API，纯静态站点友好）
+  try {
+    const m = /tab=([a-z]+)/.exec(window.location.hash || '');
+    if (m && ['camp', 'squad', 'gear', 'tech', 'prestige'].includes(m[1])) {
+      // renderer 内部 setTab；通过点击对应底部按钮触发（初始化后按钮已存在）
+      const btn = document.querySelector(`.tab-btn[data-tab="${m[1]}"]`);
+      if (btn) btn.click();
+    }
+  } catch (e) { /* ignore */ }
+}
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+}
