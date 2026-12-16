@@ -432,11 +432,12 @@ test('全队倒下绝不死亡：休整 10 秒（缺补给 20 秒）后满血再
   assert.equal(s.squad.members.length, 1, '队员不会阵亡离队');
   const m = s.squad.members[0];
   const maxHp = getMemberStats(s, m).maxHp;
-  assert.equal(s.combat.hp[m.id], maxHp, '休整时回满血');
+  assert.equal(s.combat.hp[m.id], 0, '倒地进入休整时保持 hp=0，不在回合内自动复活');
   assert.ok(s.runStats.wipes >= 1);
-  // 休整结束后重新进入搜索/战斗
+  // 休整结束后重新进入搜索/战斗并满血再出击
   stepCombat(s, 10);
   assert.ok(s.combat.mode === 'search' || s.combat.mode === 'fight');
+  assert.equal(s.combat.hp[m.id], maxHp, '休整结束后满血再出击');
   // 补给降效 → 休整 20 秒
   const s2 = fresh(6);
   s2.resources.food = 0; s2.resources.water = 0;
@@ -473,6 +474,34 @@ test('连续受挫时自动回退一层，避免离线死循环', () => {
   assert.equal(s.progress.floor, 3, '第 4 层团灭后再回退到第 3 层');
   assert.ok(s.progress.blocked && s.progress.blocked.floor === 4);
   assert.equal(s.progress.zone, 5);
+});
+test('回归：2 人低配队挑战终局 T6 BOSS 真实倒地团灭进入休整，不会回合内自动复活', () => {
+  const s = fresh(909);
+  grantTechs(s, ['squad_expand_2']);
+  syncSquad(s);
+  assert.equal(s.squad.members.length, 2, '2 人小队');
+  s.progress.zone = 5; s.progress.floor = 10; s.progress.maxFloorByZone[5] = 10;
+  s.combat.mode = 'search'; s.combat.timer = 0;
+  startEncounter(s);
+  assert.equal(s.combat.boss, true, '应进入终局 T6 BOSS 战');
+  ensureHp(s, true);
+  assert.equal(s.combat.mode, 'fight');
+  let guard = 0;
+  while (s.combat.mode === 'fight' && guard++ < 20) combatRound(s);
+  assert.equal(s.combat.mode, 'rest', '2 人低配队挑战 T6 BOSS 应真实团灭进入休整');
+  assert.equal(s.runStats.wipes, 1, '应记录 1 次团灭');
+  for (const m of s.squad.members) {
+    assert.equal(s.combat.hp[m.id], 0, `${m.name} 倒地后应保持 HP=0，不被 ensureHp 自动回满`);
+  }
+  // 休整期间再次调用 ensureHp 也不能偷偷复活已倒地队员
+  ensureHp(s);
+  for (const m of s.squad.members) assert.equal(s.combat.hp[m.id], 0, '休整期间不得回合内自动复活');
+  // 休整结束后才全员满血再出击
+  stepCombat(s, 10);
+  assert.ok(s.combat.mode === 'search' || s.combat.mode === 'fight');
+  for (const m of s.squad.members) {
+    assert.equal(s.combat.hp[m.id], getMemberStats(s, m).maxHp, '休整结束后全员满血');
+  }
 });
 test('职业切换与 4 职业协同：医官治疗、护卫分摊、技师掉落加成', () => {
   const s = fresh(31);
@@ -857,7 +886,11 @@ test('离线 1 小时：结构化战报、75% 效率、零 NaN/负数、白绿�
   assert.ok(rep.delta.scrap > 0);
   assert.ok(rep.delta.parts >= 0);
   assert.ok(Array.isArray(rep.itemsKept));
-  for (const it of rep.itemsKept) assert.ok(it.quality >= 2, '白/绿装备应已自动分解');
+  assert.ok(rep.itemsKept.length <= s.inventory.length, '战报保留装备数不得超过最终背包实际数量');
+  for (const it of rep.itemsKept) {
+    assert.ok(it.quality >= 2, '白/绿装备应已自动分解');
+    assert.ok(s.inventory.some(inv => inv.id === it.id), '战报保留装备必须真实留在最终背包中');
+  }
   assert.ok(typeof rep.elapsedText === 'string' && rep.elapsedText.includes('小时'));
   assert.ok(rep.eventsPending <= EVENT_INBOX_MAX);
   assert.ok(rep.after.zonesCleared >= rep.before.zonesCleared);
@@ -1113,14 +1146,17 @@ test('旧版 wasteland_scavenger_v3 存档自动迁移并发放「旧世界先�
   assert.equal(s.resources.chips, 20);
   assert.equal(s.resources.parts, 15);
   assert.ok(s.log.some(l => l.text.includes('旧世界先驱礼包')));
-  // 旧 key 被备份并移除，避免重复领取
+  // 旧 key 被备份并移除，避免重复领取；迁移后立即落盘到新 key
   assert.equal(storage.getItem('wasteland_scavenger_v3'), null);
   assert.ok(storage.getItem('wasteland_scavenger_v3_backup'));
-  assert.equal(storage.getItem(SAVE_KEY), null);
-  // 第二次读取（未保存新档）→ 旧 key 已移除，不再发放
+  assert.ok(storage.getItem(SAVE_KEY), '迁移后应立即写入新 key');
+  // 模拟进程异常退出后直接重新读取：从已落盘的新 key 恢复，礼包不重复发放
   const res2 = loadGame(storage, 1700000000000);
+  assert.equal(res2.loaded, true);
   assert.equal(res2.migrated, false);
-  assert.equal(res2.state.meta.veteranGift, false);
+  assert.equal(res2.state.meta.veteranGift, true);
+  assert.equal(res2.state.resources.food, 60 + 200);
+  assert.equal(res2.state.resources.scrap, 45 + 300);
   // grantVeteranGift 幂等
   assert.equal(grantVeteranGift(res.state), false);
 });

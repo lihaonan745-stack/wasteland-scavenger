@@ -133,6 +133,11 @@ export function grantItem(state, item, opts = {}) {
       return { kept: false, dismantled: true, yield: y, overflow: true };
     }
     const removed = state.inventory.splice(worstIdx, 1)[0];
+    const cap = capture(state);
+    if (cap && Array.isArray(cap.itemsKept)) {
+      const idx = cap.itemsKept.indexOf(removed);
+      if (idx >= 0) cap.itemsKept.splice(idx, 1);
+    }
     dismantleToResources(state, removed, mods);
   }
 

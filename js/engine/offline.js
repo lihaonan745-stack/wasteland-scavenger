@@ -85,7 +85,10 @@ export function simulateOffline(state, elapsedSec, opts = {}) {
     const d = after.resources[k] - before.resources[k];
     delta[k] = Math.abs(d) < 1e-9 ? 0 : +d.toFixed(2);
   }
-  const itemsKept = (capture.itemsKept || []).map(it => ({
+  // 仅保留离线和结束时仍真实留在背包中的稀有装备（背包满时被替换淘汰的旧装不再列入战报）
+  const invIds = new Set(state.inventory.map(it => it.id));
+  const keptFinal = (capture.itemsKept || []).filter(it => invIds.has(it.id));
+  const itemsKept = keptFinal.map(it => ({
     id: it.id, name: itemName(it), slot: it.slot, quality: it.quality, qualityName: QUALITIES[it.quality].name,
     tier: it.tier, enh: it.enh, stats: { ...it.stats }, color: QUALITIES[it.quality].color,
   }));

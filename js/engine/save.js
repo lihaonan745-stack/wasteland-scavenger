@@ -123,6 +123,8 @@ export function loadGame(storage, now = Date.now()) {
         storage.setItem(legacyKey + '_backup', storage.getItem(legacyKey));
         storage.removeItem(legacyKey);
       } catch (e) { /* 忽略存储异常 */ }
+      // 迁移后立即落盘到新 key，避免自动存盘前的异常退出导致礼包与旧档同时丢失
+      saveGame(state, storage, now);
       return result;
     }
   }

@@ -47,7 +47,7 @@ export const CLASSES = {
   },
   tank: {
     id: 'tank', name: '重装护卫', short: '护卫', icon: '🛡️',
-    hp: 150, atk: 6.5, def: 9, crit: 0.03, loot: 0, heal: 0, taunt: 0.6,
+    hp: 150, atk: 6.5, def: 12, crit: 0.03, loot: 0, heal: 0, taunt: 0.6,
     desc: '高生命高防御，吸引敌方火力吸收伤害。',
     weights: { atk: 2.5, hp: 1.0, crit: 8, loot: 0.5, campProd: 8, offline: 8, power: 4 },
   },
@@ -59,7 +59,7 @@ export const CLASSES = {
   },
   medic: {
     id: 'medic', name: '战地医官', short: '医官', icon: '💉',
-    hp: 80, atk: 5.5, def: 3, crit: 0.04, loot: 0, heal: 9, taunt: 0,
+    hp: 80, atk: 5.5, def: 3, crit: 0.04, loot: 0, heal: 12, taunt: 0,
     desc: '每回合治疗生命最低的队友（治疗量随自身攻击成长），高难图与离线续航核心。',
     weights: { atk: 4, hp: 0.6, crit: 10, loot: 0.5, campProd: 8, offline: 8, power: 4 },
   },

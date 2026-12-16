@@ -36,7 +36,7 @@ export function syncSquad(state) {
     changed = true;
     pushLog(state, `👥 新队员「${MEMBER_NAMES[i % MEMBER_NAMES.length]}」加入小队！（${(CLASSES[defaults[i] || 'ranger']).name}）`, 'good');
   }
-  if (changed) ensureHp(state, true);
+  if (changed) ensureHp(state);
   return changed;
 }
 
@@ -82,15 +82,16 @@ export function getSquadStats(state, mods = getMods(state)) {
   };
 }
 
-// 保证每名队员都有合法生命值
+// 保证每名队员都有合法生命值：只初始化缺失/非法值，绝不把本场已倒地（hp <= 0）的队员偷偷回满
+// 全员满血仅通过 healAll=true 在 resetEncounter（进入新遭遇）与休整结束时触发
 export function ensureHp(state, healAll = false) {
   const mods = getMods(state);
   const hp = state.combat.hp;
   for (const m of state.squad.members) {
     const max = getMemberStats(state, m, mods).maxHp;
     if (healAll) hp[m.id] = max;
-    else if (hp[m.id] === undefined || !Number.isFinite(hp[m.id]) || hp[m.id] <= 0) hp[m.id] = max;
-    else hp[m.id] = Math.min(max, hp[m.id]);
+    else if (hp[m.id] == null || !Number.isFinite(hp[m.id])) hp[m.id] = max;
+    else hp[m.id] = Math.max(0, Math.min(max, hp[m.id]));
   }
   // 清理已离队成员
   const ids = new Set(state.squad.members.map(m => m.id));
@@ -339,7 +340,7 @@ function onWipe(state, mods) {
   c.enemies = [];
   c.round = 0;
   c.boss = false;
-  ensureHp(state, true); // 休整期间直接回满血，休整结束后再出击
+  // 休整期间保持全员倒地真实血量（hp=0），休整结束后的再出击由 stepCombat 的 rest 分支统一回满
 
   let fellBack = false;
   if (autoAdvanceOn(state, mods)) {
@@ -419,7 +420,7 @@ export function resetEncounter(state) {
   c.round = 0;
   c.boss = false;
   c.wipeStreak = 0;
-  ensureHp(state);
+  ensureHp(state, true);
 }
 
 // 切换职业（原装备保留，生命重置为满）

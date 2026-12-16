@@ -1,4 +1,4 @@
-静态服务: http://127.0.0.1:63331  | 浏览器: C:/Program Files/Google/Chrome/Application/chrome.exe
+静态服务: http://127.0.0.1:51980  | 浏览器: C:/Program Files/Google/Chrome/Application/chrome.exe
 
 ── 首屏与初始状态 ──
   ✅ 页面加载且 __WASTELAND__ 调试句柄就绪（废土拾荒 v3.0 · WASTELAND-OS）
@@ -13,7 +13,7 @@
   ✅ 点击「升级」成功购买温室菜棚 Lv1 并扣费（45.1→9.1，升级 ×1）
   ✅ 温室菜棚「抢收」立即获得 10 秒产量并进入冷却（cd=20）
   ✅ 岗位 +/- 调整并受人口上限约束（满员时 + 禁用）（2→2→0）
-  ✅ ×10 / ×1 购买模式切换生效并同步按钮文案（升级 ×1 ✕）
+  ✅ ×10 / ×1 购买模式切换生效并同步按钮文案（升级 ×10 ✕）
 
 ── 5 个 Tab 切换与核心 UI 渲染 ──
   ✅ 切换到「squad」页签（其余面板隐藏）（squad）
@@ -34,8 +34,8 @@
   ✅ 事件结算后关闭弹窗，未读徽章同步为 1
 
 ── 存档：5 秒节流写盘 / Base64 导出导入 / 刷新恢复 ──
-  ✅ 存档写入 wasteland_scavenger_v3_idle（JSON 含建筑与科技）（2139 bytes）
-  ✅ 设置弹窗：Base64 导出码生成并可成功导入还原（2960 chars）
+  ✅ 存档写入 wasteland_scavenger_v3_idle（JSON 含建筑与科技）（2074 bytes）
+  ✅ 设置弹窗：Base64 导出码生成并可成功导入还原（2872 chars）
   ✅ 刷新后读取存档：温室菜棚 Lv1 与已研究科技保留（lv=1, techs=crop_rotation）
   ✅ 离开 1 小时后重开：弹出「📡 离线战报」并可按按钮收下物资（📡 离线战报✕）
   ✅ 刷新与离线结算过程无 JS 异常 / 404

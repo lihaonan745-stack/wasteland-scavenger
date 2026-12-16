@@ -217,8 +217,10 @@ test('离线 12h：小队自动刷图，白/绿自动分解不爆仓，蓝/紫/�
   // 不爆仓
   assert.ok(s.inventory.length <= INVENTORY_CAP, `背包超过上限：${s.inventory.length}`);
   assert.equal(s.inventory.length, INVENTORY_CAP, '长离线后背包应满但不超限（替换最差）');
-  // 战报中的保留装备结构完整、品质只含蓝/紫/金
+  // 战报中的保留装备结构完整、品质只含蓝/紫/金，且与最终背包严格一致（不包含已被替换淘汰的旧装）
   assert.ok(Array.isArray(rep.itemsKept) && rep.itemsKept.length > 0);
+  assert.ok(rep.itemsKept.length <= INVENTORY_CAP, `战报保留装备数超过背包上限：${rep.itemsKept.length}`);
+  const invById = new Map(s.inventory.map(it => [it.id, it]));
   const qSeen = new Set();
   for (const it of rep.itemsKept) {
     assert.ok([2, 3, 4].includes(it.quality), `离线默认设置只保留蓝/紫/金，发现品质 ${it.quality}`);
@@ -228,11 +230,15 @@ test('离线 12h：小队自动刷图，白/绿自动分解不爆仓，蓝/紫/�
     assert.ok(it.name.startsWith(QUALITIES[it.quality].name), `装备名应带品质前缀：${it.name}`);
     assert.equal(typeof it.color, 'string');
     assert.ok(it.stats && typeof it.stats === 'object');
+    const invItem = invById.get(it.id);
+    assert.ok(invItem, `战报保留装备 ${it.name} 必须真实留在最终背包中`);
+    assert.equal(invItem.quality, it.quality, '战报装备品质应与最终背包一致');
     qSeen.add(it.quality);
   }
-  assert.ok(qSeen.has(2), '默认关闭蓝装自动分解时应保留蓝色装备');
-  assert.ok(qSeen.has(3), '应保留紫色史诗装备');
-  assert.ok(qSeen.has(4), '应保留金色传说装备');
+  assert.ok(qSeen.has(4), '离线高击杀下最终背包应保留金色传说装备');
+  // 离线过程中确实产出过蓝/紫/金（图鉴记录），最终背包只保留评分最高的稀有装备
+  const codexQs = new Set(Object.keys(s.meta.codex.items).map(k => Number(k.split('_').pop())));
+  assert.ok(codexQs.has(2) && codexQs.has(3) && codexQs.has(4), `离线掉落图鉴应涵盖蓝/紫/金，实际 ${[...codexQs].join(',')}`);
   // 当前背包里也确实存在金装，且不应残留白/绿装
   const invQ = new Set(s.inventory.map(it => it.quality));
   assert.ok(invQ.has(4), '离线结束后背包应包含金色传说装备');
@@ -253,10 +259,16 @@ test('离线 24h + 自动分解协议开启：蓝色装备被自动分解（不�
   assert.ok(rep.kills > 100);
   assert.ok(rep.itemsDismantled > 100);
   assert.ok(s.inventory.length <= INVENTORY_CAP);
-  assert.ok(rep.itemsKept.length > 0);
-  for (const it of rep.itemsKept) assert.ok(it.quality >= 3, `开启蓝装自动分解后战报不应出现蓝色以下，发现品质 ${it.quality}`);
-  assert.ok(rep.itemsKept.some(it => it.quality === 3), '应保留紫色装备');
+  assert.ok(rep.itemsKept.length > 0 && rep.itemsKept.length <= INVENTORY_CAP, `战报保留装备数应 ≤ 背包上限，实际 ${rep.itemsKept.length}`);
+  const invIds = new Set(s.inventory.map(it => it.id));
+  for (const it of rep.itemsKept) {
+    assert.ok(it.quality >= 3, `开启蓝装自动分解后战报不应出现蓝色以下，发现品质 ${it.quality}`);
+    assert.ok(invIds.has(it.id), `战报装备 ${it.name} 必须真实留在最终背包中`);
+  }
   assert.ok(rep.itemsKept.some(it => it.quality === 4), '应保留金色装备');
+  // 24h 高击杀最终背包由评分最高的金装占满；图鉴证明过程中掉落过紫/金
+  const codexQs = new Set(Object.keys(s.meta.codex.items).map(k => Number(k.split('_').pop())));
+  assert.ok(codexQs.has(3) && codexQs.has(4), '图鉴应涵盖紫/金装备掉落');
   for (const it of s.inventory) assert.ok(it.quality >= 3, '背包中不应有蓝装（已开启自动分解）');
   allFinite(rep, '离线 24h 战报');
   assertSafeState(s, '离线 24h 后');
@@ -654,12 +666,13 @@ test('旧版 v2.1（wasteland_scavenger_v3）自动迁移：发一次旧世界�
   assert.equal(r1.state.resources.scrap, START_RESOURCES.scrap + 300);
   assert.equal(r1.state.resources.chips, 20);
   assert.equal(r1.state.resources.parts, 15);
-  // 旧 key 已备份为 _backup 并移除；新 key 此时尚未写入（由存盘时机决定）
+  // 旧 key 已备份为 _backup 并移除；迁移后立即写入新 key（无需等待 5 秒自动存盘）
   const dump = storage._dump();
   assert.equal(dump.wasteland_scavenger_v3, undefined);
   assert.equal(dump.wasteland_scavenger_v3_backup, V21_RAW);
   assert.equal(findLegacySave(storage), null);
-  // 模拟刷新前的自动/离开存盘
+  assert.ok(storage.getItem(SAVE_KEY), '迁移后应立即落盘到新 key');
+  // 再次存盘仍正常
   const saved = saveGame(r1.state, storage, NOW + 1000);
   assert.equal(saved, true);
   assert.ok(storage.getItem(SAVE_KEY));
@@ -682,15 +695,21 @@ test('旧版 v2.1（wasteland_scavenger_v3）自动迁移：发一次旧世界�
   assertSafeState(r1.state, '迁移后状态');
 });
 
-test('旧档迁移后若未落盘直接刷新（异常退出窗口）：再次进入不会崩溃或重复发礼包', () => {
+test('旧档迁移后立即落盘：未手动 saveGame 直接刷新/崩溃，新档与礼包仍完整保留且不重复发放', () => {
   const storage = createMemoryStorage({ wasteland_scavenger_v3: V21_RAW });
   const r1 = loadGame(storage, NOW);
   assert.equal(r1.migrated, true);
-  // 不调用 saveGame，直接再次 loadGame（模拟迁移后立刻刷新/崩溃）
+  // 不手动调用 saveGame，直接再次 loadGame（模拟迁移后立刻刷新/异常退出）
   const r2 = loadGame(storage, NOW + 500);
   assert.ok(r2.state, '第二次读取必须有合法状态');
-  assert.equal(r2.state.meta.veteranGift, false, '未落盘时旧 key 已移除，新档变成全新档（无礼包，不会重复发放）');
-  // 关键：不抛错、不重复发礼包；这是已知的可接受边界（正常浏览器刷新有 beforeunload 保存）
+  assert.equal(r2.loaded, true, '迁移后应立即落盘，二次读取直接命中新 key');
+  assert.equal(r2.migrated, false, '不应再次触发迁移');
+  assert.equal(r2.state.meta.veteranGift, true, '礼包在崩溃重启后仍保留');
+  assert.equal(r2.state.resources.food, START_RESOURCES.food + 200, '礼包不被重复发放');
+  assert.equal(r2.state.resources.water, START_RESOURCES.water + 200);
+  assert.equal(r2.state.resources.scrap, START_RESOURCES.scrap + 300);
+  assert.equal(r2.state.resources.chips, 20);
+  assert.equal(r2.state.resources.parts, 15);
   assertSafeState(r2.state, '二次读取状态');
   assert.equal(loadGame(createMemoryStorage(), NOW).fresh, true);
 });
