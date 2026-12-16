@@ -40,25 +40,25 @@ export const STAT_LABELS = {
 // 4 大职业
 export const CLASSES = {
   ranger: {
-    id: 'ranger', name: '废土游侠', icon: '🔫',
+    id: 'ranger', name: '废土游侠', short: '游侠', icon: '🔫',
     hp: 75, atk: 14, def: 2, crit: 0.12, loot: 0, heal: 0, taunt: 0,
     desc: '高攻高暴击，小队的核心输出。',
     weights: { atk: 6, hp: 0.3, crit: 30, loot: 0.5, campProd: 8, offline: 8, power: 4 },
   },
   tank: {
-    id: 'tank', name: '重装护卫', icon: '🛡️',
+    id: 'tank', name: '重装护卫', short: '护卫', icon: '🛡️',
     hp: 150, atk: 6.5, def: 9, crit: 0.03, loot: 0, heal: 0, taunt: 0.6,
     desc: '高生命高防御，吸引敌方火力吸收伤害。',
     weights: { atk: 2.5, hp: 1.0, crit: 8, loot: 0.5, campProd: 8, offline: 8, power: 4 },
   },
   scavenger: {
-    id: 'scavenger', name: '拾荒技师', icon: '🔧',
+    id: 'scavenger', name: '拾荒技师', short: '技师', icon: '🔧',
     hp: 85, atk: 7.5, def: 3.5, crit: 0.05, loot: 0.25, heal: 0, taunt: 0,
     desc: '被动提升废料、蓝图与稀有掉率（每名在场技师 +25% 掉落加成）。',
     weights: { atk: 4, hp: 0.35, crit: 10, loot: 16, campProd: 8, offline: 8, power: 4 },
   },
   medic: {
-    id: 'medic', name: '战地医官', icon: '💉',
+    id: 'medic', name: '战地医官', short: '医官', icon: '💉',
     hp: 80, atk: 5.5, def: 3, crit: 0.04, loot: 0, heal: 9, taunt: 0,
     desc: '每回合治疗生命最低的队友（治疗量随自身攻击成长），高难图与离线续航核心。',
     weights: { atk: 4, hp: 0.6, crit: 10, loot: 0.5, campProd: 8, offline: 8, power: 4 },

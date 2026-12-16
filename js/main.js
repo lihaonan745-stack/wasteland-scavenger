@@ -347,6 +347,11 @@ function handleAction(action, payload = {}) {
       res = { ok: true };
       break;
     }
+    case 'sfx': {
+      if (payload.name) sfx(payload.name);
+      res = { ok: true };
+      break;
+    }
     default:
       res = { ok: false, reason: '未知操作' };
   }

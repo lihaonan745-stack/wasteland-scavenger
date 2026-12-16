@@ -4,7 +4,7 @@
 
 import { RESOURCE_ORDER, RESOURCES, SUPPLY_LABELS, PHASES } from '../config/resources.js';
 import { BUILDINGS, BUILDING_MAP, isBuildingAvailable } from '../config/buildings.js';
-import { ZONES, getEnemyTemplate } from '../config/zones.js';
+import { ZONES, getEnemyTemplate, COMBAT_TIMING } from '../config/zones.js';
 import {
   CLASSES, CLASS_ORDER, SLOTS, SLOT_META, QUALITIES, ENHANCE_MAX,
   getItemStats, itemName, itemScore, chipEnhanceCost,
@@ -137,6 +137,7 @@ export function initRenderer(h) {
     hourlyEstimate: document.getElementById('hourly-estimate'),
     gearSub: document.getElementById('gear-sub'),
     btnEquipBest: document.getElementById('btn-equip-best'),
+    btnDismantleJunk: document.getElementById('btn-dismantle-junk'),
     autoDismantle: document.getElementById('auto-dismantle'),
     memberGear: document.getElementById('member-gear'),
     inventorySub: document.getElementById('inventory-sub'),
@@ -260,7 +261,8 @@ function renderResources(state, rates, mods) {
   const effPct = Math.round(rates.eff * 100);
   if (rates.eff >= 1) {
     setClass(refs.supplyNote, 'supply-note');
-    setText(refs.supplyNote, `营地补给充足 · 综合效率 ${effPct}% · 小队休整 10s`);
+    const restSec = Math.max(2, +(COMBAT_TIMING.restSec * mods.restMult).toFixed(2));
+    setText(refs.supplyNote, `营地补给充足 · 综合效率 ${effPct}% · 小队休整 ${restSec}s`);
   } else {
     setClass(refs.supplyNote, `supply-note ${rates.eff <= 0.3 ? 'danger' : 'warn'}`);
     setText(refs.supplyNote, `营地降效至 ${effPct}%（不会死人）· 小队休整时间翻倍`);
@@ -389,9 +391,9 @@ function renderCamp(state, mods, rates) {
     const stock = state.resources[key] || 0;
     if (net < 0) {
       const secs = cons > 0 ? (stock / Math.max(1e-9, cons - rates.prod[key])) : 0;
-      setText(ref.main, `净 ${fmtRate(net)} /s · 约 ${secs < 3600 ? Math.max(0, Math.round(secs)) + 's' : (secs / 3600).toFixed(1) + 'h'} 后见底`);
+      setText(ref.main, `净 ${fmtRate(net)} · 约 ${secs < 3600 ? Math.max(0, Math.round(secs)) + 's' : (secs / 3600).toFixed(1) + 'h'} 后见底`);
     } else {
-      setText(ref.main, `净 ${fmtRate(net)} /s`);
+      setText(ref.main, `净 ${fmtRate(net)}`);
     }
     setText(ref.sub, `产 ${fmtRate(prod)} · 耗 ${fmtRate(cons)} · 存 ${fmtStock(stock, false)}`);
   }
@@ -563,7 +565,7 @@ function buildSquad() {
       b.dataset.cls = clsId;
       b.dataset.memberSlot = String(i);
       b.appendChild(make('span', 'cb-ico', c.icon));
-      b.appendChild(make('span', '', c.name.slice(0, 2)));
+      b.appendChild(make('span', '', c.short || c.name.slice(0, 2)));
       b.title = `${c.name}：${c.desc}`;
       switchRow.appendChild(b);
       classBtns[clsId] = b;
@@ -833,7 +835,7 @@ function renderGear(state, mods) {
     setDisabled(ref.cb, disabled);
     setText(ref.note, `· ${note}`);
     setClass(ref.label, 'ad-toggle' + (disabled ? ' locked' : ''));
-    setTitle(ref.label, qm.name + '品质：' + (q <= 1 ? '始终自动分解为强化芯片与零件' : q === 2 ? (modsOn ? '可开启自动分解；紫色/金色永远保留' : '研究「自动分解协议」后解锁') : '稀有装备永远保留'));
+    setTitle(ref.label, qm.name + '品质：' + (q <= 1 ? '始终自动分解为强化芯片与零件' : q === 2 ? (modsOn ? '可开启自动分解；紫色/金色永远保留' : '研究「自动分解协议」后解锁') : '紫色/金色装备永远保留'));
   }
   // 队员装备栏
   let equippedCount = 0;
@@ -1270,7 +1272,7 @@ function bindEvents() {
   els.buySwitch.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-buy]');
     if (!btn) return;
-    action('setBuyAmount', { mode: btn.dataset.buy });
+    action('setBuyMode', { mode: btn.dataset.buy });
   });
   // 一键均衡
   els.btnAutoBalance.addEventListener('click', () => {
@@ -1327,6 +1329,7 @@ function bindEvents() {
     const r = action('equipBest', {});
     if (r && r.ok) toast(r.changed > 0 ? `⚡ 已为队员换上 ${r.changed} 件更强装备` : '当前已是最强配置', 'ok');
   });
+  if (els.btnDismantleJunk) els.btnDismantleJunk.addEventListener('click', () => { action('dismantleJunk', {}); });
   els.autoDismantle.addEventListener('change', (e) => {
     const cb = e.target.closest('input[data-action="autoDismantle"]');
     if (!cb) return;
@@ -1344,7 +1347,7 @@ function bindEvents() {
     const act = btn.dataset.action;
     const itemId = btn.dataset.itemId;
     if (act === 'enhance') {
-      const r = action('enhanceChip', { itemId });
+      const r = action('enhanceItem', { itemId });
       if (r && r.ok) toast(`💠 芯片强化至 +${r.enh}（花费 ${r.cost} 芯片）`, 'ok');
       else if (r && r.reason) toast(r.reason, 'bad');
     } else if (act === 'dismantle') {
@@ -1368,7 +1371,7 @@ function bindEvents() {
   // 迁徙
   els.btnPrestige.addEventListener('click', () => {
     if (els.btnPrestige.disabled) return;
-    action('prestige', {});
+    action('prestigeRequest', {});
   });
   els.talentsList.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-action="buyTalent"]');

@@ -21,7 +21,7 @@ export const DUST_FORMULA_TEXT = '辐尘 = floor((3 + 1.5×已通关区域数 + 
 export const TALENTS = [
   {
     id: 'ember', name: '余烬火种', icon: '🔥', maxLv: 2, costs: [4, 8],
-    desc: (lv) => `迁徙后开局赠送温室菜棚 / 深井水站 / 废料拆解场 Lv${lv}，以及 120 食物、100 净水、60 废料。`,
+    desc: (lv) => `迁徙后开局赠送温室菜棚 / 深井水站 / 废料拆解场 Lv${lv}，以及 ${120 * lv} 食物、${100 * lv} 净水、${60 * lv} 废料。`,
   },
   {
     id: 'prodMaster', name: '拾荒教条', icon: '📜', maxLv: 3, costs: [2, 4, 6],

@@ -57,7 +57,7 @@ export function importSave(code, now = Date.now()) {
   if (!json) return { ok: false, reason: '存档编码无效，请确认完整复制了导出的 Base64 文本' };
   let raw;
   try { raw = JSON.parse(json); } catch (e) { return { ok: false, reason: '存档内容损坏（JSON 解析失败）' }; }
-  if (!raw || typeof raw !== 'object' || !raw.resources || typeof raw.resources !== 'object') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !raw.resources || typeof raw.resources !== 'object' || Array.isArray(raw.resources)) {
     return { ok: false, reason: '这不是有效的《废土拾荒》v3 存档' };
   }
   const state = normalizeState(raw, now);
@@ -100,7 +100,7 @@ export function loadGame(storage, now = Date.now()) {
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object' && parsed.resources) {
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.resources && typeof parsed.resources === 'object' && !Array.isArray(parsed.resources)) {
           result.state = normalizeState(parsed, now);
           result.loaded = true;
           result.fresh = false;
