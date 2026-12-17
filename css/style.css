@@ -567,18 +567,22 @@ button { font-family: var(--mono); cursor: pointer; }
 .supply-card {
   container: scard / inline-size;
   background: var(--panel2); border: 1px solid var(--line); border-radius: var(--radius-sm);
-  padding: 6px 7px; min-width: 0; display: flex; flex-direction: column; gap: 3px;
+  padding: 6px 4px; min-width: 0; display: flex; flex-direction: column; gap: 3px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04);
 }
-.supply-card .sc-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.supply-card .sc-ico { width: 14px; height: 14px; color: var(--text-soft); }
+.supply-card .sc-head { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.supply-card .sc-ico { width: 12px; height: 12px; color: var(--text-soft); }
 .supply-card .sc-name { font-size: 12px; font-weight: bold; white-space: nowrap; flex: none; }
 .supply-card .sc-state {
   font-family: var(--mono); font-size: 10.5px; font-weight: bold; margin-left: auto;
-  white-space: nowrap; display: inline-flex; align-items: center; gap: 3px;
+  white-space: nowrap; display: inline-flex; align-items: center; gap: 2px;
   font-variant-numeric: tabular-nums;
 }
 .supply-card .sc-state::before { content: ""; width: 6px; height: 6px; border-radius: 1px; background: currentColor; }
+/* 极窄卡片（375px 档）：顶行放不下时收起冗余状态色块（文字本身已带状态色），保住右侧余量 */
+@container scard (inline-size < 100px) {
+  .supply-card .sc-state::before { display: none; }
+}
 .supply-card.full { border-color: rgba(126, 224, 129, .35); }
 .supply-card.full .sc-state { color: var(--ok); }
 .supply-card.tight { border-color: rgba(232, 200, 74, .5); }
@@ -1446,7 +1450,7 @@ dialog.modal-box::backdrop { background: rgba(4, 5, 7, .82); overflow: hidden; o
   font-weight: 700; color: var(--title); letter-spacing: .02em;
 }
 .bld-name, .job-name, .member-name, .goal-text, .tech-branch-head .tb-name { font-size: 14px; }
-.tc-name, .tl-name, .inv-name, .mg-block-title, .supply-card .sc-name,
+.tc-name, .tl-name, .inv-name, .mg-block-title,
 .inbox-card .ic-title, .tele-head .oh-main { font-size: 13px; }
 .zone-btn .zb-name { font-size: 12.5px; }
 /* 区域状态文案较长：允许折行，杜绝省略号截断 */
@@ -1469,7 +1473,7 @@ dialog.modal-box::backdrop { background: rgba(4, 5, 7, .82); overflow: hidden; o
 .member-cls, .zone-btn .zb-tier, .zone-btn .zb-status, .mg-slot .ms-stats, .inv-stats,
 .tech-card .tc-cost, .talent .tl-lv, .talent .tl-desc, .talent .tl-next, .ach .ach-desc,
 .loot-card .lc-meta, .loot-card .lc-score, .inbox-card .ic-go, .tele-sec, .hint,
-.supply-card .sc-sub, .supply-card .sc-state, .party-hp, .enemy-row, .combat-status,
+.supply-card .sc-sub, .party-hp, .enemy-row, .combat-status,
 .bld-level, .codex-line, .subtab-btn, .tab-btn, .ad-toggle, .supply-details > summary {
   font-size: 11px;
 }
