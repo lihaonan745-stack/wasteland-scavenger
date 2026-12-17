@@ -232,7 +232,7 @@ async function main() {
       const m1 = st.settings.buyAmount, l1 = lbl();
       return { m10, l10, mmax, lmax, m1, l1 };
     })()`);
-    check('购买数量切换 ×10 / MAX / ×1 真正生效并同步按钮文案', buyMode.m10 === 'x10' && buyMode.l10.includes('升级 ×10') && buyMode.mmax === 'max' && buyMode.lmax.includes('MAX') && buyMode.m1 === 'x1' && buyMode.l1.includes('升级 ×1'), JSON.stringify(buyMode));
+    check('购买数量切换 ×10 / MAX / ×1 真正生效并同步按钮文案', buyMode.m10 === 'x10' && buyMode.l10.includes('建造 ×10') && buyMode.mmax === 'max' && buyMode.lmax.includes('MAX') && buyMode.m1 === 'x1' && buyMode.l1.includes('建造 ×1'), JSON.stringify(buyMode));
 
     const enhance = await cdp.eval(`(() => {
       const st = window.__WASTELAND__.getState();
