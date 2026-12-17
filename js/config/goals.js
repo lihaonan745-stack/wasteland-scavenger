@@ -97,7 +97,7 @@ export const GOALS = [
   },
   {
     id: 'boss_store',
-    title: '击败便利店 BOSS',
+    title: '击败铁皮暴走尸 BOSS',
     reward: { key: 'scrap', amount: 100 },
     target: { tab: 'squad', sub: 'squad:battle', selector: '.zone-btn[data-zone="0"]' },
     progress: (s) => ({ cur: (s.progress?.bossCleared?.[0] || s.meta?.codex?.zones?.store) ? 1 : 0, need: 1 }),
@@ -143,7 +143,7 @@ export const GOALS = [
   },
   {
     id: 'boss_subway',
-    title: '击败地铁站 BOSS',
+    title: '击败列车重装尸 BOSS',
     reward: { key: 'scrap', amount: 150 },
     target: { tab: 'squad', sub: 'squad:battle', selector: '.zone-btn[data-zone="1"]' },
     progress: (s) => ({ cur: (s.progress?.bossCleared?.[1] || s.meta?.codex?.zones?.subway) ? 1 : 0, need: 1 }),
@@ -165,7 +165,7 @@ export const GOALS = [
   },
   {
     id: 'boss_hospital',
-    title: '击败医院 BOSS',
+    title: '击败畸变医护暴君 BOSS',
     reward: { key: 'scrap', amount: 200 },
     target: { tab: 'squad', sub: 'squad:battle', selector: '.zone-btn[data-zone="2"]' },
     progress: (s) => ({ cur: (s.progress?.bossCleared?.[2] || s.meta?.codex?.zones?.hospital) ? 1 : 0, need: 1 }),
@@ -186,7 +186,7 @@ export const GOALS = [
   },
   {
     id: 'final_push',
-    title: '冲刺 T5 / T6 终局',
+    title: '冲刺 T5 / T6 尸潮终局',
     reward: { key: 'dust', amount: 3 },
     target: {
       tab: 'squad',

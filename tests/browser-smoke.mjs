@@ -313,7 +313,7 @@ async function main() {
       return { modalTitle, cards, badgeInfo, choices, eventTitle, scrapBefore, scrapAfter: stAfter.resources.scrap, inboxAfter, modalAfter, inboxFinal, modalDiag };
     })()`);
     check('右上角收件箱徽章显示未读数 2，收件箱列出 2 封电报卡片', inbox.badgeInfo.hidden === false && inbox.badgeInfo.txt === '2' && inbox.cards === 2 && inbox.modalTitle.includes('收件箱'), JSON.stringify({ badge: inbox.badgeInfo, cards: inbox.cards, title: inbox.modalTitle, choices: inbox.choices, eventTitle: inbox.eventTitle, diag: inbox.modalDiag, body: inbox.body, after: inbox.inboxAfter }));
-    check('点击电报进入阅读弹窗：3 个选项，选择后结算并移出收件箱', inbox.choices === 3 && inbox.inboxAfter === 1 && inbox.eventTitle.includes('流浪商队'), `剩余 ${inbox.inboxAfter}`);
+    check('点击电报进入阅读弹窗：3 个选项，选择后结算并移出收件箱', inbox.choices === 3 && inbox.inboxAfter === 1 && inbox.eventTitle.includes('铁皮房车商队'), `剩余 ${inbox.inboxAfter}`);
     check('事件结算后关闭弹窗，未读徽章同步为 1', inbox.inboxFinal === 'closed');
     await cdp.eval(`(() => { const st = window.__WASTELAND__.getState(); st.events.inbox.length = 0; window.__WASTELAND__.refresh(); })()`);
 

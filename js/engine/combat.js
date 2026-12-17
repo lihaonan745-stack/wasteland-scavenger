@@ -7,8 +7,12 @@ import { TECH_MAP } from '../config/tech.js';
 import {
   MEMBER_NAMES, MAX_SURVIVORS, nextRandom, randRange, randInt, pickRandom, pushLog, cloneState,
 } from './state.js';
-import { getMods, getRates, addResource, getTalent, hasAuto } from './economy.js';
+import { getMods, getRates, addResource, getTalent, hasAuto, getPhase } from './economy.js';
 import { generateItem, grantItem } from './loot.js';
+import {
+  pushStageEvent, getStageRuntime, finishAirdrop,
+  STAGE_TAP_COOLDOWN, withoutStageEvents,
+} from './stage.js';
 
 // 当前小队槽位：初始 1；扩编科技 +1；通关 T1（荒废便利店 BOSS）+1；满编科技 +1
 export function getSquadSlots(state) {
@@ -137,6 +141,10 @@ export function startEncounter(state, carry = 0) {
   c.round = 0;
   c.timer = COMBAT_TIMING.roundSec + carry;
   ensureHp(state);
+  pushStageEvent({ type: 'engage', boss: tpl.isBoss, count: tpl.isBoss ? 1 : tpl.count, zone: zone.id, floor });
+  if (tpl.isBoss) {
+    pushStageEvent({ type: 'bossSpawn', name: zone.boss.name, hp: tpl.hp, maxHp: tpl.hp, zone: zone.id, floor });
+  }
 }
 
 // 击杀掉落：资源 + 装备（走自动分解/入包逻辑）
@@ -170,10 +178,15 @@ export function grantKillLoot(state, zoneIdx, floor, isBoss, mods) {
       const item = generateItem(state, { tier: zone.tier, boss: isBoss, mods });
       const r = grantItem(state, item, { mods });
       if (r.kept) items.push(itemName(item));
+      // 稀有装备（蓝/紫/金）掉落到舞台发光提示
+      if (item.quality >= 2) {
+        pushStageEvent({ type: 'rareDrop', quality: item.quality, name: itemName(item), kept: !!r.kept, boss: !!isBoss });
+      }
     }
   }
   // 记录最近一次战利品
   state.combat.lastLoot = { res: gained, items, boss: !!isBoss, at: Date.now() };
+  pushStageEvent({ type: 'loot', res: { ...gained }, items: items.slice(), boss: !!isBoss });
   return { gained, items };
 }
 
@@ -192,11 +205,16 @@ export function combatRound(state) {
     if ((hpMap[m.id] || 0) <= 0) continue;
     const crit = nextRandom(state) < m.crit;
     let dmg = m.atk * (crit ? 1.75 : 1);
+    let dealt = 0, targetIdx = -1;
     for (let e = 0; e < enemyHp.length && dmg > 0; e++) {
       if (enemyHp[e] <= 0) continue;
       const take = Math.min(enemyHp[e], dmg);
       enemyHp[e] -= take;
       dmg -= take;
+      if (take > 0) { dealt += take; if (targetIdx < 0) targetIdx = e; }
+    }
+    if (dealt > 0) {
+      pushStageEvent({ type: 'attack', memberId: m.id, cls: m.cls, crit, dmg: +dealt.toFixed(2), target: targetIdx });
     }
   }
   for (let e = 0; e < c.enemies.length; e++) c.enemies[e].hp = Math.max(0, enemyHp[e]);
@@ -239,7 +257,12 @@ export function combatRound(state) {
       if (ratio < lowRatio - 1e-9) { lowRatio = ratio; low = s; }
     }
     if (low && lowRatio < 1) {
-      hpMap[low.id] = Math.min(low.maxHp, (hpMap[low.id] || 0) + m.heal);
+      const before = hpMap[low.id] || 0;
+      hpMap[low.id] = Math.min(low.maxHp, before + m.heal);
+      const healed = hpMap[low.id] - before;
+      if (healed > 1e-6) {
+        pushStageEvent({ type: 'heal', memberId: m.id, targetId: low.id, amount: +healed.toFixed(2) });
+      }
     }
   }
 
@@ -253,6 +276,7 @@ function onVictory(state, mods) {
   const floor = prog.floor;
   const isBoss = c.boss;
   const zone = ZONES[zoneIdx];
+  const killedName = (c.enemies || []).map(e => e.name).filter(Boolean)[0] || '';
 
   state.runStats.kills += 1;
   state.stats.lifetimeKills += 1;
@@ -260,6 +284,7 @@ function onVictory(state, mods) {
   c.wipeStreak = 0;
 
   grantKillLoot(state, zoneIdx, floor, isBoss, mods);
+  pushStageEvent({ type: 'kill', name: killedName, boss: isBoss, zone: zone.id, floor });
 
   // 战后恢复：倒地者以 30% 生命复起，存活者恢复 12% 最大生命
   const stats = state.squad.members.map(m => getMemberStats(state, m, mods));
@@ -340,6 +365,7 @@ function onWipe(state, mods) {
   c.enemies = [];
   c.round = 0;
   c.boss = false;
+  pushStageEvent({ type: 'wipe', restSec, zone: ZONES[prog.zone]?.id || '' });
   // 休整期间保持全员倒地真实血量（hp=0），休整结束后的再出击由 stepCombat 的 rest 分支统一回满
 
   let fellBack = false;
@@ -377,6 +403,7 @@ export function stepCombat(state, dt) {
       ensureHp(state, true);
       c.mode = 'search';
       c.timer += COMBAT_TIMING.searchSec;
+      pushStageEvent({ type: 'sortie', zone: ZONES[state.progress.zone]?.id || '' });
     } else if (c.mode === 'search') {
       startEncounter(state, Math.min(0, c.timer));
       if (c.mode === 'fight' && c.timer > 1e-9) break;
@@ -387,6 +414,62 @@ export function stepCombat(state, dt) {
     }
   }
   if (!Number.isFinite(c.timer) || c.timer < 0) c.timer = 0;
+}
+
+// ===== v4.0 Phase 1：手痒轻点击补刀（纯附加操作，不影响自动挂机与离线模拟） =====
+// 仅在战斗进行中（非休整/非搜刮）且距上次点击 ≥ 0.3s 生效，对首个存活丧尸造成轻伤害；
+// 若因此击杀全部敌人，正常走 onVictory 结算战利品与推进。
+export function tapZombie(state, now = Date.now()) {
+  const c = state && state.combat;
+  if (!c || c.mode !== 'fight') return { ok: false, reason: '当前不在战斗中' };
+  const enemies = Array.isArray(c.enemies) ? c.enemies : [];
+  const idx = enemies.findIndex(e => e && e.hp > 0);
+  if (idx < 0) return { ok: false, reason: '没有可攻击的丧尸' };
+  const rt = getStageRuntime(state);
+  // now 接受毫秒时间戳（默认 Date.now()）；内部按秒计节流，冷却 0.3s
+  const nowSec = (Number.isFinite(now) ? now : Date.now()) / 1000;
+  if (rt && nowSec - rt.tapAt < STAGE_TAP_COOLDOWN - 1e-9) {
+    return { ok: false, reason: '冷却中', cooldown: +(STAGE_TAP_COOLDOWN - (nowSec - rt.tapAt)).toFixed(3) };
+  }
+  if (rt) { rt.tapAt = nowSec; rt.tapCount = (rt.tapCount || 0) + 1; }
+  const mods = getMods(state);
+  const squad = getSquadStats(state, mods);
+  const dmg = Math.max(3, Math.round(squad.atk * 0.35));
+  const enemy = enemies[idx];
+  const take = Math.min(enemy.hp, dmg);
+  enemy.hp = Math.max(0, enemy.hp - dmg);
+  const killed = enemy.hp <= 0;
+  pushStageEvent({ type: 'playerTap', dmg, dealt: +take.toFixed(2), target: idx, name: enemy.name, killed });
+  let victory = false;
+  if (enemies.every(e => !e || e.hp <= 0)) {
+    onVictory(state, mods);
+    victory = true;
+  }
+  return { ok: true, dmg, dealt: +take.toFixed(2), killed, victory, target: idx, enemyName: enemy.name };
+}
+
+// ===== v4.0 Phase 1：在线空投补给箱领取（每个空投箱仅可领取一次） =====
+// 奖励：约 30~60 秒当前废料产出的废料 + 少量食物/净水 + 1~2 芯片（按当前 Phase 温和缩放）
+export function claimAirdrop(state) {
+  const rt = getStageRuntime(state);
+  const a = rt && rt.airdrop;
+  if (!a || !a.active) return { ok: false, reason: '空投箱已消失' };
+  const id = a.id;
+  finishAirdrop(state, 'claimed'); // 先置为已关闭，确保绝不可重复领取
+  const rates = getRates(state);
+  const phase = getPhase(state);
+  const durSec = 30 + Math.random() * 30; // 约 30~60 秒当前废料产出
+  const scrap = Math.max(8, Math.round((rates.prod.scrap || 0) * durSec));
+  const side = 8 + phase * 4;
+  const chips = phase >= 3 ? 2 : 1;
+  const gains = { scrap, food: side, water: side, chips };
+  for (const k of Object.keys(gains)) {
+    if (gains[k] > 0) addResource(state, k, gains[k]);
+  }
+  a.claimed = (a.claimed || 0) + 1;
+  a.gains = { ...gains };
+  pushStageEvent({ type: 'airdropClaimed', id, gains: { ...gains } });
+  return { ok: true, id, gains, phase, durSec: +durSec.toFixed(1) };
 }
 
 // 手动切换区域 / 层数（立即中断当前遭遇，重新搜索）
@@ -446,7 +529,9 @@ export function estimateSquadHourly(state, sampleSec = 300) {
     itemsFound: sim.runStats.itemsFound, itemsDismantled: sim.runStats.itemsDismantled,
   };
   const zoneBefore = sim.progress.zone;
-  for (let t = 0; t < sampleSec; t++) stepCombat(sim, 1);
+  withoutStageEvents(() => {
+    for (let t = 0; t < sampleSec; t++) stepCombat(sim, 1);
+  });
   const k = 3600 / sampleSec;
   const d = (key) => (sim.runStats[key] - before[key]);
   const wipes = d('wipes');
@@ -454,6 +539,7 @@ export function estimateSquadHourly(state, sampleSec = 300) {
   return {
     sampleSec,
     zone: zoneBefore,
+    // 以上字段保持 v3.x 原样，零漂移
     killsPerHour: Math.round(d('kills') * k),
     scrapPerHour: Math.round(d('scrapEarned') * k),
     foodPerHour: Math.round(d('foodEarned') * k),
@@ -468,3 +554,10 @@ export function estimateSquadHourly(state, sampleSec = 300) {
     sustain,
   };
 }
+
+// v4.0 舞台事件队列 / 空投运行时透传（供主循环、Canvas 与专项测试使用）
+export {
+  pushStageEvent, getStageEvents, consumeStageEvents, clearStageEvents, stageEventCount,
+  withoutStageEvents, getStageRuntime, getAirdropView, spawnAirdrop, tickAirdrop, finishAirdrop,
+  resetStageRuntime, STAGE_QUEUE_MAX, STAGE_TAP_COOLDOWN, AIRDROP_LIFE, AIRDROP_MIN_GAP, AIRDROP_MAX_GAP,
+} from './stage.js';

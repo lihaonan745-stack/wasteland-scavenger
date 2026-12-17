@@ -215,7 +215,7 @@ body {
 
 /* ===== 像素营地场景：5 阶 camp-tier-1..5（v3.2 精雕） ===== */
 .scene {
-  position: relative; height: 132px;
+  position: relative; height: 172px;
   border: 1px solid var(--line-hi); border-radius: var(--radius);
   overflow: hidden; margin-bottom: 6px;
   background: linear-gradient(#04060c 0%, #0a1022 34%, #1a1526 58%, #2c1c12 80%, #46290f 100%);
@@ -244,6 +244,15 @@ body {
     radial-gradient(ellipse at 50% 55%, transparent 58%, rgba(0, 0, 0, .42) 100%);
 }
 .scene-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* v4.0 Canvas 2D 活体防线舞台（Layer 0 底图 / Layer 1 昼夜天气 / Layer 2 精灵 / Layer 3 特效） */
+.stage-canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 1;
+  image-rendering: pixelated; image-rendering: crisp-edges;
+  cursor: crosshair; touch-action: manipulation;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-canvas { cursor: default; }
+}
 .scene-svg rect, .scene-svg path, .scene-svg circle { shape-rendering: crispEdges; }
 .scene-svg .sc-stars rect { fill: #d8d2c0; }
 .scene-svg .sc-stars.s2 rect { fill: #8f8b7d; }

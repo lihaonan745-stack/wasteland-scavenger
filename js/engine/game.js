@@ -16,7 +16,10 @@ import {
   getMods, getPhase, getRates, canAfford, payCost, addResource, tickEconomy,
   sumTechEffect, getTalent, hasTech, hasAuto, getWonderBonuses,
 } from './economy.js';
-import { ensureHp, syncSquad, stepCombat, grantKillLoot } from './combat.js';
+import {
+  ensureHp, syncSquad, stepCombat, grantKillLoot, tapZombie, claimAirdrop,
+  tickAirdrop, spawnAirdrop, getAirdropView,
+} from './combat.js';
 import { tickEvents, flushAutoEvents } from './events.js';
 
 export function tickBuffs(state, dt) {
@@ -210,4 +213,7 @@ export function getTalentStateList(state) {
   });
 }
 
-export { CLASSES, getMods, getPhase, getRates, addResource, grantKillLoot, nextRandom };
+export {
+  CLASSES, getMods, getPhase, getRates, addResource, grantKillLoot, nextRandom,
+  tapZombie, claimAirdrop, tickAirdrop, spawnAirdrop, getAirdropView,
+};

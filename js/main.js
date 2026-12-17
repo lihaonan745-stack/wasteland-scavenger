@@ -13,6 +13,7 @@ import {
 } from './engine/game.js';
 import {
   selectZone, selectFloor, changeClass, syncSquad, ensureHp, estimateSquadHourly,
+  tapZombie, claimAirdrop, tickAirdrop, spawnAirdrop, getAirdropView,
 } from './engine/combat.js';
 import {
   equipItem, equipBest, dismantleItem, enhanceChip, setAutoDismantle, findItem, itemName,
@@ -26,6 +27,7 @@ import { RESOURCES } from './config/resources.js';
 import { GOALS, goalDone, goalTitle } from './config/goals.js';
 import { QUALITIES, itemScore, getItemStats } from './config/gear.js';
 import { initScene, updateScene } from './ui/scene.js';
+import { initStageCanvas, getStageDebug } from './ui/stage-canvas.js';
 import { initIcons } from './ui/icons.js';
 import { initRenderer, render as renderUI, invalidateEstimate } from './ui/renderer.js';
 import {
@@ -372,6 +374,27 @@ function handleAction(action, payload = {}) {
       }
       res = r; break;
     }
+    case 'tapZombie': {
+      const r = tapZombie(state);
+      if (r.ok) { sfx('click'); invalidateEstimate(); }
+      res = r; break;
+    }
+    case 'claimAirdrop': {
+      const r = claimAirdrop(state);
+      if (r.ok) {
+        sfx('good');
+        const g = r.gains || {};
+        const parts = [];
+        if (g.scrap) parts.push(`废料 +${g.scrap}`);
+        if (g.food) parts.push(`食物 +${g.food}`);
+        if (g.water) parts.push(`净水 +${g.water}`);
+        if (g.chips) parts.push(`芯片 +${g.chips}`);
+        toast(`🪂 空投补给：${parts.join(' · ')}`, 'gold');
+        invalidateEstimate();
+        saveNow();
+      }
+      res = r; break;
+    }
     case 'resolveEvent': {
       const r = resolveEventChoice(state, payload.uid, payload.idx);
       r.remaining = state.events.inbox.length;
@@ -443,6 +466,12 @@ function boot() {
   initIcons();
   initScene();
   updateScene(state);
+  // v4.0 Canvas 2D 活体防线：点击右侧丧尸补刀 / 点击降落空投箱领取
+  initStageCanvas({
+    getState: () => state,
+    onTapZombie: () => handleAction('tapZombie'),
+    onClaimAirdrop: () => handleAction('claimAirdrop'),
+  });
   initModals({
     getState: () => state,
     dispatch: (action, payload) => handleAction(action || '', payload || {}),
@@ -544,9 +573,14 @@ function boot() {
   // 调试 / 烟雾测试句柄（只读状态获取 + 主动存盘，不暴露任何危险能力）
   try {
     window.__WASTELAND__ = {
-      version: '3.1.0',
+      version: '4.0.0',
       getState: () => state,
       saveNow,
+      tapZombie: () => handleAction('tapZombie'),
+      claimAirdrop: () => handleAction('claimAirdrop'),
+      spawnAirdrop: () => { const r = spawnAirdrop(state); updateScene(state); renderUI(state); return r; },
+      getAirdrop: () => getAirdropView(state),
+      stageDebug: () => getStageDebug(),
       refresh: () => { updateScene(state); renderUI(state); },
       unlockAllTabs: () => {
         state.unlockedTabs = ['camp', 'squad', 'gear', 'tech', 'prestige'];
@@ -579,7 +613,10 @@ function loop() {
     const rep = settleOffline(dt);
     if (rep) { saveNow(); showOfflineReport(rep, () => saveNow()); }
   } else if (dt > 0.02) {
-    tick(state, Math.min(dt, 5));
+    const stepDt = Math.min(dt, 5);
+    tick(state, stepDt);
+    // v4.0 在线空投补给箱计时（离线模拟路径不调用，不产生伪空投）
+    tickAirdrop(state, stepDt);
   }
   updateScene(state);
   renderUI(state);

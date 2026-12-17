@@ -5,6 +5,7 @@ import { ZONES } from '../config/zones.js';
 import { getMods } from './economy.js';
 import { itemName, QUALITIES } from '../config/gear.js';
 import { tick } from './game.js';
+import { withoutStageEvents } from './stage.js';
 
 export function formatDuration(sec) {
   sec = Math.max(0, Math.floor(sec));
@@ -68,11 +69,14 @@ export function simulateOffline(state, elapsedSec, opts = {}) {
 
   let remaining = simulated;
   let guard = 0;
-  while (remaining > 1e-9 && guard++ < 2_000_000) {
-    const d = Math.min(step, remaining);
-    tick(state, d);
-    remaining -= d;
-  }
+  // 离线模拟属于纯数值结算：不向在线舞台事件队列推送任何事件（零伪特效、零额外开销）
+  withoutStageEvents(() => {
+    while (remaining > 1e-9 && guard++ < 2_000_000) {
+      const d = Math.min(step, remaining);
+      tick(state, d);
+      remaining -= d;
+    }
+  });
 
   const capture = state._capture;
   state._capture = prevCapture;

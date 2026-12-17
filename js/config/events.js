@@ -15,8 +15,8 @@ export const RADIO_PROTOCOLS = {
 
 export const EVENTS = [
   {
-    id: 'caravan', title: '流浪商队', icon: '🚚',
-    text: '一辆焊满铁皮的房车停在营地外，喇叭里循环播放着走调的广告词。车斗里堆着罐头、净水和看不出年份的零件。',
+    id: 'caravan', title: '铁皮房车商队', icon: '🚐',
+    text: '一辆焊满铁皮与尖刺的房车停在安全屋外，喇叭里循环播放着走调的旧世界广告词。车斗里堆着罐头、净水和看不出年份的零件，司机警惕地扫视着公路尽头的尸群。',
     choices: [
       { tag: 'safe', label: '礼貌送行', preview: '净水 +25', effects: { res: { water: 25 } } },
       { tag: 'balanced', label: '公平交易', preview: '支付 40 废料 → 食物 +80、净水 +60', cost: { scrap: 40 }, effects: { res: { food: 80, water: 60 } } },
@@ -24,8 +24,8 @@ export const EVENTS = [
     ],
   },
   {
-    id: 'supply_crate', title: '废弃补给箱', icon: '📦',
-    text: '一场沙尘暴过后，营地外半埋着一只军用补给箱。锁扣锈得厉害，箱盖上印着已经模糊的旧世界编号。',
+    id: 'supply_crate', title: '废墟补给箱', icon: '📦',
+    text: '尸潮刚刚过境，安全屋外的铁丝网下挂着半埋的军用补给箱。锁扣锈得厉害，箱盖上印着已经模糊的旧世界编号。',
     choices: [
       { tag: 'safe', label: '谨慎拆箱', preview: '废料 +30', effects: { res: { scrap: 30 } } },
       { tag: 'balanced', label: '撬开夹层', preview: '废料 +45、净水 +25', effects: { res: { scrap: 45, water: 25 } } },
@@ -33,8 +33,8 @@ export const EVENTS = [
     ],
   },
   {
-    id: 'distress_signal', title: '无线电求救', icon: '📻',
-    text: '短波里传来断断续续的求救声，坐标指向三公里外的一栋写字楼。信号每隔十秒重复一次，像是在等一个回应。',
+    id: 'distress_signal', title: '屋顶求救信号', icon: '📻',
+    text: '短波里传来断断续续的求救声，坐标指向三公里外一栋被尸群围困的公寓楼顶。信号每隔十秒重复一次，像是在等一个回应。',
     choices: [
       { tag: 'safe', label: '记录坐标', preview: '废料 +25', effects: { res: { scrap: 25 } } },
       { tag: 'balanced', label: '回应并指路', preview: '支付 30 食物 → 新幸存者加入营地', cost: { food: 30 }, effects: { survivor: 1 } },
@@ -42,8 +42,8 @@ export const EVENTS = [
     ],
   },
   {
-    id: 'dust_storm', title: '辐射尘暴', icon: '🌪️',
-    text: '地平线被染成了病态的橙红色，辐射尘暴正朝营地方向推进。所有设备都在嗡鸣，连无线电都只剩下杂音。',
+    id: 'dust_storm', title: '尸潮过境警报', icon: '🧟',
+    text: '瞭望塔的警报骤然响起——地平线上涌来黑压压的尸潮，正沿着废土公路朝安全屋推进。所有人手都握紧了武器，无线电里只剩下杂音。',
     choices: [
       { tag: 'safe', label: '闭门检修', preview: '全局产出 +12%（240 秒）', effects: { buffs: [{ stat: 'prod', mult: 1.12, sec: 240 }] } },
       { tag: 'balanced', label: '照常作业', preview: '废料 +40、食物 +20', effects: { res: { scrap: 40, food: 20 } } },
@@ -52,7 +52,7 @@ export const EVENTS = [
   },
   {
     id: 'strange_well', title: '井水异味', icon: '🪣',
-    text: '深井打上来的水泛着一层淡淡的油光，闻起来像旧时代的机油。喝是肯定不能直接喝的，但浪费了又实在可惜。',
+    text: '深井打上来的水泛着一层淡淡的油光，还带着一丝腐臭，八成是上游漂来了沾染尸液的脏水。喝是肯定不能直接喝的，但浪费了又实在可惜。',
     choices: [
       { tag: 'safe', label: '煮沸消毒', preview: '净水 +15', effects: { res: { water: 15 } } },
       { tag: 'balanced', label: '活性炭过滤', preview: '支付 20 废料 → 净水 +70', cost: { scrap: 20 }, effects: { res: { water: 70 } } },
@@ -61,7 +61,7 @@ export const EVENTS = [
   },
   {
     id: 'radio_song', title: '深夜点歌台', icon: '🎵',
-    text: '午夜时分，一个沙哑的嗓音突然出现在公共频道里：「这里是废土点歌台，还活着的朋友，报上你们的频率。」',
+    text: '午夜时分，一个沙哑的嗓音突然出现在公共频道里：「这里是废土点歌台，还活着的幸存者，报上你们的频率。」',
     choices: [
       { tag: 'safe', label: '静静收听', preview: '全局产出 +14%（240 秒）', effects: { buffs: [{ stat: 'prod', mult: 1.14, sec: 240 }] } },
       { tag: 'balanced', label: '点播一首', preview: '支付 15 废料 → 全局产出 +30%（240 秒）', cost: { scrap: 15 }, effects: { buffs: [{ stat: 'prod', mult: 1.3, sec: 240 }] } },
@@ -69,8 +69,8 @@ export const EVENTS = [
     ],
   },
   {
-    id: 'wandering_medic', title: '流浪医生', icon: '🩺',
-    text: '一位背着铝箱的流浪医生路过营地，箱子上贴满了褪色的十字贴纸。他说自己不要钱，只要一个能歇脚的地方。',
+    id: 'wandering_medic', title: '流浪军医', icon: '🩺',
+    text: '一位背着铝箱的流浪军医路过安全屋，箱子上贴满了褪色的十字贴纸与防咬胶带。他说自己不要钱，只要一个能歇脚包扎的地方。',
     choices: [
       { tag: 'safe', label: '接受义诊', preview: '休整时间 -50%（240 秒）', effects: { buffs: [{ stat: 'rest', mult: 0.5, sec: 240 }] } },
       { tag: 'balanced', label: '赠送物资', preview: '支付 20 净水 → 获得 1 件精良装备', cost: { water: 20 }, effects: { item: { quality: 1 } } },
@@ -78,8 +78,8 @@ export const EVENTS = [
     ],
   },
   {
-    id: 'vending_machine', title: '旧世界售货机', icon: '🥤',
-    text: '一台外壳锈穿的自动售货机居然还亮着待机灯。投币口被泥沙堵住了，但里面似乎还卡着几罐没掉下来的存货。',
+    id: 'vending_machine', title: '便利店售货机', icon: '🥤',
+    text: '便利店废墟里一台外壳锈穿的自动售货机居然还亮着待机灯。投币口被泥沙堵住了，但里面似乎还卡着几罐没掉下来的存货，一旁倒着具店员尸。',
     choices: [
       { tag: 'safe', label: '投币试运气', preview: '支付 10 废料 → 食物 +40、净水 +40', cost: { scrap: 10 }, effects: { res: { food: 40, water: 40 } } },
       { tag: 'balanced', label: '拆下压缩机', preview: '废料 +30，掉落 +15%（150 秒）', effects: { res: { scrap: 30 }, buffs: [{ stat: 'loot', mult: 1.15, sec: 150 }] } },
@@ -88,7 +88,7 @@ export const EVENTS = [
   },
   {
     id: 'airdrop', title: '军用空投', icon: '🪂',
-    text: '三顶降落伞挂在远处的枯树上，伞绳下吊着带军用编号的货箱。周围已经能看见其他拾荒者留下的脚印。',
+    text: '三顶降落伞挂在远处的枯树与废弃路牌上，伞绳下吊着带军用编号的货箱。周围已经能看见其他幸存者留下的脚印和拖拽痕迹。',
     choices: [
       { tag: 'safe', label: '标记坐标', preview: '废料 +35', effects: { res: { scrap: 35 } } },
       { tag: 'balanced', label: '稳步搜索', preview: '废料 +50，掉落 +15%（180 秒）', effects: { res: { scrap: 50 }, buffs: [{ stat: 'loot', mult: 1.15, sec: 180 }] } },
@@ -96,8 +96,8 @@ export const EVENTS = [
     ],
   },
   {
-    id: 'cipher_broadcast', title: '密码广播', icon: '🔐',
-    text: '一个没有呼号的频率正在循环播报数字串，节奏规整得不像人工。营地里的旧收音机自动把内容录了下来。',
+    id: 'cipher_broadcast', title: '加密无线电广播', icon: '🔐',
+    text: '一个没有呼号的频率正在循环播报数字串，节奏规整得不像人工。安全屋里的旧收音机自动把内容录了下来。',
     choices: [
       { tag: 'safe', label: '归档信号', preview: '废料 +30', effects: { res: { scrap: 30 } } },
       { tag: 'balanced', label: '尝试破译', preview: '支付 30 废料 → 全局产出 +25%（300 秒）', cost: { scrap: 30 }, effects: { buffs: [{ stat: 'prod', mult: 1.25, sec: 300 }] } },
@@ -105,8 +105,8 @@ export const EVENTS = [
     ],
   },
   {
-    id: 'scavenger_fest', title: '拾荒者集会', icon: '🔥',
-    text: '附近的几支拾荒队约在废弃加油站办篝火晚会，邀请营地派人参加。听说会交换情报，也会交换不少好东西。',
+    id: 'scavenger_fest', title: '安全屋篝火集会', icon: '🔥',
+    text: '附近的几支幸存者小队约在废弃加油站办篝火晚会，邀请营地派人参加。听说会交换尸潮情报，也会交换不少好东西。',
     choices: [
       { tag: 'safe', label: '埋头干活', preview: '废料 +40', effects: { res: { scrap: 40 } } },
       { tag: 'balanced', label: '分享情报', preview: '掉落 +25%（300 秒）', effects: { buffs: [{ stat: 'loot', mult: 1.25, sec: 300 }] } },
@@ -114,8 +114,8 @@ export const EVENTS = [
     ],
   },
   {
-    id: 'rogue_cleaner', title: '暴走清洁机器人', icon: '🤖',
-    text: '一台圆盘状的旧世界清洁机器人沿着马路来回打转，嘴里不停重复「请保持环境整洁」。它的电池仓里还有一块不错的芯片。',
+    id: 'rogue_cleaner', title: '防暴警尸遗留弹药', icon: '🔫',
+    text: '一具倒在警车旁的防暴警尸腰间还挂着没开封的弹药包，车厢后备箱里似乎也锁着东西。得赶在别的拾荒者或尸群围上来之前动手。',
     choices: [
       { tag: 'safe', label: '绕道而行', preview: '废料 +20', effects: { res: { scrap: 20 } } },
       { tag: 'balanced', label: '设陷阱拆解', preview: '支付 25 废料 → 废料 +80，掉落 +12%（150 秒）', cost: { scrap: 25 }, effects: { res: { scrap: 80 }, buffs: [{ stat: 'loot', mult: 1.12, sec: 150 }] } },
