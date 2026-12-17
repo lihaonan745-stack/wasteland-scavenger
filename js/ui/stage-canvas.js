@@ -1118,7 +1118,9 @@ function drawTransition(now) {
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x - 12, H); ctx.stroke();
     ctx.restore();
   }
-  if (now < transitionFx.bannerUntil) {
+  // BOSS 横幅激活期间隐藏普通推进横幅，避免双条叠加蹭到尸王短名（lastTransition 记录与 0.45s 扫光保持不变）
+  const bossBannerActive = bossBanner.until > now && !!bossBanner.text;
+  if (now < transitionFx.bannerUntil && !bossBannerActive) {
     const left = transitionFx.bannerUntil - now;
     const p = 1 - left / 1600;
     const alpha = clamp(left / 280, 0, 1) * clamp(p / 0.08, 0, 1);
@@ -1840,7 +1842,8 @@ function drawEffects(dt, now) {
     const left = bossBanner.until - now;
     const p = 1 - left / 2500;
     const alpha = clamp(left / 420, 0, 1) * clamp(p / 0.1, 0, 1);
-    const bw = Math.min(W - 20, 248), bh = 18, by = transitionFx.bannerUntil > now ? 52 : 27;
+    // 单条高位斜切横幅（普通推进横幅在 BOSS 期间隐藏），与尸王头部短名保持充足净空
+    const bw = Math.min(W - 20, 248), bh = 18, by = 27;
     ctx.save();
     ctx.globalAlpha = alpha * 0.94;
     ctx.translate(W / 2, by + bh / 2);
