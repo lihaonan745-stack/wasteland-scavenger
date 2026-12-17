@@ -236,18 +236,17 @@ body {
 .scene.camp-tier-4 { background: linear-gradient(#03060a 0%, #081418 40%, #0f211f 66%, #16241a 84%, #1f2615 100%); --scene-tint: rgba(126, 224, 129, .24); --sil: #081014; --far: #11221f; }
 .scene.camp-tier-5 { background: linear-gradient(#050716 0%, #121a36 34%, #2a1c3c 60%, #47272c 82%, #5a3214 100%); --scene-tint: rgba(240, 185, 61, .3); --sil: #0a0c16; --far: #1b1c33; }
 
-/* CRT 细扫线 + 暗角（仅场景内，极克制） */
+/* 暗角（极克制）+ 底边 1px 暗金收口压住公路边缘，与下方目标条自然衔接（v4.0 Phase 2 去掉生硬扫描横条纹） */
 .scene::after {
   content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 6;
-  background:
-    repeating-linear-gradient(0deg, rgba(0, 0, 0, .13) 0 1px, transparent 1px 3px),
-    radial-gradient(ellipse at 50% 55%, transparent 58%, rgba(0, 0, 0, .42) 100%);
+  background: radial-gradient(ellipse at 50% 55%, transparent 64%, rgba(0, 0, 0, .28) 100%);
+  box-shadow: inset 0 -1px 0 rgba(201, 161, 74, .62);
 }
 .scene-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* v4.0 Canvas 2D 活体防线舞台（Layer 0 底图 / Layer 1 昼夜天气 / Layer 2 精灵 / Layer 3 特效） */
 .stage-canvas {
   position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 1;
-  image-rendering: pixelated; image-rendering: crisp-edges;
+  image-rendering: auto;
   cursor: crosshair; touch-action: manipulation;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -426,17 +425,22 @@ body {
 @keyframes ppDriftRev { from { translate: 0 0; } to { translate: -14px 0; } }
 
 .scene-hud {
-  position: absolute; left: 6px; right: 6px; top: 6px;
+  position: absolute; left: 5px; right: 5px; top: 5px;
   display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; z-index: 5;
   pointer-events: none;
 }
+/* v4.0 Phase 2：精巧半透明暗金磨砂胶囊，字号清晰且不遮挡安全屋主体 */
 .scene-chip {
-  font-family: var(--num); font-size: 10.5px; letter-spacing: .5px; white-space: nowrap;
-  padding: 2px 6px; border-radius: 2px;
-  background: rgba(10, 9, 7, .82); border: 1px solid var(--accent-dim); color: var(--accent-soft);
-  box-shadow: inset 0 1px 0 rgba(255, 238, 205, .1), 0 1px 0 rgba(0, 0, 0, .6);
+  font-family: var(--num); font-size: 11px; line-height: 1.25; letter-spacing: .4px; white-space: nowrap;
+  padding: 2px 7px; border-radius: 9px;
+  color: #f3e2b4;
+  background: linear-gradient(180deg, rgba(36, 27, 14, .74), rgba(14, 11, 7, .8));
+  border: 1px solid rgba(201, 161, 74, .62);
+  -webkit-backdrop-filter: blur(3px) saturate(1.2); backdrop-filter: blur(3px) saturate(1.2);
+  box-shadow: inset 0 1px 0 rgba(255, 238, 205, .16), 0 1px 2px rgba(0, 0, 0, .55);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .7);
 }
-.scene-chip-dim { border-color: var(--line); color: var(--text-soft); }
+.scene-chip-dim { border-color: rgba(201, 161, 74, .34); color: #d8cfb6; }
 
 /* ===== 资源带：@container 自适应网格，无孤儿留白 ===== */
 .resources {
