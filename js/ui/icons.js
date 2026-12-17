@@ -81,6 +81,14 @@ const SHAPES = {
   crosshair: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
   target: '<circle cx="12" cy="12" r="8"/><circle class="a" cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   arrowRight: '<path d="M4 12h15M13 6l6 6-6 6"/>',
+
+  // ===== v3.3 三座大型奇观徽章（主体走 currentColor，能量 / 循环部件走 .a / .f 双色） =====
+  // 巨型净水循环塔：高位水箱 + 桁架塔腿 + 循环回流管
+  water_tower: '<path d="M5 3h12v8H5z"/><path d="M7 11v10M15 11v10M4 21h14"/><path d="M7 14h8M7 18h8"/><path class="a" d="M5 7h12"/><path class="a" d="M17 5h3.5v7H17"/>',
+  // 聚变能源矩阵：六角约束堆芯 + 四向能量馈线
+  fusion_grid: '<path d="M12 4.5l6.5 3.75v7.5L12 19.5l-6.5-3.75v-7.5z"/><path class="a" d="M12 2v2.5M12 19.5V22M2.5 12H5M19 12h2.5"/><circle class="f" cx="12" cy="12" r="2.3"/>',
+  // 轨道信标塔：发射塔架 + 轨道环 + 信标核心
+  orbital_beacon: '<path d="M12 21v-9M8 21h8M9.5 21l2.5-4.5 2.5 4.5"/><path d="M12 12l-3.5-3M12 12l3.5-3"/><ellipse class="a" cx="12" cy="7.5" rx="9" ry="3.2"/><circle class="f" cx="12" cy="7.5" r="1.9"/>',
 };
 
 // 语义别名（按 id 映射到图标）
@@ -104,6 +112,8 @@ const ALIAS = {
   // 区域
   zone_store: 'shop', zone_subway: 'train', zone_hospital: 'medic', zone_industrial: 'factory',
   zone_military: 'helmet', zone_vault: 'vault',
+  // 奇观（renderer 以 wonder_<id> 取徽章）
+  wonder_water_tower: 'water_tower', wonder_fusion_grid: 'fusion_grid', wonder_orbital_beacon: 'orbital_beacon',
 };
 
 export const ICON_NAMES = Object.keys(SHAPES);

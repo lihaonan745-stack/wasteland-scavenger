@@ -718,7 +718,7 @@ function buildWonders() {
     card.dataset.wonder = def.id;
     const head = make('div', 'wonder-head');
     const iconBox = make('span', 'wonder-ico');
-    iconBox.appendChild(svgIcon(def.icon || 'star'));
+    iconBox.appendChild(svgIcon(`wonder_${def.id}`));
     const title = make('div', 'wonder-title');
     const name = make('div', 'wonder-name', def.name);
     const lv = make('div', 'wonder-lv', `0 / ${def.maxLv} 阶`);

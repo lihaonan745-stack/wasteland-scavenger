@@ -1836,3 +1836,267 @@ button.bld-boost:disabled, .goal-btn.go:disabled {
   .goal-ico { animation: none !important; }
   .btn, .btn.primary, .bld-buy, button.bld-boost, .goal-btn { transition: none !important; }
 }
+
+/* ============================================================
+   v3.3 Phase 2「视觉精修」层（纯 CSS：零 DOM 结构 / 零逻辑改动）
+   ① 资源栏语义色排版 ② 营地 4 栏子标签 ③ 协议页军工控制台 ④ 奇观蓝图铭牌
+   约定：任何文字 ≥ 10.5px；窄屏零折行 / 零截断 / 零横向溢出
+   ============================================================ */
+
+/* ── ① 顶部资源栏：语义色图标 + 2 字中文名 + 象牙白粗数字 + 速率 ── */
+.res .res-head { gap: 4px; }
+.res .res-ico { --ico-accent: var(--res-color, var(--text-soft)); }
+.res .res-name, .res .res-lbl {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .3px;
+  color: var(--res-color, var(--dim));
+}
+/* 语义色左侧 2px 识别条（inset 阴影，不占布局）+ 铭牌面层 */
+.res {
+  box-shadow:
+    inset 2px 0 0 color-mix(in srgb, var(--res-color, var(--line)) 62%, transparent),
+    inset 0 1px 0 rgba(255, 238, 205, .1),
+    inset 0 -1px 0 rgba(0, 0, 0, .45),
+    0 1px 0 rgba(0, 0, 0, .6);
+}
+.res.meta { box-shadow: inset 2px 0 0 var(--accent), inset 0 1px 0 rgba(255, 226, 160, .16), inset 0 -1px 0 rgba(0, 0, 0, .45), 0 1px 0 rgba(0, 0, 0, .6); }
+.res.low { box-shadow: inset 2px 0 0 var(--danger), inset 0 1px 0 rgba(240, 106, 93, .18), inset 0 -1px 0 rgba(0, 0, 0, .45), 0 1px 0 rgba(0, 0, 0, .6); }
+.res .res-rate { font-size: 10.5px; }
+/* 窄单元格（4 / 5 格）：数值降档但文字不低于 10.5px */
+@container rescell (inline-size < 74px) {
+  .res .res-name, .res .res-lbl { font-size: 10.5px; letter-spacing: 0; }
+  .res .res-val { font-size: 14px; }
+}
+@container rescell (inline-size < 62px) {
+  .res .res-val { font-size: 14px; }
+}
+/* 宽单元格（1~3 / 6 / 9 格的 3 列布局）：名称与数值同一视觉行 */
+@container resbar (inline-size >= 320px) {
+  .resources[data-count="1"] .res .res-name,
+  .resources[data-count="2"] .res .res-name,
+  .resources[data-count="3"] .res .res-name,
+  .resources[data-count="6"] .res .res-name,
+  .resources[data-count="9"] .res .res-name { font-size: 11px; }
+}
+
+/* ── ② 营地 4 栏子标签：单行排布 · 暖琥珀立体选中 · 军工锁槽 ── */
+.subtabs { gap: 3px; padding: 3px; }
+.subtab-btn {
+  min-height: 40px; padding: 4px 2px; gap: 4px;
+  font-size: 12px; font-weight: 600; color: var(--text-soft);
+  background: linear-gradient(180deg, #2a271f 0%, #1f1d17 100%);
+  border: 1px solid #38342a; border-radius: 3px;
+  box-shadow: inset 0 1px 0 rgba(255, 238, 205, .09), 0 1px 0 rgba(0, 0, 0, .6);
+}
+.subtab-btn .ico-slot .ico { width: 14px; height: 14px; }
+.subtab-btn .subtab-label { white-space: nowrap; font-size: 12px; line-height: 1.2; }
+.subtab-btn .tab-dot {
+  position: static; flex: none; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--danger); box-shadow: 0 0 6px rgba(240, 106, 93, .75);
+}
+.subtab-btn.on {
+  background: linear-gradient(180deg, rgba(232, 163, 61, .32), rgba(232, 163, 61, .14));
+  border-color: var(--accent); color: var(--accent-hi); font-weight: 700;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 226, 160, .36),
+    0 2px 0 var(--key-amber-edge),
+    0 0 12px rgba(232, 163, 61, .18);
+}
+.subtab-btn.locked {
+  opacity: 1; color: #857e6c;
+  background: #13110d; border: 1px dashed #3d382b;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, .62), inset 0 -1px 0 rgba(255, 238, 205, .04);
+}
+.subtab-btn.locked .ico { opacity: .55; }
+
+/* ── ③ 协议页：军工控制台 ── */
+/* 广播招募：人口铭牌 + 3D 凸起暖琥珀主按钮 */
+#panel-recruit .panel-sub {
+  font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: var(--accent-soft);
+  background: rgba(232, 163, 61, .1); border: 1px solid var(--accent-dim); border-radius: 2px;
+  padding: 1px 6px; white-space: nowrap; text-align: right;
+}
+#panel-recruit .camp-actions { margin-top: 9px; gap: 9px; }
+#btn-recruit { min-height: 40px; padding: 8px 16px; font-size: 12.5px; letter-spacing: .06em; }
+#recruit-cost-hint { font-family: var(--mono); font-size: 10.5px; color: var(--text-soft); }
+
+/* 3 档运转策略：实体军工三档拨动开关（标准 = 中性金属 / 超频 = 暖琥珀 / 节能 = 军绿） */
+.camp-mode-switch {
+  gap: 4px; padding: 4px;
+  background: #0d0c09; border: 1px solid #2f2b21; border-radius: 4px;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, .65), inset 0 -1px 0 rgba(255, 238, 205, .05);
+}
+.camp-mode-btn {
+  position: relative; min-height: 54px; padding: 10px 3px 6px; gap: 2px;
+  background: linear-gradient(180deg, #322e24 0%, #211f19 100%);
+  border: 1px solid #454033; border-radius: 3px; color: var(--text-soft);
+  box-shadow: inset 0 1px 0 rgba(255, 238, 205, .14), 0 2px 0 #070605, 0 3px 6px rgba(0, 0, 0, .45);
+  transition: transform .08s ease, box-shadow .08s ease, border-color .12s ease, background .12s ease;
+}
+.camp-mode-btn .cm-name { font-family: var(--mono); font-size: 12.5px; font-weight: 700; letter-spacing: .1em; }
+.camp-mode-btn .cm-sub { font-size: 10.5px; color: var(--dim); line-height: 1.3; text-align: center; }
+.camp-mode-btn::before {
+  content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 1px;
+  background: #13110d; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .85), 0 0 0 1px rgba(0, 0, 0, .6);
+}
+.camp-mode-btn:active:not(.on) { transform: translateY(1px); }
+.camp-mode-btn.on {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, .55), inset 0 -1px 0 rgba(255, 238, 205, .06);
+}
+.camp-mode-btn.on[data-camp-mode="normal"] {
+  background: linear-gradient(180deg, #4b4739 0%, #34312a 100%);
+  border-color: #a39a82; color: #f2ecdc;
+}
+.camp-mode-btn.on[data-camp-mode="normal"] .cm-sub { color: #c9c1ab; }
+.camp-mode-btn.on[data-camp-mode="normal"]::before { background: #e9e2cf; box-shadow: 0 0 6px rgba(233, 226, 207, .7); }
+.camp-mode-btn.on[data-camp-mode="overdrive"] {
+  background: linear-gradient(180deg, rgba(232, 163, 61, .36), rgba(232, 163, 61, .15));
+  border-color: var(--accent); color: var(--accent-hi);
+  box-shadow: inset 0 1px 0 rgba(255, 226, 160, .42), 0 0 14px rgba(232, 163, 61, .3);
+}
+.camp-mode-btn.on[data-camp-mode="overdrive"] .cm-sub { color: var(--accent-soft); }
+.camp-mode-btn.on[data-camp-mode="overdrive"]::before { background: var(--accent-hi); box-shadow: 0 0 8px rgba(255, 217, 138, .9); }
+.camp-mode-btn.on[data-camp-mode="eco"] {
+  background: linear-gradient(180deg, rgba(118, 133, 74, .38), rgba(79, 92, 48, .2));
+  border-color: #8fa05a; color: #e2ebc4;
+  box-shadow: inset 0 1px 0 rgba(223, 232, 192, .28), 0 0 12px rgba(143, 160, 90, .26);
+}
+.camp-mode-btn.on[data-camp-mode="eco"] .cm-sub { color: #bcc797; }
+.camp-mode-btn.on[data-camp-mode="eco"]::before { background: #9be08a; box-shadow: 0 0 8px rgba(155, 224, 138, .78); }
+
+/* 自动化总控：硬件指示灯（已启用 = 亮荧光绿状态灯 / 未解锁 = 暗凹铭牌） */
+.auto-switch-list { gap: 5px; }
+.auto-row {
+  position: relative; gap: 6px; padding: 7px 8px 7px 22px;
+  background: linear-gradient(180deg, #24211a 0%, #1b1914 100%);
+  border: 1px solid #3a362c; border-radius: 3px;
+  box-shadow: inset 0 1px 0 rgba(255, 238, 205, .07), 0 1px 0 rgba(0, 0, 0, .55);
+}
+.auto-row::before {
+  content: ""; position: absolute; left: 8px; top: 50%; width: 8px; height: 8px; margin-top: -4px;
+  border-radius: 50%; background: #13110d;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .85), 0 0 0 1px #2f2b21;
+}
+.auto-row.on { border-color: rgba(126, 224, 129, .34); }
+.auto-row.on::before {
+  background: radial-gradient(circle at 35% 35%, #d4ffd6, var(--ok) 62%, #3c8a41);
+  box-shadow: 0 0 7px rgba(126, 224, 129, .75), 0 0 0 1px #2b5a30;
+}
+.auto-row .auto-name { font-size: 12px; font-weight: 700; color: var(--title); }
+.auto-row .auto-status { font-family: var(--mono); font-size: 10.5px; color: var(--ok); margin-left: auto; text-align: right; }
+.auto-row .auto-tag { flex: 1 0 100%; font-size: 10.5px; color: var(--dim); }
+.auto-row.locked {
+  opacity: 1; background: #14120e; border: 1px dashed #33301f;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, .55);
+}
+.auto-row.locked .auto-name { color: #8c8573; }
+.auto-row.locked .auto-status { color: #7d7768; }
+
+/* 营地日志：复古电报滚动框 */
+#log-list {
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, .2) 0 1px, transparent 1px 3px),
+    #0b0a08;
+  border: 1px solid #2f2b21; border-radius: 3px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, .7);
+  font-family: var(--mono); font-size: 10.5px; line-height: 1.7; color: #9d957f;
+  padding: 6px 8px; max-height: 132px;
+}
+#log-list > div::before { content: "> "; color: var(--accent); }
+
+/* ── ④ 奇观页：厚重废土大型工程蓝图铭牌 ── */
+.wonders-list { gap: 10px; }
+.wonder-card {
+  position: relative; overflow: hidden; padding: 10px; gap: 7px;
+  background:
+    repeating-linear-gradient(0deg, rgba(143, 180, 201, .05) 0 1px, transparent 1px 9px),
+    repeating-linear-gradient(90deg, rgba(143, 180, 201, .05) 0 1px, transparent 1px 9px),
+    linear-gradient(180deg, #262119 0%, #191711 100%);
+  border: 1px solid #4a4332; border-top-color: rgba(255, 226, 160, .3);
+  border-radius: 4px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 238, 205, .1),
+    inset 0 -1px 0 rgba(0, 0, 0, .5),
+    0 2px 0 rgba(0, 0, 0, .62),
+    0 6px 14px rgba(0, 0, 0, .35);
+}
+.wonder-card.locked {
+  opacity: 1; border-style: dashed; border-top-color: #4a4332;
+  background:
+    repeating-linear-gradient(0deg, rgba(143, 180, 201, .03) 0 1px, transparent 1px 9px),
+    linear-gradient(180deg, #1b1914 0%, #14120e 100%);
+}
+.wonder-card.locked .wonder-ico { filter: saturate(.3); opacity: .7; }
+.wonder-head { gap: 9px; }
+.wonder-ico {
+  width: 40px; height: 40px; border-radius: 3px; color: var(--title);
+  background: linear-gradient(180deg, #1a1813, #24211a);
+  border: 1px solid #454033;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, .6), inset 0 -1px 0 rgba(255, 238, 205, .08);
+}
+.wonder-ico .ico { width: 24px; height: 24px; }
+/* 每座奇观专属双色：主体暖白 + 语义色能量部件 */
+.wonder-card[data-wonder="water_tower"] .wonder-ico { --ico-accent: var(--res-water); }
+.wonder-card[data-wonder="fusion_grid"] .wonder-ico { --ico-accent: var(--res-power); }
+.wonder-card[data-wonder="orbital_beacon"] .wonder-ico { --ico-accent: var(--res-data); }
+.wonder-name { font-size: 14px; font-weight: 700; letter-spacing: .04em; }
+.wonder-lv {
+  font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: var(--accent-soft);
+  margin-top: 2px;
+}
+.wonder-phase {
+  font-family: var(--mono); font-size: 10.5px; color: var(--text-soft);
+  background: rgba(0, 0, 0, .35); border: 1px solid #4a4332; border-radius: 2px;
+  padding: 2px 6px; white-space: nowrap;
+}
+/* 5 格分段阶梯进度条：已建阶数点亮暖琥珀能量格 */
+.wonder-progress {
+  position: relative; height: 12px; border-radius: 2px; overflow: hidden;
+  background: #0b0a08; border: 1px solid #3a362c;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, .75);
+}
+.wonder-progress > i {
+  background: linear-gradient(90deg, var(--accent-deep) 0%, var(--accent) 58%, var(--accent-hi) 100%);
+  box-shadow: 0 0 10px rgba(232, 163, 61, .55);
+}
+.wonder-progress::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(20% - 2px), #0b0a08 calc(20% - 2px) 20%);
+}
+.wonder-cur {
+  font-size: 11.5px; color: var(--text); line-height: 1.5;
+  padding-left: 7px; border-left: 2px solid var(--accent);
+}
+.wonder-next {
+  font-size: 10.5px; color: var(--text-soft); line-height: 1.5;
+  padding-left: 7px; border-left: 2px dashed #4a4332;
+}
+.wonder-foot { align-items: flex-end; gap: 8px; }
+.wonder-cost { font-size: 10.5px; gap: 3px 4px; }
+.wonder-cost span {
+  display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
+  padding: 1px 4px; background: rgba(0, 0, 0, .35); border: 1px solid #2f2b21; border-radius: 2px;
+}
+.wonder-cost .ico { width: 11px; height: 11px; }
+.wonder-buy { min-width: 84px; min-height: 36px; white-space: nowrap; }
+.wonder-buy.primary { font-size: 12.5px; }
+/* 满 5/5 阶：荣誉金边竣工铭牌 */
+.wonder-card.maxed {
+  border-color: var(--gold); border-top-color: rgba(255, 226, 160, .62);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 226, 160, .22),
+    inset 0 -1px 0 rgba(0, 0, 0, .5),
+    0 2px 0 rgba(0, 0, 0, .62),
+    0 0 16px rgba(240, 185, 61, .26);
+}
+.wonders-list .wonder-card .wonder-foot button.wonder-buy.maxed:disabled {
+  background: linear-gradient(180deg, #3b3015 0%, #251d0c 100%);
+  color: var(--gold); border-color: var(--gold);
+  box-shadow: inset 0 1px 0 rgba(255, 226, 160, .3), 0 0 10px rgba(240, 185, 61, .25);
+  text-shadow: none; opacity: 1; transform: none; cursor: default;
+}
+
+/* ── 减少动态效果：新增过渡一并停用 ── */
+@media (prefers-reduced-motion: reduce) {
+  .camp-mode-btn, .wonder-progress > i { transition: none !important; }
+}
