@@ -24,6 +24,12 @@ import { simulateOffline } from './engine/offline.js';
 import {
   loadGame, saveGame, createWebStorage, clearSave,
 } from './engine/save.js';
+import {
+  getHordeView, tickHorde, startHorde, useMolotov, useFlare,
+} from './engine/horde.js';
+import {
+  getHeroicsView, tickHeroics, fireUltimate, setHeroRage,
+} from './engine/heroics.js';
 import { RESOURCES } from './config/resources.js';
 import { GOALS, goalDone, goalTitle } from './config/goals.js';
 import { QUALITIES, itemScore, getItemStats } from './config/gear.js';
@@ -35,7 +41,7 @@ import {
   initModals, showOfflineReport, showInbox, showEventModal, showSettings, showWelcome, showConfirm, closeModal, isModalOpen,
 } from './ui/modals.js';
 import {
-  initAudio, setSoundEnabled, suspendAudio, resumeAudio, sfx,
+  initAudio, setSoundEnabled, suspendAudio, resumeAudio, sfx, getAudioDebug,
 } from './ui/audio.js';
 
 const OFFLINE_MIN_REPORT_SEC = 60; // 离线超过 60 秒才弹战报
@@ -47,6 +53,9 @@ let loadResult = null;
 let pendingOffline = null;
 let toastHost = null;
 let audioUnlocked = false;
+let lastBossKey = '';
+let lastAirdropActive = false;
+let hordeWasActive = false;
 let lastSaveAt = 0;
 let lastRemindAt = 0;
 let lastFrame = 0;
@@ -66,6 +75,22 @@ function toast(msg, cls = '') {
     el.classList.add('out');
     setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 280);
   }, 2200);
+}
+
+// 血月守城结束提示（胜利：简洁庆祝；失守：零惩罚安全撤回）
+function afterHordeView(view) {
+  if (!view) return;
+  if (hordeWasActive && !view.active && view.lastResult) {
+    if (view.lastResult === 'victory' && view.lastReward) {
+      const r = view.lastReward;
+      sfx('good');
+      toast(`🩸 血月守城胜利！击杀 ${r.kills} · ${r.item.name} · 废料 +${r.scrap} · 芯片 +${r.chips}`, 'gold');
+    } else if (view.lastResult === 'defeat') {
+      toast('🌒 防线失守：小队安全撤回常规挂机（零死亡惩罚）', '');
+      sfx('error');
+    }
+  }
+  hordeWasActive = !!view.active;
 }
 
 // ===== 存盘（节流 + 即时）=====
@@ -160,7 +185,7 @@ function handleAction(action, payload = {}) {
     case 'buyBuilding': {
       const r = buyBuilding(state, payload.id, state.settings.buyAmount || 'x1');
       if (r.ok) {
-        sfx('buy');
+        sfx('build');
         const defName = { greenhouse: '温室菜棚', well: '深井水站', scrapyard: '废料拆解场', wind: '风能电站', partsFactory: '零件加工厂', research: '科研观测站', tactical: '战术整备室', ark: '方舟奇观工程' }[payload.id] || payload.id;
         toast(`▲ ${defName} 升至 Lv.${r.level}${r.count > 1 ? `（连升 ${r.count} 级）` : ''}`, 'ok');
       } else if (r.reason && r.reason !== '资源不足') toast(r.reason, 'bad');
@@ -377,7 +402,43 @@ function handleAction(action, payload = {}) {
     }
     case 'tapZombie': {
       const r = tapZombie(state);
-      if (r.ok) { sfx('click'); invalidateEstimate(); }
+      if (r.ok) { sfx('tap'); invalidateEstimate(); }
+      res = r; break;
+    }
+    case 'startHorde': {
+      const r = startHorde(state);
+      if (r.ok) {
+        hordeWasActive = true;
+        sfx('hordeAlarm');
+        toast('🩸 血月升起！守住防线 30 秒', 'gold');
+        invalidateEstimate();
+      } else {
+        toast(r.reason || '血月守城暂不可用', '');
+        sfx('error');
+      }
+      res = r; break;
+    }
+    case 'useMolotov': {
+      const r = useMolotov(state);
+      if (r.ok) {
+        sfx('molotov');
+        toast('🔥 燃烧瓶已投出：公路燃起 4 秒火焰带', 'ok');
+      } else if (r.reason && r.reason !== '冷却中') { toast(r.reason, ''); sfx('error'); }
+      else if (r.reason === '冷却中') sfx('error');
+      res = r; break;
+    }
+    case 'useFlare': {
+      const r = useFlare(state);
+      if (r.ok) {
+        sfx('flare');
+        toast('✨ 照明弹升空：全队攻击/暴击与补刀 ×2（6s）', 'ok');
+      } else if (r.reason && r.reason !== '冷却中') { toast(r.reason, ''); sfx('error'); }
+      else if (r.reason === '冷却中') sfx('error');
+      res = r; break;
+    }
+    case 'triggerUltimate': {
+      const r = fireUltimate(state, payload.target === undefined ? 0 : payload.target, { forced: true });
+      if (r.ok) sfx(`ult_${r.cls}`);
       res = r; break;
     }
     case 'focusTarget': {
@@ -388,7 +449,7 @@ function handleAction(action, payload = {}) {
     case 'claimAirdrop': {
       const r = claimAirdrop(state);
       if (r.ok) {
-        sfx('good');
+        sfx('airdropOpen');
         const g = r.gains || {};
         const parts = [];
         if (g.scrap) parts.push(`废料 +${g.scrap}`);
@@ -580,11 +641,40 @@ function boot() {
   // 调试 / 烟雾测试句柄（只读状态获取 + 主动存盘，不暴露任何危险能力）
   try {
     window.__WASTELAND__ = {
-      version: '4.0.0',
+      version: '4.2.0',
       getState: () => state,
       saveNow,
       tapZombie: () => handleAction('tapZombie'),
       claimAirdrop: () => handleAction('claimAirdrop'),
+      startHorde: () => handleAction('startHorde'),
+      useMolotov: () => handleAction('useMolotov'),
+      useFlare: () => handleAction('useFlare'),
+      getHorde: () => getHordeView(state),
+      getHeroics: () => getHeroicsView(state),
+      triggerUltimate: (target) => handleAction('triggerUltimate', { target }),
+      setHeroRage: (target, value) => {
+        setHeroRage(state, target, value);
+        updateScene(state); renderUI(state);
+        return getHeroicsView(state);
+      },
+      advanceHorde: (sec) => {
+        let v = getHordeView(state);
+        const wasActive = !!(v && v.active);
+        let left = Math.max(0, Number(sec) || 0);
+        let guard = 0;
+        while (left > 1e-9 && guard++ < 4000) {
+          const d = Math.min(0.25, left);
+          v = tickHorde(state, d);
+          left -= d;
+          if (wasActive && v && !v.active) break;
+        }
+        afterHordeView(v);
+        updateScene(state); renderUI(state);
+        return getHordeView(state);
+      },
+      audioDebug: () => getAudioDebug(),
+      initAudio: () => { audioUnlocked = true; initAudio(state.settings.sound); return getAudioDebug(); },
+      playSfx: (name) => sfx(name),
       focusTarget: (index) => handleAction('focusTarget', { index }),
       getFocusEnemyIndex: () => getFocusEnemyIndex(state),
       getCampDefenses: () => getCampDefenses(state),
@@ -627,6 +717,19 @@ function loop() {
     tick(state, stepDt);
     // v4.0 在线空投补给箱计时（离线模拟路径不调用，不产生伪空投）
     tickAirdrop(state, stepDt);
+    // v4.2 在线血月尸潮充能/推进 + 4 职业怒气蓄能大招（纯内存，离线模拟不调用）
+    afterHordeView(tickHorde(state, stepDt));
+    const ults = tickHeroics(state, stepDt);
+    for (const u of ults) if (u && u.ok) sfx(`ult_${u.cls}`);
+    // 空投出现警报 / BOSS 登场低沉号角（仅在首次进入时触发）
+    const av = getAirdropView(state);
+    const apActive = !!(av && av.active);
+    if (apActive && !lastAirdropActive) sfx('airdropAlarm');
+    lastAirdropActive = apActive;
+    const bossKey = state.combat.mode === 'fight' && state.combat.boss
+      ? `${state.progress.zone}:${state.progress.floor}` : '';
+    if (bossKey && bossKey !== lastBossKey) sfx('bossHorn');
+    lastBossKey = bossKey;
   }
   updateScene(state);
   renderUI(state);

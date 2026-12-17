@@ -14,6 +14,7 @@ import {
   setFocusEnemyIndex, getCampDefenses,
   STAGE_TAP_COOLDOWN, withoutStageEvents,
 } from './stage.js';
+import { getHordeFlareMult } from './horde.js';
 
 // 当前小队槽位：初始 1；扩编科技 +1；通关 T1（荒废便利店 BOSS）+1；满编科技 +1
 export function getSquadSlots(state) {
@@ -437,7 +438,9 @@ export function tapZombie(state, now = Date.now()) {
   if (rt) { rt.tapAt = nowSec; rt.tapCount = (rt.tapCount || 0) + 1; }
   const mods = getMods(state);
   const squad = getSquadStats(state, mods);
-  const dmg = Math.max(3, Math.round(squad.atk * 0.35));
+  // v4.2：照明弹期间手点补刀伤害 ×2（常规状态恒为 1，零漂移）
+  const flareMult = getHordeFlareMult(state);
+  const dmg = Math.max(3, Math.round(squad.atk * 0.35 * flareMult));
   const enemy = enemies[idx];
   const take = Math.min(enemy.hp, dmg);
   enemy.hp = Math.max(0, enemy.hp - dmg);
@@ -448,7 +451,7 @@ export function tapZombie(state, now = Date.now()) {
     onVictory(state, mods);
     victory = true;
   }
-  return { ok: true, dmg, dealt: +take.toFixed(2), killed, victory, target: idx, enemyName: enemy.name };
+  return { ok: true, dmg, dealt: +take.toFixed(2), killed, victory, target: idx, enemyName: enemy.name, flareMult };
 }
 
 // ===== v4.0 Phase 1：在线空投补给箱领取（每个空投箱仅可领取一次） =====

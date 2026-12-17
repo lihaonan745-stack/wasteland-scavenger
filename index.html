@@ -41,6 +41,20 @@
         <span id="scene-tier" class="scene-chip scene-chip-dim">营地 1/5</span>
       </div>    </section>
 
+    <!-- v4.2 紧凑战术支援条：紧贴舞台下方（高 ≤ 34px）；血月守城触发 + 燃烧瓶 + 照明弹 -->
+    <section id="tactical-bar" class="tactical-bar" aria-label="战术支援">
+      <button id="horde-pill" class="tac-btn horde-pill" type="button" data-action="startHorde" aria-label="血月守城" title="血月能量充满后可拉响警报，开启 30 秒守城">
+        <span class="tac-ico" aria-hidden="true">🩸</span><span id="horde-pill-txt" class="tac-txt">血月守城 0%</span>
+      </button>
+      <span class="tac-sep" aria-hidden="true"></span>
+      <button id="btn-molotov" class="tac-btn" type="button" data-action="useMolotov" aria-label="燃烧瓶" title="向右侧公路投掷燃烧瓶（CD 12s，4 秒火焰带持续灼烧）">
+        <span class="tac-ico" aria-hidden="true">🔥</span><span id="molotov-txt" class="tac-txt">燃烧瓶</span>
+      </button>
+      <button id="btn-flare" class="tac-btn" type="button" data-action="useFlare" aria-label="照明弹" title="照明弹升空 6 秒：全队攻击/暴击与补刀 ×2（CD 15s）">
+        <span class="tac-ico" aria-hidden="true">✨</span><span id="flare-txt" class="tac-txt">照明弹</span>
+      </button>
+    </section>
+
     <!-- 顶部常驻「当前目标」引导条：紧贴像素营地场景下方，高 ≤ 44px -->
     <section id="goal-bar" class="goal-bar" aria-label="当前目标" aria-live="polite"></section>
 

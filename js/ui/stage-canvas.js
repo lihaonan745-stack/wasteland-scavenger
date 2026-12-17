@@ -12,6 +12,9 @@ import {
 } from '../engine/stage.js';
 import { getMemberStats } from '../engine/combat.js';
 import { getMods, getCampTier } from '../engine/economy.js';
+import { getHordeView, MOLOTOV_X0, MOLOTOV_X1 } from '../engine/horde.js';
+import { getHeroicsView } from '../engine/heroics.js';
+import { sfx } from './audio.js';
 
 // groundRatio：脚底基准线。5 张底图底部柏油公路带位于 74%~95%（路缘石线 y≈73%、双黄线 y≈83~84%），
 // 取 0.875 让小队与丧尸稳稳踩在公路带上，不漂浮在路障或天空上。
@@ -64,6 +67,21 @@ let turretFlashUntil = -Infinity;
 let turretLastMs = -Infinity;
 let turretPos = { active: false, x: 0, y: 0, mx: 0, my: 0 };
 
+// v4.2：血月守城 / 支援技能 / 职业大招视觉状态（全部纯内存）
+let hordeVisual = { active: false, lastActive: false, lastMolotovLeft: 0, lastFlareLeft: 0, startAt: -Infinity, endBanner: null };
+let molotovFx = { start: -Infinity, duration: 4000, x: 0.62 };
+let flareFx = { start: -Infinity, duration: 6000 };
+let ultFx = [];          // { cls, name, start, duration, x, y }
+let shockwaves = [];     // 护卫 · 震地重盾
+let laserBeams = [];     // 游侠 · 穿甲连狙
+let healPulses = [];     // 医官 · 战地强心剂
+let grenades = [];       // 技师 · 集束手雷（抛射体 + 爆炸）
+let explosions = [];     // 橙红爆炸烟火
+let heroViewCache = null;
+let hordeViewCache = null;
+let lastHordeSpawnCount = 0;
+let lastShotSfxAt = -Infinity;
+
 const assetCache = new Map();
 let assetMode = 'fallback';
 
@@ -93,6 +111,19 @@ const debug = {
   focusEnemyIndex: -1,
   focusTargetIndex: -1,
   transitionActive: false,
+  // v4.2 调试计数
+  weaponQualities: {},
+  ultCount: 0,
+  ultLast: null,
+  ultByCls: {},
+  molotovShots: 0,
+  flareShots: 0,
+  hordeStarts: 0,
+  hordeEnds: 0,
+  hordeZombiesDrawn: 0,
+  hordeMoonDrawn: false,
+  hordeFlameActive: false,
+  hordeFlareActive: false,
 };
 
 // ===== 工具 =====
@@ -403,6 +434,77 @@ const SQUAD_PAL = {
   scavenger: { coat: '#7a5a33', coatD: '#50381d', coatL: '#a68049', pants: '#35302a', boot: '#1b1815', skin: '#c79f78', skinL: '#e6c39c', hat: '#3a342c', accent: '#c9a14a' },
 };
 
+// v4.2 模块 B：武器稀有度外观与弹道进化（common / uncommon / rare / epic / legendary）
+const WEAPON_STYLE = {
+  0: { tier: 'common', blade: '#c9c9c0', edge: '#e8e8e2', stock: '#6b4a2a', barrel: '#272420', accent: '#c0392b', shield: '#6f7d8f', shieldHi: '#93a2b4', tracer: '#ffd08a', muzzleA: '#ff9c3d', muzzleB: '#fff4d2', glow: '#ffb648', spark: '#ffd45e', width: 1.6 },
+  1: { tier: 'uncommon', blade: '#c9d6b8', edge: '#eef5e2', stock: '#5e5a32', barrel: '#262a21', accent: '#7ec850', shield: '#6f7d6f', shieldHi: '#9aab93', tracer: '#ffe09a', muzzleA: '#ffb64a', muzzleB: '#fff6dc', glow: '#a6e070', spark: '#d8f0a8', width: 1.6 },
+  2: { tier: 'rare', blade: '#a8dcff', edge: '#eaf8ff', stock: '#34536b', barrel: '#1f3c52', accent: '#3d8bd4', shield: '#4f6e85', shieldHi: '#8fc0de', tracer: '#7fd8ff', muzzleA: '#4fb8ff', muzzleB: '#e6f8ff', glow: '#5ec8ff', spark: '#bfeaff', width: 1.9 },
+  3: { tier: 'epic', blade: '#c99cff', edge: '#f4e4ff', stock: '#463064', barrel: '#2f1d45', accent: '#b07cf0', shield: '#584070', shieldHi: '#a98cd0', tracer: '#cf92ff', muzzleA: '#a35cff', muzzleB: '#f4e4ff', glow: '#b07cf0', spark: '#e2c4ff', width: 2.2 },
+  4: { tier: 'legendary', blade: '#ffd45e', edge: '#fff6d6', stock: '#6a2a18', barrel: '#3a1810', accent: '#ff6a3c', shield: '#6d3320', shieldHi: '#ffb25c', tracer: '#ffd45e', muzzleA: '#ff7a3c', muzzleB: '#fff6d2', glow: '#ff9a3c', spark: '#ff8a4a', width: 2.5 },
+};
+function weaponQualityOf(member) {
+  const w = member && member.gear && member.gear.weapon;
+  return w ? Math.max(0, Math.min(4, w.quality | 0)) : 0;
+}
+function weaponStyleOf(q) {
+  return WEAPON_STYLE[Math.max(0, Math.min(4, q | 0))] || WEAPON_STYLE[0];
+}
+function q3Color(q) { return q >= 4 ? '#fff2c9' : '#d9b4ff'; }
+
+// 高级武器光环：蓝=冷钢锐光 / 紫=电弧脉冲 / 金=熔岩金红爆裂光环
+function drawWeaponAura(bx, by, cls, q, t) {
+  if (q < 2) return;
+  const pal = weaponStyleOf(q);
+  let wx = bx + 12, wy = by - 21;
+  if (cls === 'tank') { wx = bx + 10.5; wy = by - 20; }
+  else if (cls === 'ranger') { wx = bx + 17; wy = by - 20.4; }
+  else if (cls === 'medic') { wx = bx + 12.5; wy = by - 20.6; }
+  else if (cls === 'scavenger') { wx = bx + 14.5; wy = by - 20.4; }
+  const pulse = 0.68 + 0.32 * Math.sin(t * 5.2 + bx * 0.1);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const gr = q === 2 ? 11 : q === 3 ? 14 : 19;
+  softGlow(wx, wy, gr, (q === 2 ? 'rgba(94,200,255,ALPHA)' : q === 3 ? 'rgba(176,124,240,ALPHA)' : 'rgba(255,140,64,ALPHA)'), 0.4 * pulse);
+  if (q === 4) {
+    // 金红爆裂光环：双层脉冲环 + 火星
+    const rr0 = 9 + Math.sin(t * 4.4) * 2.2;
+    ctx.strokeStyle = 'rgba(255,214,108,0.85)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(wx, wy, rr0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,106,60,0.65)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(wx, wy, rr0 + 4, 0, Math.PI * 2); ctx.stroke();
+    for (let k = 0; k < 4; k++) {
+      const a = t * 3.1 + k * 1.57;
+      ctx.fillStyle = k % 2 ? '#fff2c9' : '#ff8a4a';
+      ctx.beginPath(); ctx.arc(wx + Math.cos(a) * (rr0 + 3), wy + Math.sin(a) * (rr0 + 3), 1.1, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (q === 3) {
+    // 紫电裂弧：武器周围跳动电弧
+    ctx.strokeStyle = 'rgba(220,180,255,0.85)';
+    ctx.lineWidth = 1;
+    for (let k = 0; k < 2; k++) {
+      const seed = Math.sin(t * 17 + k * 3.7 + bx) * 2.4;
+      ctx.beginPath();
+      ctx.moveTo(wx - 4, wy - 4);
+      ctx.lineTo(wx - 1 + seed, wy - 1.4);
+      ctx.lineTo(wx + 1.5 - seed, wy + 1.2);
+      ctx.lineTo(wx + 4, wy + 4);
+      ctx.stroke();
+    }
+  } else {
+    // 蓝：锐利冷光十字
+    ctx.strokeStyle = 'rgba(190,234,255,0.9)';
+    ctx.lineWidth = 1;
+    const l = 6 + pulse * 2;
+    ctx.beginPath();
+    ctx.moveTo(wx - l, wy); ctx.lineTo(wx + l, wy);
+    ctx.moveTo(wx, wy - l); ctx.lineTo(wx, wy + l);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawWorker(x, y, t, i, atmo) {
   ctx.save();
   ctx.translate(x, y);
@@ -511,6 +613,9 @@ function drawSquadMember(pos, state, mods, t) {
   const downed = !resting && hp <= 0;
   const firing = (shootFx[member?.id] || 0) > nowMs();
   const pal = SQUAD_PAL[cls] || SQUAD_PAL.ranger;
+  const wq = weaponQualityOf(member);
+  const ws = weaponStyleOf(wq);
+  if (member && member.id) debug.weaponQualities[member.id] = wq;
 
   if (resting || downed) { drawSquadRest(pos, pal, t, downed, cls); return; }
 
@@ -568,25 +673,52 @@ function drawSquadMember(pos, state, mods, t) {
     paint('#18202c', 0);
     // 肩甲
     rr(bx - 7.0, sh - 1.6, 5.6, 4.6, 1.6); paint(pal.hat, 1.2);
-    // 消防斧（背负）
-    limb([bx - 6.0, by - 11.5, bx - 8.8, by - 31], 2.0, '#6b4a2a', 1.1);
+    // 消防斧（背负）—— 稀有度外观：冷钢 / 高频电弧 / 熔岩重斧
+    limb([bx - 6.0, by - 11.5, bx - 8.8, by - 31], 2.0, ws.stock, 1.1);
     poly([bx - 13.0, by - 34.0, bx - 6.8, by - 35.0, bx - 6.4, by - 29.8, bx - 12.2, by - 28.6]);
-    paint('#c9c9c0', 1.2);
+    paint(ws.blade, 1.2);
     poly([bx - 13.0, by - 34.0, bx - 11.0, by - 34.4, bx - 10.6, by - 29.1, bx - 12.2, by - 28.6]);
-    paint('#c0392b', 0);
+    paint(wq >= 2 ? ws.accent : '#c0392b', 0);
+    if (wq >= 3) {
+      ctx.save();
+      ctx.strokeStyle = q3Color(wq);
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(bx - 11.6, by - 33.2); ctx.lineTo(bx - 7.4, by - 33.6); ctx.lineTo(bx - 7.0, by - 30.6);
+      ctx.stroke();
+      ctx.restore();
+    }
     // 持盾臂
     limb([bx + 2.6, sh + 2.6, bx + 7.6, by - 17.4], 3.6, pal.coat, 1.2);
-    // 厚重防爆盾
-    rr(bx + 6.6, by - 27.6, 9.0, 23.6, 2.4); paint('#6f7d8f', 1.5);
-    rr(bx + 8.0, by - 25.6, 6.2, 19.6, 1.5); paint('#93a2b4', 0);
+    // 厚重防爆盾（史诗紫钢 / 传说熔岩裂纹）
+    rr(bx + 6.6, by - 27.6, 9.0, 23.6, 2.4); paint(wq >= 2 ? ws.shield : '#6f7d8f', 1.5);
+    rr(bx + 8.0, by - 25.6, 6.2, 19.6, 1.5); paint(wq >= 2 ? ws.shieldHi : '#93a2b4', 0);
+    if (wq >= 4) {
+      // 熔岩裂纹
+      ctx.save();
+      ctx.strokeStyle = '#ff7a3c';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(bx + 9.0, by - 24.6); ctx.lineTo(bx + 11.2, by - 19.4); ctx.lineTo(bx + 9.4, by - 14.2); ctx.lineTo(bx + 12.0, by - 9.6);
+      ctx.stroke();
+      ctx.restore();
+    } else if (wq === 3) {
+      ctx.save();
+      ctx.strokeStyle = '#d9b4ff';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(bx + 9.2, by - 22.4); ctx.lineTo(bx + 11.6, by - 18.2); ctx.lineTo(bx + 9.6, by - 15.4);
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.save();
     ctx.globalAlpha = 0.5;
-    ctx.fillStyle = '#e2ecf6';
+    ctx.fillStyle = wq >= 4 ? '#ffe2b8' : wq === 3 ? '#efe0ff' : wq === 2 ? '#e2f4ff' : '#e2ecf6';
     poly([bx + 8.6, by - 25.0, bx + 11.0, by - 25.0, bx + 9.4, by - 15.0, bx + 8.2, by - 15.0]);
     ctx.fill();
     ctx.restore();
     rr(bx + 8.8, by - 23.2, 4.6, 2.8, 0.8); paint('#18202c', 0.9);
-    rr(bx + 8.4, by - 9.4, 5.4, 2.2, 0.8); paint('#4c5869', 0);
+    rr(bx + 8.4, by - 9.4, 5.4, 2.2, 0.8); paint(wq >= 2 ? ws.barrel : '#4c5869', 0);
   } else if (cls === 'ranger') {
     // 战术兜帽
     ctx.beginPath();
@@ -601,12 +733,25 @@ function drawSquadMember(pos, state, mods, t) {
     // 风衣下摆
     poly([bx - 5.4, hip - 2.4, bx + 5.0, hip - 2.4, bx + 6.4, by - 6.2, bx - 7.0, by - 5.2]);
     paint(pal.coatD, 1.3);
-    // 长管猎枪（架枪瞄准）
+    // 长管猎枪 / 战术步枪 / 脉冲步枪 / 轨道重炮（架枪瞄准）
     const rc = firing ? 1.8 : 0;
     const rx = bx + 1.2 - rc, ry = by - 19.6 - rc * 0.3;
-    limb([rx - 4.0, ry + 1.6, rx + 6.4, ry], 2.8, '#3a352e', 1.1);
-    limb([rx + 6.4, ry, rx + 18.0, ry - 0.8], 1.9, '#272420', 1.1);
-    rr(rx + 3.2, ry - 3.6, 4.8, 2.1, 0.8); paint('#4b463d', 1.0);
+    const barrelLen = wq === 4 ? 21.5 : wq === 3 ? 19.2 : 18.0;
+    limb([rx - 4.0, ry + 1.6, rx + 6.4, ry], 2.8, ws.stock, 1.1);
+    limb([rx + 6.4, ry, rx + barrelLen, ry - 0.8], wq === 4 ? 2.7 : wq === 3 ? 2.2 : 1.9, ws.barrel, 1.1);
+    rr(rx + 3.2, ry - 3.6, 4.8, 2.1, 0.8); paint(wq >= 2 ? ws.accent : '#4b463d', 1.0);
+    if (wq === 2) {
+      // 冷钢战术枪管 + 瞄准镜
+      rr(rx + 9.6, ry - 2.4, 5.4, 2.2, 0.8); paint(ws.blade, 0.9);
+    } else if (wq === 3) {
+      // 脉冲步枪：紫色线圈
+      for (let k = 0; k < 3; k++) { ctx.fillStyle = k % 2 ? '#f0dcff' : '#c99cff'; ctx.fillRect(rx + 9.4 + k * 3.0, ry - 2.8, 1.7, 2.6); }
+    } else if (wq === 4) {
+      // 轨道重炮：金红双轨 + 充能环
+      rr(rx + 8.2, ry - 3.0, 9.6, 2.0, 0.8); paint('#ffd45e', 0.9);
+      rr(rx + 8.2, ry + 0.4, 9.6, 1.8, 0.8); paint('#ff6a3c', 0.9);
+      rr(rx + 15.6, ry - 2.6, 4.2, 3.8, 1.0); paint('#fff2c9', 0.9);
+    }
     limb([bx + 2.6, sh + 2.6, rx + 5.4, ry + 1.6], 3.2, pal.coat, 1.2);
     limb([bx - 2.4, sh + 3.0, rx - 1.6, ry + 2.2], 3.0, pal.coatD, 1.2);
     disc(rx + 5.6, ry + 1.8, 1.7, pal.skin, 1.0);
@@ -634,9 +779,14 @@ function drawSquadMember(pos, state, mods, t) {
     ctx.fillStyle = '#e65b4c';
     ctx.fillRect(bx + 4.0, sh + 3.8, 1.0, 1.7);
     ctx.fillRect(bx + 3.7, sh + 4.1, 1.7, 1.0);
-    // 手枪
-    rr(bx + 6.4, by - 21.6, 6.6, 2.5, 0.8); paint('#2e2c2a', 1.1);
-    rr(bx + 6.6, by - 19.6, 2.5, 3.3, 0.6); paint('#2e2c2a', 1.0);
+    // 手枪 / 战术副武器（随稀有度变色 + 能量纹）
+    rr(bx + 6.4, by - 21.6, 6.6, 2.5, 0.8); paint(wq >= 2 ? ws.barrel : '#2e2c2a', 1.1);
+    rr(bx + 6.6, by - 19.6, 2.5, 3.3, 0.6); paint(wq >= 2 ? ws.stock : '#2e2c2a', 1.0);
+    if (wq >= 2) {
+      ctx.fillStyle = ws.tracer;
+      ctx.fillRect(bx + 10.6, by - 21.4, 2.2, 1.2);
+      if (wq >= 4) { ctx.fillStyle = '#fff2c9'; ctx.fillRect(bx + 11.8, by - 21.2, 1.4, 0.8); }
+    }
   } else {
     // 防毒面具
     disc(hx + 1.0, hy + 0.4, 4.5, '#2f2b27', 1.2);
@@ -653,19 +803,34 @@ function drawSquadMember(pos, state, mods, t) {
     paint(pal.hat, 1.3);
     // 工装背带
     limb([bx - 3.6, sh + 0.8, bx + 1.4, hip - 1.0], 1.9, pal.accent, 1.0);
-    // 灵动前倾 + 微型冲锋枪
+    // 灵动前倾 + 微型冲锋枪 / 能量冲锋枪（稀有度变色）
     limb([bx + 2.4, sh + 2.6, bx + 6.0, by - 19.8], 3.2, pal.coat, 1.2);
-    rr(bx + 4.2, by - 21.6, 9.0, 2.9, 0.8); paint('#2e2c2a', 1.2);
-    rr(bx + 7.6, by - 18.9, 2.3, 4.8, 0.6); paint('#2e2c2a', 1.0);
-    rr(bx + 11.6, by - 20.6, 3.0, 1.6, 0.5); paint('#4b463d', 0.9);
+    rr(bx + 4.2, by - 21.6, 9.0, 2.9, 0.8); paint(wq >= 2 ? ws.barrel : '#2e2c2a', 1.2);
+    rr(bx + 7.6, by - 18.9, 2.3, 4.8, 0.6); paint(wq >= 2 ? ws.stock : '#2e2c2a', 1.0);
+    rr(bx + 11.6, by - 20.6, 3.0, 1.6, 0.5); paint(wq >= 2 ? ws.accent : '#4b463d', 0.9);
+    if (wq >= 3) {
+      ctx.fillStyle = wq >= 4 ? '#fff2c9' : '#efdfff';
+      ctx.fillRect(bx + 8.0, by - 20.6, 5.0, 1.0);
+    }
   }
 
-  // 头顶微型血条（受伤或战斗中显示）
-  if (hp < st.maxHp - 0.5 || state.combat?.mode === 'fight') {
+  // 高级武器光环（蓝/紫/金）
+  drawWeaponAura(bx, by, cls, wq, t);
+
+  // 头顶微型血条（受伤或战斗中显示）+ 2px 琥珀怒气细线
+  const inFight = state.combat?.mode === 'fight';
+  if (hp < st.maxHp - 0.5 || inFight) {
     const bw = 15, bxx = x - bw / 2, byy = by - 37.5;
     rr(bxx - 1.2, byy - 1.2, bw + 2.4, 4.6, 1.2); paint('rgba(8,8,8,0.82)', 0);
     const pct = clamp(st.maxHp > 0 ? hp / st.maxHp : 0, 0, 1);
     px(bxx, byy, bw * pct, 2.2, pct > 0.5 ? '#7fd06a' : pct > 0.25 ? '#e8b84a' : '#e0553d');
+    if (inFight) {
+      const rage = (heroViewCache && heroViewCache.rage && heroViewCache.rage[member?.id]) || 0;
+      const ry = byy + 3.6;
+      rr(bxx - 1.0, ry - 0.8, bw + 2.0, 3.4, 1.0); paint('rgba(8,8,8,0.74)', 0);
+      const rp = clamp(rage / 100, 0, 1);
+      if (rp > 0.01) px(bxx, ry, bw * rp, 2.0, rp >= 0.999 ? '#fff0b0' : '#f0b93d');
+    }
   }
 }
 
@@ -1319,8 +1484,8 @@ function pushFloater(text, x, y, color = '#f2efe2', life = 0.9, size = 11) {
   if (floaters.length > 28) floaters.shift();
 }
 
-function pushTracer(x1, y1, x2, y2, color, life = 0.12, width = 1.6) {
-  tracers.push({ x1, y1, x2, y2, color, life, max: life, width });
+function pushTracer(x1, y1, x2, y2, color, life = 0.12, width = 1.6, q = 0) {
+  tracers.push({ x1, y1, x2, y2, color, life, max: life, width, q });
   if (tracers.length > 24) tracers.shift();
 }
 
@@ -1367,22 +1532,29 @@ function processEvents(state, events, squadLayout, enemyLayout, now, t) {
       bossBanner = { text: `⚠ BOSS · ${evt.name || '变异暴君'}`, until: now + 2500 };
       pushFloater('BOSS 登场!', W * 0.58, groundY - 44, '#ff6b4a', 1.3, 14);
     } else if (evt.type === 'attack') {
+      // 枪声 / 暴击闷响（80ms 节流；静音或未解锁 audio 时 sfx 自动静默）
+      if (now - lastShotSfxAt > 80) {
+        lastShotSfxAt = now;
+        sfx(evt.crit ? 'crit' : 'shot');
+      }
       const shooter = shooterOf(evt, squadLayout);
       const ti = evt.target;
       const tgt = enemyLayout[ti] || enemyLayout.find(e => e.enemy && e.enemy.hp > 0);
       const scls = shooter.cls || '';
       if (shooter.member) shootFx[shooter.member.id] = now + 130;
+      const wq = weaponQualityOf(shooter.member);
+      const ws = weaponStyleOf(wq);
       const sx = shooter.x + (scls === 'tank' ? 12 : 14), sy = shooter.y - 19;
       const tx = tgt ? tgt.x - 6 * (tgt.scale || 1) : W * 0.7;
       const ty = tgt ? tgt.y - 15 * (tgt.scale || 1) : groundY - 16;
       if (scls === 'tank') {
-        // 铁壁：前冲 + 冷白弧形劈砍拖尾
-        slashes.push({ x: shooter.x + 14, y: shooter.y - 16, life: 0.2, max: 0.2 });
+        // 铁壁：前冲 + 弧形劈砍拖尾（随武器稀有度变色）
+        slashes.push({ x: shooter.x + 14, y: shooter.y - 16, life: 0.2, max: 0.2, q: wq });
         if (slashes.length > 6) slashes.shift();
       } else {
-        muzzles.push({ x: sx, y: sy, life: 0.09, max: 0.09, crit: !!evt.crit });
+        muzzles.push({ x: sx, y: sy, life: 0.09, max: 0.09, crit: !!evt.crit, q: wq });
         if (muzzles.length > 12) muzzles.shift();
-        pushTracer(sx, sy, tx, ty, evt.crit ? '#ffe07a' : '#ffd08a', evt.crit ? 0.16 : 0.11);
+        pushTracer(sx, sy, tx, ty, evt.crit ? '#fff2c9' : ws.tracer, evt.crit ? 0.18 : 0.12, evt.crit ? ws.width + 0.5 : ws.width, wq);
         if (scls === 'ranger') pushCasing(shooter.x + 6, shooter.y - 19);
       }
       if (tgt) {
@@ -1410,8 +1582,8 @@ function processEvents(state, events, squadLayout, enemyLayout, now, t) {
       const cy = lastTapPoint ? clamp(lastTapPoint.y, 14, H - 8) : ty;
       crosshairs.push({ x: cx, y: cy, life: 0.34, max: 0.34 });
       if (crosshairs.length > 6) crosshairs.shift();
-      muzzles.push({ x: sx, y: sy, life: 0.13, max: 0.13, crit: true });
-      pushTracer(sx, sy, cx, cy, '#ffe07a', 0.2);
+      muzzles.push({ x: sx, y: sy, life: 0.13, max: 0.13, crit: true, q: weaponQualityOf(shooter.member) });
+      pushTracer(sx, sy, cx, cy, '#ffe07a', 0.2, 1.9, weaponQualityOf(shooter.member));
       if (tgt) {
         const f = enemyFx[ti] || (enemyFx[ti] = {});
         f.hitUntil = now + 120;
@@ -1487,6 +1659,80 @@ function processEvents(state, events, squadLayout, enemyLayout, now, t) {
       const parts = [];
       for (const k of ['scrap', 'food', 'water', 'chips']) if (g[k] > 0) parts.push(`${LOOT_LABEL[k] || k}+${g[k]}`);
       if (parts.length) pushFloater(parts.slice(0, 3).join(' '), W * 0.67, H * 0.34, '#ffe07a', 1.6, 12);
+    } else if (evt.type === 'hordeStart') {
+      debug.hordeStarts++;
+      hordeVisual.endBanner = null;
+      hordeVisual.startAt = now;
+      pushFloater('🩸 血月升起！', W * 0.5, groundY - 38, '#ff8a7a', 1.5, 14);
+      pushSparks(W * 0.86, 24, 10, ['#ff6a5a', '#ffb08a'], 34);
+    } else if (evt.type === 'hordeSpawn') {
+      const gy = groundY + (((evt.lane | 0) - 1) * 5);
+      smokePuffs.push({ x: clamp((evt.x || 1) * W, 20, W - 8), y: gy - 8, age: 0, max: 0.45 });
+    } else if (evt.type === 'hordeKill') {
+      const kx = clamp((evt.x || 0.7) * W, 18, W - 8);
+      pushSparks(kx, groundY - 13, evt.byFlame ? 8 : 5,
+        evt.byFlame ? ['#ffb648', '#ff7a3c', '#fff2c9'] : ['#a52c2c', '#6f8450', '#d8b8a0'], 52);
+    } else if (evt.type === 'molotov') {
+      debug.molotovShots++;
+      molotovFx = { start: now, duration: (evt.duration || 4) * 1000, x: evt.x || 0.62 };
+      pushFloater('🔥 燃烧瓶!', W * 0.3, groundY - 46, '#ffb648', 1.05, 12);
+    } else if (evt.type === 'flare') {
+      debug.flareShots++;
+      flareFx = { start: now, duration: (evt.duration || 6) * 1000 };
+      pushFloater('✨ 照明弹升空!', W * 0.64, groundY - 50, '#fff2c9', 1.15, 12);
+    } else if (evt.type === 'hordeEnd') {
+      debug.hordeEnds++;
+      const victory = evt.result === 'victory';
+      hordeVisual.endBanner = {
+        text: victory ? `🩸 守城胜利！击杀 ${evt.kills || 0}` : '🌒 防线失守 · 安全撤回',
+        sub: victory && evt.reward && evt.reward.item ? `★ ${evt.reward.item.name} + 废料 +${evt.reward.scrap} + 芯片 +${evt.reward.chips}` : '',
+        result: evt.result || 'defeat', until: now + 3000,
+      };
+      if (victory) pushFloater('★ 守城奖励!', W * 0.5, groundY - 52, '#ffd45e', 1.5, 14);
+    } else if (evt.type === 'ultimate') {
+      debug.ultCount++;
+      debug.ultByCls[evt.cls] = (debug.ultByCls[evt.cls] || 0) + 1;
+      debug.ultLast = { cls: evt.cls, name: evt.name || '', memberId: evt.memberId, at: Date.now() };
+      const shooter = squadLayout.find(s => s.member && s.member.id === evt.memberId)
+        || squadLayout.find(s => s.cls === evt.cls) || squadLayout[0] || { x: W * 0.28, y: groundY };
+      const sx = shooter.x;
+      const sy = shooter.y;
+      // 同职业只保留最新一条大招名演出，避免连续释放时招式名重叠
+      ultFx = ultFx.filter(x => x.cls !== evt.cls);
+      ultFx.push({ cls: evt.cls, name: evt.name || '', start: now, duration: 1550, x: sx, y: sy });
+      if (ultFx.length > 6) ultFx.shift();
+      if (evt.cls === 'tank') {
+        // 护卫 · 震地重盾：盾击地面橙金冲击波横扫前排并击退
+        shockwaves.push({ start: now, duration: 900, x: sx + 8, y: sy });
+        pushSparks(sx + 10, groundY - 2, 18, ['#ffd45e', '#ff9c3d', '#fff2c9'], 78);
+        for (const k of Object.keys(enemyFx)) {
+          const f = enemyFx[k];
+          if (f) f.kb = Math.min(3.2, (f.kb || 0) + 2.4);
+        }
+      } else if (evt.cls === 'ranger') {
+        // 游侠 · 穿甲连狙：贯穿整条公路的亮青/金激光弹道
+        laserBeams.push({ start: now, duration: 760, x1: sx + 14, y1: sy - 19, x2: W + 10, y2: sy - 19 });
+        muzzles.push({ x: sx + 16, y: sy - 19, life: 0.22, max: 0.22, crit: true, q: 4, ult: true });
+        pushSparks(sx + 18, sy - 19, 10, ['#8ff2ff', '#fff2c9', '#ffd45e'], 64);
+      } else if (evt.cls === 'medic') {
+        // 医官 · 战地强心剂：翠绿治疗光柱 + 脉冲环扫过全队 + 飘 +HP
+        healPulses.push({ start: now, duration: 1250, x: sx, y: sy });
+        for (const s of squadLayout) {
+          if (!s.member) continue;
+          heals.push({ x: s.x, y: s.y - 22, life: 0.8, max: 0.8 });
+          pushFloater('+HP', s.x + 2, s.y - 38, '#8ff0a4', 1.0, 11);
+        }
+      } else {
+        // 技师 · 集束手雷：抛物线投出 3 枚手雷在尸群中连环爆出橙红烟火
+        for (let k = 0; k < 3; k++) {
+          grenades.push({
+            start: now + k * 170, flight: 520,
+            x0: sx + 8, y0: sy - 20,
+            x1: W * (0.6 + k * 0.12), y1: groundY - 5 - (k % 2) * 4,
+            exploded: false,
+          });
+        }
+      }
     }
   }
   void t; void enemies;
@@ -1645,38 +1891,85 @@ function drawEffects(dt, now) {
     if (s.life <= 0) { slashes.splice(i, 1); continue; }
     const a = clamp(s.life / s.max, 0, 1);
     const sweep = -0.85 + (1 - a) * 0.5;
+    const sp = weaponStyleOf(s.q || 0);
     ctx.save();
     ctx.lineCap = 'round';
     ctx.globalAlpha = a * 0.45;
-    ctx.strokeStyle = '#bfd8ff';
+    ctx.strokeStyle = sp.tracer;
     ctx.lineWidth = 6.5;
     ctx.beginPath(); ctx.arc(s.x - 8, s.y + 3, 21, -0.9, sweep); ctx.stroke();
     ctx.globalAlpha = a;
-    ctx.strokeStyle = '#f6faff';
+    ctx.strokeStyle = sp.muzzleB;
     ctx.lineWidth = 2.6;
     ctx.beginPath(); ctx.arc(s.x - 8, s.y + 3, 21, -0.9, sweep); ctx.stroke();
+    if ((s.q || 0) >= 3) {
+      ctx.globalAlpha = a * 0.8;
+      ctx.strokeStyle = sp.accent;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(s.x - 8, s.y + 3, 24 + (1 - a) * 4, -0.9, sweep); ctx.stroke();
+    }
     ctx.restore();
   }
-  // 弹道
+  // 弹道（随武器稀有度进化：暖黄 / 冰蓝锐利 / 紫电裂弧 / 金红爆裂尾迹）
   for (let i = tracers.length - 1; i >= 0; i--) {
     const tr = tracers[i];
     tr.life -= dt;
     if (tr.life <= 0) { tracers.splice(i, 1); continue; }
     const a = clamp(tr.life / tr.max, 0, 1);
+    const q = tr.q || 0;
+    const wp = weaponStyleOf(q);
     ctx.save();
     ctx.globalAlpha = a * 0.9;
     const g = ctx.createLinearGradient(tr.x1, tr.y1, tr.x2, tr.y2);
-    g.addColorStop(0, 'rgba(255,220,150,0.05)');
+    g.addColorStop(0, q >= 2 ? 'rgba(180,230,255,0.04)' : 'rgba(255,220,150,0.05)');
     g.addColorStop(1, tr.color);
     ctx.strokeStyle = g;
     ctx.lineWidth = tr.width || 1.6;
     ctx.lineCap = 'round';
+    if (q >= 3) {
+      // 高级弹道外发光
+      ctx.save();
+      ctx.globalAlpha = a * 0.35;
+      ctx.strokeStyle = wp.glow;
+      ctx.lineWidth = (tr.width || 1.6) + 3.2;
+      ctx.beginPath(); ctx.moveTo(tr.x1, tr.y1); ctx.lineTo(tr.x2, tr.y2); ctx.stroke();
+      ctx.restore();
+    }
     ctx.beginPath(); ctx.moveTo(tr.x1, tr.y1); ctx.lineTo(tr.x2, tr.y2); ctx.stroke();
-    ctx.fillStyle = '#fff2c9';
-    ctx.beginPath(); ctx.arc(tr.x2, tr.y2, 1.6, 0, Math.PI * 2); ctx.fill();
+    if (q === 3) {
+      // 紫电裂弧
+      ctx.strokeStyle = '#f2dcff';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      const steps = 5;
+      const dx = (tr.x2 - tr.x1) / steps, dy = (tr.y2 - tr.y1) / steps;
+      ctx.moveTo(tr.x1, tr.y1);
+      for (let k = 1; k < steps; k++) {
+        const jitter = (k % 2 ? 1 : -1) * (2.4 + (k % 3));
+        ctx.lineTo(tr.x1 + dx * k + jitter * 0.4, tr.y1 + dy * k + jitter);
+      }
+      ctx.lineTo(tr.x2, tr.y2);
+      ctx.stroke();
+    } else if (q === 4) {
+      // 金红爆裂尾迹
+      ctx.fillStyle = '#ffd45e';
+      for (let k = 1; k <= 4; k++) {
+        const f = k / 5;
+        ctx.globalAlpha = a * (0.75 - k * 0.12);
+        ctx.beginPath();
+        ctx.arc(lerp(tr.x2, tr.x1, f), lerp(tr.y2, tr.y1, f) + Math.sin(k * 2.4) * 1.4, 2.1 - k * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = 'rgba(255,106,60,0.8)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(tr.x2, tr.y2, 5.5 + (1 - a) * 4, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.fillStyle = q >= 2 ? wp.muzzleB : '#fff2c9';
+    ctx.beginPath(); ctx.arc(tr.x2, tr.y2, q >= 4 ? 2.3 : 1.6, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
-  // 枪口火光：锐利橙白星形
+  // 枪口火光：随武器稀有度变色（普通暖黄 / 蓝冰 / 紫电 / 金红）
   for (let i = muzzles.length - 1; i >= 0; i--) {
     const m = muzzles[i];
     m.life -= dt;
@@ -1687,8 +1980,13 @@ function drawEffects(dt, now) {
       starFlash(m.x, m.y, r * 1.7, '#4f9cff', a * 0.9);
       starFlash(m.x + 1.2, m.y, r, '#ffe07a', a);
     } else {
-      starFlash(m.x, m.y, r * 1.5, '#ff9c3d', a * 0.85);
-      starFlash(m.x + 1.2, m.y, r, '#fff4d2', a);
+      const mp = weaponStyleOf(m.q || 0);
+      const scale = m.ult ? 2.2 : (m.q || 0) >= 3 ? 1.3 : 1;
+      starFlash(m.x, m.y, r * 1.5 * scale, mp.muzzleA, a * 0.85);
+      starFlash(m.x + 1.2, m.y, r * scale, mp.muzzleB, a);
+      if ((m.q || 0) >= 4) {
+        starFlash(m.x - 1, m.y, r * 2.5, '#ff6a3c', a * 0.55);
+      }
     }
   }
   // 飞出金色微弹壳
@@ -1869,6 +2167,403 @@ function drawEffects(dt, now) {
   void killPulseUntil; void bossPulse;
 }
 
+// ===== v4.2 血月尸潮 / 支援技能 / 职业大招演出 =====
+function drawHordeSky(hv, atmo, t, now) {
+  if (!hv || !hv.active) { debug.hordeMoonDrawn = false; return; }
+  const pulse = 0.78 + 0.22 * Math.sin(now / 420);
+  ctx.save();
+  // 通透暗红血月滤镜（保留底图细节，不糊黑）
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, `rgba(96, 8, 14, ${0.44 * pulse})`);
+  sky.addColorStop(0.55, `rgba(132, 20, 18, ${0.28 * pulse})`);
+  sky.addColorStop(1, `rgba(56, 8, 8, ${0.38})`);
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+  // 右上血红圆月 + 环形山
+  const mx = W - 42, my = 36, mr = 19;
+  ctx.globalCompositeOperation = 'lighter';
+  const mg = ctx.createRadialGradient(mx, my, mr * 0.3, mx, my, mr * 3.3);
+  mg.addColorStop(0, `rgba(255, 76, 56, ${0.52 * pulse})`);
+  mg.addColorStop(0.45, `rgba(205, 30, 28, ${0.26 * pulse})`);
+  mg.addColorStop(1, 'rgba(120, 0, 0, 0)');
+  ctx.fillStyle = mg;
+  ctx.fillRect(mx - mr * 3.5, 0, mr * 7, mr * 7);
+  ctx.globalCompositeOperation = 'source-over';
+  disc(mx, my, mr, '#c81e1a', 1.6);
+  disc(mx - 3, my - 2, mr * 0.8, '#e83a2a', 0);
+  ctx.fillStyle = 'rgba(120, 16, 16, 0.55)';
+  for (const [dx, dy, r] of [[-6, -4, 4.2], [5, 2, 3.2], [-1, 7, 2.6], [7, -7, 2.1]]) {
+    ctx.beginPath(); ctx.arc(mx + dx, my + dy, r, 0, Math.PI * 2); ctx.fill();
+  }
+  rimLight(mx, my, mr - 1.4, -2.7, -0.9, '#ff9a7a', 1.3);
+  // 防空红灯脉动
+  const bp = (now % 920) / 920;
+  for (const [bx, by] of [[W * 0.08, 16], [W * 0.24, 11], [W * 0.91, 22], [W * 0.5, 7]]) {
+    const a = clamp(1 - bp, 0, 1);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    softGlow(bx, by, 13 + bp * 15, 'rgba(255,60,48,ALPHA)', 0.5 * a);
+    ctx.restore();
+    ctx.fillStyle = `rgba(255,92,72,${0.5 + 0.5 * a})`;
+    ctx.beginPath(); ctx.arc(bx, by, 1.8, 0, Math.PI * 2); ctx.fill();
+  }
+  // 细雨
+  ctx.strokeStyle = 'rgba(232,152,142,0.26)';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  const n = reducedMotion ? 10 : 42;
+  for (let i = 0; i < n; i++) {
+    const sp = 0.8 + (i % 5) * 0.14;
+    const rx = ((i * 0.137 + t * 0.05) % 1.08) * W;
+    const ry = ((i * 0.271 + t * 0.72 * sp) % 1) * (H + 14) - 12;
+    const len = 8 + (i % 4) * 2.6;
+    ctx.moveTo(rx, ry);
+    ctx.lineTo(rx - len * 0.4, ry + len);
+  }
+  ctx.stroke();
+  ctx.restore();
+  debug.hordeMoonDrawn = true;
+  void atmo;
+}
+
+function drawHordeZombies(hv, t, now) {
+  if (!hv || !hv.active) { debug.hordeZombiesDrawn = 0; return; }
+  let drawn = 0;
+  const list = hv.zombies || [];
+  for (const z of list) {
+    const x = clamp(z.x * W, 12, W - 4);
+    const y = groundY + (((z.lane | 0) - 1) * 5) + 2;
+    const lurch = Math.sin(t * 6.4 + z.id * 1.3) * 1.2;
+    const hit = z.hit;
+    shadow(x, y, 7, 2, 0.32);
+    const body = z.kind === 'armored' ? '#6a5642' : z.kind === 'runner' ? '#7a403a' : '#4e6040';
+    limb([x - 2, y - 10, x - 2.6 + lurch, y - 2], 3.2, '#241d1a', 1.1);
+    limb([x + 2, y - 10, x + 2.6 - lurch, y - 2], 3.2, '#2c2320', 1.1);
+    poly([x - 4.8, y - 20, x + 4.4, y - 21, x + 4.0, y - 9, x - 4.4, y - 9]);
+    paint(hit ? '#ffc2b2' : body, 1.3);
+    if (z.kind === 'armored') {
+      rr(x - 4.4, y - 19.4, 7.6, 6.2, 1.2); paint('#6d7480', 0.9);
+    }
+    disc(x + 3.0 + lurch * 0.5, y - 24.2, 3.8, hit ? '#ffe0d4' : '#8aa05c', 1.2);
+    ctx.fillStyle = '#ff4a3a';
+    ctx.fillRect(x + 4.0 + lurch * 0.5, y - 25.2, 1.5, 1.2);
+    limb([x + 2, y - 18, x + 8.6 + lurch, y - 16], 2.2, hit ? '#ffc2b2' : body, 1.0);
+    const pct = z.maxHp > 0 ? clamp(z.hp / z.maxHp, 0, 1) : 0;
+    if (pct < 0.999) {
+      rr(x - 7, y - 33, 14, 3, 1); paint('rgba(8,8,8,0.72)', 0);
+      px(x - 6, y - 32, 12 * pct, 1.8, '#ff6a5a');
+    }
+    drawn++;
+  }
+  debug.hordeZombiesDrawn = drawn;
+  void now;
+}
+
+function drawHordeStatus(hv, now) {
+  if (!hv || !hv.active) return;
+  const text = `🩸 血月守城 ${Math.ceil(hv.timeLeft)}s · 击杀 ${hv.kills} · 防线 ${Math.round(hv.defensePct)}%`;
+  ctx.save();
+  ctx.font = FONT(10.5);
+  const tw = ctx.measureText(text).width;
+  const bw = Math.min(W - 16, Math.max(190, tw + 20));
+  const bh = 22, bx = (W - bw) / 2, by = 28;
+  rr(bx, by, bw, bh, 7);
+  ctx.fillStyle = 'rgba(46,8,10,0.88)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,96,74,0.92)'; ctx.lineWidth = 1.1; ctx.stroke();
+  ctx.fillStyle = '#ffdcd0';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, W / 2, by + 9.5);
+  // 防线耐久细条（3px）
+  const barW = bw - 16, bx0 = bx + 8, by0 = by + bh - 5.5;
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(bx0, by0, barW, 2.6);
+  const pct = clamp(hv.defensePct / 100, 0, 1);
+  ctx.fillStyle = pct > 0.55 ? '#ffd45e' : pct > 0.28 ? '#ff9c3d' : '#ff5a4a';
+  ctx.fillRect(bx0, by0, barW * pct, 2.6);
+  // 左上角迷你守城时间脉冲（强化临场感）
+  const pulse = 0.55 + 0.45 * Math.sin(now / 160);
+  ctx.globalAlpha = pulse;
+  ctx.fillStyle = '#ff6a5a';
+  ctx.beginPath(); ctx.arc(bx + 7, by + 9.5, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawV42Effects(dt, now, hv, t) {
+  // ── 燃烧瓶火焰带 + 抛物线 ──
+  const flameActive = (hv && hv.molotovLeft > 0) || (now < molotovFx.start + molotovFx.duration);
+  if (flameActive) {
+    const x0 = MOLOTOV_X0 * W, x1 = MOLOTOV_X1 * W;
+    const yBase = groundY + 5;
+    const h = Math.max(14, H * 0.12);
+    ctx.save();
+    const grad = ctx.createLinearGradient(0, yBase - h, 0, yBase + 9);
+    grad.addColorStop(0, 'rgba(255,120,40,0)');
+    grad.addColorStop(0.58, 'rgba(255,110,30,0.34)');
+    grad.addColorStop(1, 'rgba(255,200,90,0.55)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x0, yBase - h, x1 - x0, h + 9);
+    const n = reducedMotion ? 8 : 18;
+    for (let i = 0; i < n; i++) {
+      const fx = x0 + ((i + 0.5) / n) * (x1 - x0) + Math.sin(t * 5 + i * 1.7) * 4;
+      const fh = (11 + (i % 4) * 4.5) * (0.55 + 0.45 * Math.sin(t * 9 + i));
+      const fw = 5 + (i % 3);
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255,242,176,0.9)' : i % 3 === 1 ? 'rgba(255,170,60,0.86)' : 'rgba(255,96,30,0.82)';
+      ctx.beginPath();
+      ctx.moveTo(fx - fw, yBase + 2);
+      ctx.quadraticCurveTo(fx - fw * 0.6, yBase - fh * 0.5, fx + Math.sin(t * 8 + i) * 2.5, yBase - fh);
+      ctx.quadraticCurveTo(fx + fw * 0.6, yBase - fh * 0.5, fx + fw, yBase + 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+    for (let i = 0; i < 10; i++) {
+      const p = (t * 0.9 + i * 0.31) % 1;
+      ctx.globalAlpha = (1 - p) * 0.9;
+      ctx.fillStyle = '#ffd45e';
+      ctx.beginPath();
+      ctx.arc(x0 + ((i * 0.37) % 1) * (x1 - x0), yBase - p * 28, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    // 抛掷弧线（0.42s）
+    const p = clamp((now - molotovFx.start) / 420, 0, 1);
+    if (p < 1) {
+      const sx = W * 0.28, sy = groundY - 22, tx = molotovFx.x * W, ty = groundY + 2;
+      const gx = lerp(sx, tx, p), gy = lerp(sy, ty, p) - Math.sin(p * Math.PI) * 34;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      softGlow(gx, gy, 10, 'rgba(255,150,60,ALPHA)', 0.6);
+      ctx.restore();
+      disc(gx, gy, 3.2, '#ffcf5a', 1.1);
+      ctx.fillStyle = '#fff2c9';
+      ctx.fillRect(gx + Math.cos(p * 3) * 3, gy - 3 - p * 2, 1.4, 2.4);
+    }
+  }
+  const flameOn = !!(flameActive && hv && hv.molotovLeft > 0);
+  debug.hordeFlameActive = flameActive;
+
+  // ── 照明弹：升空拖尾 + 强光照亮整条柏油路 ──
+  const flareWindow = now < flareFx.start + flareFx.duration + 380;
+  const flareVisible = (hv && hv.flareLeft > 0) || flareWindow;
+  if (flareVisible) {
+    const p = clamp((now - flareFx.start) / 820, 0, 1);
+    const fx = W * 0.62;
+    const fy = lerp(groundY - 6, 26, p);
+    const remain = hv && hv.flareLeft > 0 ? 1 : clamp(1 - (now - (flareFx.start + flareFx.duration)) / 380, 0, 1);
+    const pulse = 0.78 + 0.22 * Math.sin(now / 110);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    softGlow(fx, Math.max(24, fy), W * 0.72, 'rgba(255,244,214,ALPHA)', 0.30 * pulse * remain);
+    const rg = ctx.createLinearGradient(0, groundY - 14, 0, H);
+    rg.addColorStop(0, `rgba(255,240,190,${0.17 * remain})`);
+    rg.addColorStop(1, `rgba(255,220,150,${0.05 * remain})`);
+    ctx.fillStyle = rg;
+    ctx.fillRect(0, groundY - 14, W, H - groundY + 14);
+    ctx.restore();
+    if (p < 1) {
+      for (let k = 0; k < 8; k++) {
+        const q = clamp(p - k * 0.06, 0, 1);
+        const yy = lerp(groundY - 6, 26, q);
+        ctx.fillStyle = `rgba(255,240,200,${0.7 * (1 - k / 8)})`;
+        ctx.beginPath();
+        ctx.arc(fx + Math.sin(q * 18) * 2, yy, 2.4 - k * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    disc(fx, Math.max(20, fy), 4.2, '#fff8e0', 1.2);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    softGlow(fx, Math.max(20, fy), 28, 'rgba(255,246,210,ALPHA)', 0.8 * remain);
+    ctx.restore();
+  }
+  debug.hordeFlareActive = flareVisible;
+  void flameOn;
+
+  // ── 护卫 · 震地重盾：橙金冲击波横扫前排 ──
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const s = shockwaves[i];
+    const p = (now - s.start) / s.duration;
+    if (p >= 1) { shockwaves.splice(i, 1); continue; }
+    const a = 1 - p;
+    ctx.save();
+    ctx.globalAlpha = a * 0.9;
+    ctx.lineCap = 'round';
+    const cx = s.x + p * W * 0.46;
+    const cy = s.y + 1;
+    ctx.strokeStyle = '#ff9c3d';
+    ctx.lineWidth = 5.5 * (1 - p * 0.5);
+    ctx.beginPath(); ctx.ellipse(cx, cy, 16 + p * 68, 7 + p * 28, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#ffe7a8';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.ellipse(cx, cy, 10 + p * 54, 4 + p * 20, 0, 0, Math.PI * 2); ctx.stroke();
+    // 地面碎裂金屑
+    for (let k = 0; k < 5; k++) {
+      ctx.fillStyle = k % 2 ? '#ffd45e' : '#fff2c9';
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(k * 1.3 + p * 4) * (20 + p * 44), cy - 4 - p * 16 * ((k % 3) + 1) * 0.4, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // ── 游侠 · 穿甲连狙：贯穿整条公路的亮青/金激光 ──
+  for (let i = laserBeams.length - 1; i >= 0; i--) {
+    const b = laserBeams[i];
+    const p = (now - b.start) / b.duration;
+    if (p >= 1) { laserBeams.splice(i, 1); continue; }
+    const a = clamp(1 - p, 0, 1);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = a * 0.5;
+    ctx.strokeStyle = '#5ec8ff';
+    ctx.lineWidth = 7.5 * (1 - p * 0.4);
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2); ctx.stroke();
+    ctx.globalAlpha = a;
+    ctx.strokeStyle = '#ffe07a';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath(); ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2); ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2); ctx.stroke();
+    ctx.restore();
+    // 穿透爆点
+    const hx = clamp(b.x1 + (b.x2 - b.x1) * Math.min(1, p * 2.2), 0, W);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    softGlow(hx, b.y1, 18, 'rgba(150,232,255,ALPHA)', 0.75 * a);
+    ctx.restore();
+  }
+
+  // ── 医官 · 战地强心剂：翠绿治疗光柱 + 脉冲环扫过全队 ──
+  for (let i = healPulses.length - 1; i >= 0; i--) {
+    const h = healPulses[i];
+    const p = (now - h.start) / h.duration;
+    if (p >= 1) { healPulses.splice(i, 1); continue; }
+    const a = clamp(1 - p, 0, 1);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    // 横向扫过全队的脉冲环
+    for (let k = 0; k < 3; k++) {
+      const kp = clamp(p * 1.4 - k * 0.16, 0, 1);
+      if (kp <= 0) continue;
+      const cx = W * 0.09 + kp * W * 0.34;
+      ctx.globalAlpha = (1 - kp) * 0.75 * a + 0.15;
+      ctx.strokeStyle = '#8ff0a4';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(cx, h.y + 2, 12 + kp * 20, 5 + kp * 11, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    // 翠绿治疗光柱
+    ctx.globalAlpha = a * 0.55;
+    const col = ctx.createLinearGradient(0, h.y - 58, 0, h.y);
+    col.addColorStop(0, 'rgba(143,240,164,0)');
+    col.addColorStop(0.55, 'rgba(143,240,164,0.55)');
+    col.addColorStop(1, 'rgba(220,255,228,0.8)');
+    ctx.fillStyle = col;
+    for (const sxr of [0.15, 0.205, 0.268, 0.335]) {
+      ctx.fillRect(W * sxr - 5, h.y - 58, 10, 58);
+    }
+    ctx.restore();
+  }
+
+  // ── 技师 · 集束手雷：3 枚手雷抛物线 + 连环橙红爆炸 ──
+  for (let i = grenades.length - 1; i >= 0; i--) {
+    const gr = grenades[i];
+    if (now < gr.start) continue;
+    const p = clamp((now - gr.start) / gr.flight, 0, 1);
+    if (p < 1) {
+      const gx = lerp(gr.x0, gr.x1, p);
+      const gy = lerp(gr.y0, gr.y1, p) - Math.sin(p * Math.PI) * 46;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      softGlow(gx, gy, 8, 'rgba(255,150,80,ALPHA)', 0.55);
+      ctx.restore();
+      disc(gx, gy, 2.8, '#3a3a30', 1.0);
+      ctx.fillStyle = '#ffb648';
+      ctx.beginPath(); ctx.arc(gx, gy - 3.4, 1.2, 0, Math.PI * 2); ctx.fill();
+    } else {
+      explosions.push({ start: now, x: gr.x1, y: gr.y1, dur: 640, r: 24 });
+      pushSparks(gr.x1, gr.y1 - 4, 12, ['#ffd45e', '#ff7a3c', '#fff2c9', '#ff5a3c'], 74);
+      grenades.splice(i, 1);
+    }
+  }
+  for (let i = explosions.length - 1; i >= 0; i--) {
+    const e = explosions[i];
+    const p = (now - e.start) / e.dur;
+    if (p >= 1) { explosions.splice(i, 1); continue; }
+    const a = clamp(1 - p, 0, 1);
+    const rr0 = 4 + p * e.r;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const eg = ctx.createRadialGradient(e.x, e.y - 4, 1, e.x, e.y - 4, rr0);
+    eg.addColorStop(0, `rgba(255,244,190,${0.95 * a})`);
+    eg.addColorStop(0.35, `rgba(255,140,60,${0.8 * a})`);
+    eg.addColorStop(1, 'rgba(180,30,10,0)');
+    ctx.fillStyle = eg;
+    ctx.fillRect(e.x - rr0, e.y - 4 - rr0, rr0 * 2, rr0 * 2);
+    ctx.restore();
+    starFlash(e.x, e.y - 4, rr0 * 0.72, '#ffd45e', a * 0.85);
+    starFlash(e.x, e.y - 4, rr0 * 0.42, '#fff6d6', a);
+  }
+
+  // ── 职业大招招式名（暗墨描边高对比，舞台上部居中成排弹出，互不重叠） ──
+  for (let i = ultFx.length - 1; i >= 0; i--) {
+    const u = ultFx[i];
+    if ((now - u.start) / u.duration >= 1) ultFx.splice(i, 1);
+  }
+  if (ultFx.length) {
+    const active = ultFx.slice(0, 4);
+    const n = active.length;
+    const topY = (hv && hv.active) ? 66 : 58;
+    ctx.save();
+    ctx.font = FONT(13);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    const spacing = Math.min(80, (W - 28) / n);
+    for (let k = 0; k < n; k++) {
+      const u = active[k];
+      const p = (now - u.start) / u.duration;
+      const a = clamp(Math.min(p / 0.1, (1 - p) / 0.26), 0, 1);
+      const color = u.cls === 'tank' ? '#ffd45e' : u.cls === 'ranger' ? '#a8f0ff' : u.cls === 'medic' ? '#8ff0a4' : '#ffb07a';
+      const tx = W / 2 + (k - (n - 1) / 2) * spacing;
+      const ty = topY - p * 4;
+      ctx.globalAlpha = a;
+      ctx.lineWidth = 4.2;
+      ctx.strokeStyle = 'rgba(10,8,9,0.95)';
+      ctx.strokeText(u.name, tx, ty);
+      ctx.fillStyle = color;
+      ctx.fillText(u.name, tx, ty);
+    }
+    ctx.restore();
+  }
+
+  // ── 血月守城结算横幅 ──
+  if (hordeVisual.endBanner && now < hordeVisual.endBanner.until) {
+    const b = hordeVisual.endBanner;
+    const remain = b.until - now;
+    const a = clamp(Math.min(remain / 400, 1), 0, 1);
+    const bw = Math.min(W - 24, 260), bh = b.sub ? 38 : 26, bx = (W - bw) / 2, by = H * 0.38;
+    ctx.save();
+    ctx.globalAlpha = a;
+    rr(bx, by, bw, bh, 5);
+    ctx.fillStyle = b.result === 'victory' ? 'rgba(34,22,8,0.92)' : 'rgba(26,12,12,0.9)'; ctx.fill();
+    ctx.strokeStyle = b.result === 'victory' ? 'rgba(255,214,108,0.92)' : 'rgba(200,100,90,0.8)'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = FONT(12);
+    ctx.fillStyle = b.result === 'victory' ? '#ffe2a0' : '#e8c8c2';
+    ctx.fillText(b.text, W / 2, by + (b.sub ? 13 : bh / 2));
+    if (b.sub) {
+      ctx.font = FONT(10.5);
+      ctx.fillStyle = '#ffd45e';
+      ctx.fillText(b.sub, W / 2, by + 28);
+    }
+    ctx.restore();
+  }
+  void dt;
+}
+
 // ===== 主渲染 =====
 function resizeIfNeeded() {
   const cw = Math.max(1, Math.round(canvas.clientWidth || W));
@@ -1906,9 +2601,22 @@ function renderFrame(ts) {
 
   const atmo = getAtmosphere(state);
   const tier = state ? getCampTier(state) : 1;
+  // v4.2：每帧读取纯内存怒气 / 血月视图（供精灵武器、怒气线、血月夜空与技能特效）
+  heroViewCache = state ? getHeroicsView(state) : null;
+  hordeViewCache = state ? getHordeView(state) : null;
+  const hv = hordeViewCache;
+  const hordeActive = !!(hv && hv.active);
+  hordeVisual.active = hordeActive;
+  if (hv) {
+    if (hv.molotovLeft > 0 && hordeVisual.lastMolotovLeft <= 0) molotovFx.start = now;
+    if (hv.flareLeft > 0 && hordeVisual.lastFlareLeft <= 0) flareFx.start = now;
+    hordeVisual.lastMolotovLeft = hv.molotovLeft;
+    hordeVisual.lastFlareLeft = hv.flareLeft;
+  }
 
-  // Layer 0：底图
+  // Layer 0：底图（血月期间先叠通透暗红血月滤镜 + 血红圆月 + 防空红灯 + 细雨，再画精灵）
   drawAssetLayer(tier, atmo);
+  if (hordeActive) drawHordeSky(hv, atmo, t, now);
 
   // 布局
   const squadLayout = computeSquadLayout(state);
@@ -1956,6 +2664,10 @@ function renderFrame(ts) {
     } else if (mode === 'fight' && (!defenses || !defenses.turret.active)) {
       turretTimer = Math.min(turretTimer, 0.5);
     }
+    // v4.2 血月尸潮：向防线推进的混合丧尸
+    if (hordeActive) drawHordeZombies(hv, t, now);
+    else debug.hordeZombiesDrawn = 0;
+    void mods;
   }
 
   // Layer 1：通透昼夜/天气氛围（极淡叠在精灵上）
@@ -1968,6 +2680,8 @@ function renderFrame(ts) {
   const airdrop = state ? getAirdropView(state) : null;
   drawAirdrop(airdrop, t, now);
   drawEffects(dt, now);
+  drawV42Effects(dt, now, hv, t);
+  drawHordeStatus(hv, now);
   drawTransition(now);
 
   // 非战斗时的柔和提示
@@ -2059,6 +2773,15 @@ export function initStageCanvas(options = {}) {
   lastTransitionAt = -Infinity; buildingGlowUntil = -Infinity; buildingGlowAt = { x: 0, y: 0 };
   turretTimer = 0.6; turretFlashUntil = -Infinity; turretLastMs = -Infinity;
   turretPos = { active: false, x: 0, y: 0, mx: 0, my: 0 };
+  // v4.2 视觉状态重置
+  hordeVisual = { active: false, lastActive: false, lastMolotovLeft: 0, lastFlareLeft: 0, startAt: -Infinity, endBanner: null };
+  molotovFx = { start: -Infinity, duration: 4000, x: 0.62 };
+  flareFx = { start: -Infinity, duration: 6000 };
+  ultFx = []; shockwaves = []; laserBeams = []; healPulses = []; grenades = []; explosions = [];
+  heroViewCache = null; hordeViewCache = null; lastHordeSpawnCount = 0; lastShotSfxAt = -Infinity;
+  debug.weaponQualities = {}; debug.ultCount = 0; debug.ultLast = null; debug.ultByCls = {};
+  debug.molotovShots = 0; debug.flareShots = 0; debug.hordeStarts = 0; debug.hordeEnds = 0;
+  debug.hordeZombiesDrawn = 0; debug.hordeMoonDrawn = false; debug.hordeFlameActive = false; debug.hordeFlareActive = false;
   debug.frames = 0; debug.events = 0; debug.clicks = 0; debug.tapAck = 0; debug.tapFx = 0; debug.claims = 0;
   debug.lastEventType = ''; debug.lastEventAt = 0; debug.lastTapDmg = 0; debug.lastTapReason = '';
   debug.lastTransition = null; debug.lastBuildingFx = null; debug.turretShots = 0; debug.turretLastShotAt = 0;
@@ -2113,6 +2836,24 @@ export function getStageDebug() {
       turretShots: debug.turretShots || 0,
       turretLastShotAt: debug.turretLastShotAt || 0,
       transitionActive: transitionFx.bannerUntil > nowMs(),
+    },
+    v42: {
+      horde: state ? getHordeView(state) : null,
+      heroics: state ? getHeroicsView(state) : null,
+      weaponQualities: { ...debug.weaponQualities },
+      ultCount: debug.ultCount || 0,
+      ultLast: debug.ultLast,
+      ultByCls: { ...debug.ultByCls },
+      molotovShots: debug.molotovShots || 0,
+      flareShots: debug.flareShots || 0,
+      molotovActive: molotovFx.start + molotovFx.duration > nowMs(),
+      flareActive: flareFx.start + flareFx.duration > nowMs(),
+      hordeStarts: debug.hordeStarts || 0,
+      hordeEnds: debug.hordeEnds || 0,
+      hordeZombiesDrawn: debug.hordeZombiesDrawn || 0,
+      hordeMoonDrawn: !!debug.hordeMoonDrawn,
+      hordeFlameActive: !!debug.hordeFlameActive,
+      hordeFlareActive: !!debug.hordeFlareActive,
     },
   };
 }

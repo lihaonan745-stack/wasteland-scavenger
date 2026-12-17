@@ -54,6 +54,85 @@ export const BUILDINGS = [
 
 export const BUILDING_MAP = Object.fromEntries(BUILDINGS.map(b => [b.id, b]));
 
+// v4.2：每座建筑的质变里程碑节点（与防线设施 / 阶段进化 / 效率阶位一一对应）
+// 用于营地建设卡片下方「距离下个里程碑还差 N 级」微标 + 3px 暗金进度条
+export const BUILDING_MILESTONES = {
+  greenhouse: [
+    { lv: 1, label: '医护补给点' },
+    { lv: 4, label: '医疗补给站升级' },
+    { lv: 8, label: '温室高产阶位' },
+  ],
+  well: [
+    { lv: 1, label: '医护补给点' },
+    { lv: 4, label: '净水补给网' },
+    { lv: 8, label: '净水高产阶位' },
+  ],
+  scrapyard: [
+    { lv: 3, label: '解锁自动机炮塔' },
+    { lv: 4, label: '进化铁皮前哨' },
+    { lv: 6, label: 'Phase 3 前置阶位' },
+  ],
+  wind: [
+    { lv: 1, label: '解锁探照灯' },
+    { lv: 2, label: '电力哨站场景' },
+    { lv: 5, label: '电力效率阶位' },
+  ],
+  partsFactory: [
+    { lv: 1, label: '机炮塔支援激活' },
+    { lv: 2, label: '进化地下掩体' },
+    { lv: 5, label: '零件效率阶位' },
+  ],
+  research: [
+    { lv: 1, label: '解锁战术整备室' },
+    { lv: 3, label: '数据效率阶位' },
+    { lv: 6, label: '数据高产阶位' },
+  ],
+  tactical: [
+    { lv: 1, label: '全队攻血 +8%' },
+    { lv: 5, label: '全队攻血 +40%' },
+    { lv: 10, label: '王牌整备 +80%' },
+  ],
+  ark: [
+    { lv: 1, label: '末日方舟 + 全局 +25%' },
+    { lv: 4, label: '方舟满效率阶位' },
+    { lv: 8, label: '方舟终极阶位' },
+  ],
+};
+
+// 返回当前等级之后的下一个里程碑（含进度 0..1 与文案），供营地卡片实时展示
+export function getBuildingMilestone(id, lv) {
+  const cur = Math.max(0, Math.floor(Number(lv) || 0));
+  const ladder = BUILDING_MILESTONES[id] || [];
+  let prevLv = 0;
+  for (const m of ladder) {
+    if (cur < m.lv) {
+      const span = Math.max(1, m.lv - prevLv);
+      // 微标文案去掉「解锁」前缀，窄屏建筑卡内一行完整展示不截断
+      const shortLabel = m.label.replace(/^解锁/, '');
+      return {
+        targetLv: m.lv,
+        label: m.label,
+        remaining: m.lv - cur,
+        progress: Math.max(0, Math.min(1, (cur - prevLv) / span)),
+        text: `距 ${shortLabel} Lv ${m.lv} 还差 ${m.lv - cur} 级`,
+        reached: false,
+      };
+    }
+    prevLv = m.lv;
+  }
+  // 里程碑全部达成后：按每 5 级效率阶位滚动预告
+  const targetLv = (Math.floor(cur / 5) + 1) * 5;
+  const span = Math.max(1, targetLv - prevLv);
+  return {
+    targetLv,
+    label: '效率阶位',
+    remaining: targetLv - cur,
+    progress: Math.max(0, Math.min(1, (cur - prevLv) / span)),
+    text: `距下个效率阶位 Lv ${targetLv} 还差 ${targetLv - cur} 级`,
+    reached: false,
+  };
+}
+
 export const MANUAL_BOOST_SECONDS = 10;
 export const MANUAL_BOOST_COOLDOWN = 20;
 

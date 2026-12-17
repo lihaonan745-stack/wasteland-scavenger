@@ -2244,3 +2244,205 @@ button.bld-boost:disabled, .goal-btn.go:disabled {
 .battle-log .bl-item.gold { color: var(--gold); }
 .battle-log .bl-item.purple { color: var(--purple); }
 .battle-log .bl-item.blue { color: var(--blue); }
+
+/* ============================================================
+   v4.2 模块 0：补给明细竖排零重叠 + 建筑等级/收益/里程碑一眼看懂
+   ============================================================ */
+/* 补给明细：每张卡底部 产/耗/存 严格竖排 3 行，nowrap + 清晰间距，375/390/430 零重叠零溢出 */
+.supply-card { padding: 6px 6px 7px; gap: 3px; }
+.supply-card .sc-head { gap: 3px; }
+.supply-card .sc-main {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  flex-wrap: nowrap; line-height: 1.35; white-space: nowrap; min-width: 0;
+}
+.supply-card .sc-main .sc-net { white-space: nowrap; }
+.supply-card .sc-main .sc-sep { display: none; }
+.supply-card .sc-main .sc-eta { flex: none; white-space: nowrap; }
+.supply-card .sc-sub {
+  display: flex; flex-direction: column; align-items: stretch; gap: 2px;
+  margin-top: 2px; padding-top: 3px; border-top: 1px dashed rgba(140, 133, 115, .22);
+  font-family: var(--mono); font-size: 10.5px; line-height: 1.4;
+  color: var(--dim); font-variant-numeric: tabular-nums; min-width: 0;
+}
+.supply-card .sc-kv {
+  display: flex; justify-content: space-between; align-items: baseline;
+  gap: 4px; min-width: 0; white-space: nowrap;
+}
+.supply-card .sc-kv i { font-style: normal; color: var(--dim); flex: none; }
+.supply-card .sc-kv b {
+  color: var(--text-soft); font-weight: 600; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; min-width: 0; text-align: right;
+}
+.supply-card .sc-kv b.pos { color: var(--ok); }
+.supply-card .sc-kv b.neg { color: var(--danger); }
+
+/* 建筑：未建造徽标 / 实时收益增量预览（翠绿）/ 里程碑进度微标 */
+.bld { align-items: start; }
+.bld-main { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.bld-level.unbuilt {
+  color: var(--dim); border-color: var(--line); background: rgba(140, 133, 115, .12);
+  font-weight: 600; letter-spacing: .02em;
+}
+.bld-out {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1px;
+  margin-top: 2px; white-space: normal; overflow: visible; text-overflow: clip;
+  line-height: 1.45; min-width: 0;
+}
+.bld-out-cur { color: var(--text-soft); }
+.bld-out-arrow { color: var(--dim); }
+.bld-gain { color: var(--ok); font-weight: 700; text-shadow: 0 0 8px rgba(126, 224, 129, .25); }
+.bld-mile {
+  display: flex; align-items: center; gap: 5px; margin-top: 4px;
+  font-family: var(--mono); font-size: 10.5px; color: var(--accent-soft);
+  white-space: nowrap; min-width: 0; line-height: 1.3;
+}
+.bld-mile-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bld-mile-bar {
+  flex: 1 1 34px; min-width: 22px; max-width: 84px; height: 3px;
+  background: #0b0a08; border: 1px solid #3a3428; border-radius: 2px;
+  overflow: hidden; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .7);
+}
+.bld-mile-bar > i {
+  display: block; height: 100%; width: 0;
+  background: linear-gradient(90deg, #7a4d10, #e8a33d 70%, #ffd98a);
+  transition: width .18s ease;
+}
+.bld-out.no-gain .bld-out-arrow { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .bld-mile-bar > i { transition: none !important; }
+}
+
+/* ============================================================
+   v4.2 模块 A/C：舞台下方紧凑战术支援条（≤34px）+ 装备对比红绿箭头 + 微手感
+   ============================================================ */
+.tactical-bar {
+  display: flex; align-items: center; gap: 5px;
+  height: 30px; min-height: 30px; max-height: 34px;
+  margin: 0 0 5px; padding: 2px 5px;
+  background: linear-gradient(180deg, rgba(255, 238, 205, .04), rgba(255, 238, 205, 0) 40%), var(--panel);
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 1px 0 rgba(0, 0, 0, .5);
+  overflow: hidden;
+}
+.tactical-bar.horde-on {
+  border-color: rgba(255, 96, 74, .78);
+  background: linear-gradient(180deg, rgba(84, 18, 16, .88), rgba(30, 11, 11, .92));
+  box-shadow: inset 0 1px 0 rgba(255, 180, 160, .18), 0 0 12px rgba(255, 80, 60, .25);
+}
+.tac-sep { flex: 1 1 auto; height: 1px; min-width: 4px; background: var(--line-soft); }
+.tac-btn {
+  display: inline-flex; align-items: center; gap: 3px;
+  height: 24px; padding: 0 7px; flex: none;
+  font-family: var(--mono); font-size: 10.5px; font-weight: 700; line-height: 1;
+  white-space: nowrap; letter-spacing: .01em;
+  background: var(--panel2); color: var(--text-soft);
+  border: 1px solid var(--line); border-radius: 2px;
+  box-shadow: var(--bevel);
+  transition: transform .06s ease, border-color .12s, background .12s, color .12s;
+  touch-action: manipulation;
+}
+.tac-btn .tac-ico { font-size: 11px; line-height: 1; }
+.tac-btn:active:not(:disabled) { transform: scale(.96); }
+.tac-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tac-btn:disabled { opacity: .44; cursor: not-allowed; }
+.tac-btn.horde-pill { color: var(--text-soft); }
+.tac-btn.horde-pill.horde-ready {
+  background: linear-gradient(180deg, #8a201a 0%, #4a0e0c 100%);
+  border-color: #ff6a5a; color: #ffe0d4;
+  box-shadow: inset 0 1px 0 rgba(255, 200, 180, .3), 0 0 10px rgba(255, 90, 70, .5);
+  animation: hordePulse 1.2s ease-in-out infinite;
+}
+.tac-btn.horde-pill.horde-active {
+  background: linear-gradient(180deg, #a12a20 0%, #5e130e 100%);
+  border-color: #ff8a76; color: #fff2ea; opacity: 1;
+  box-shadow: inset 0 1px 0 rgba(255, 200, 180, .35), 0 0 12px rgba(255, 80, 60, .55);
+}
+.tac-btn.tac-molotov.on {
+  border-color: #ff9c3d; color: #ffd08a; background: rgba(255, 140, 40, .18);
+  box-shadow: 0 0 8px rgba(255, 140, 50, .35), var(--bevel);
+}
+.tac-btn.tac-flare.on {
+  border-color: #ffe07a; color: #fff2c9; background: rgba(255, 224, 122, .18);
+  box-shadow: 0 0 8px rgba(255, 224, 122, .38), var(--bevel);
+}
+.tac-btn.cd { color: var(--dim); }
+@keyframes hordePulse {
+  50% { box-shadow: inset 0 1px 0 rgba(255, 200, 180, .35), 0 0 18px rgba(255, 90, 70, .82); }
+}
+
+/* 装备对比红绿箭头标签 */
+.inv-compare {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px;
+  margin-top: 4px; min-width: 0;
+}
+.inv-compare .cmp {
+  font-family: var(--mono); font-size: 10.5px; font-weight: 700; line-height: 1.3;
+  padding: 1px 4px; border-radius: 2px; white-space: nowrap;
+  border: 1px solid transparent; font-variant-numeric: tabular-nums;
+}
+.inv-compare .cmp.up {
+  color: #8ff0a4; border-color: rgba(126, 224, 129, .5);
+  background: rgba(126, 224, 129, .1);
+  text-shadow: 0 0 8px rgba(126, 224, 129, .25);
+}
+.inv-compare .cmp.down {
+  color: #e88276; border-color: rgba(224, 120, 106, .45);
+  background: rgba(224, 120, 106, .08);
+}
+.inv-compare .cmp.eq { color: var(--dim); border-color: var(--line); background: rgba(0, 0, 0, .25); }
+
+/* 微手感：按钮按压微缩放 + 数字变化轻闪烁（#scene 之外，零 DOM 重建） */
+.btn:active:not(:disabled), .bld-buy:active:not(:disabled), .inv-actions button:active:not(:disabled),
+.class-btn:active:not(:disabled), .floor-btn:active:not(:disabled), .zone-btn:active:not(:disabled) { transform: scale(.97); }
+.num-bump { animation: numBump .3s ease-out 1; }
+@keyframes numBump {
+  0% { color: #fff6d6; text-shadow: 0 0 10px rgba(255, 226, 150, .75); }
+  100% { color: inherit; text-shadow: inherit; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tac-btn, .btn, .bld-buy, .inv-actions button, .class-btn, .floor-btn, .zone-btn { transition: none !important; }
+  .btn:active:not(:disabled), .bld-buy:active:not(:disabled), .tac-btn:active:not(:disabled) { transform: none !important; }
+  .num-bump { animation: none !important; }
+  .tac-btn.horde-pill.horde-ready { animation: none !important; }
+}
+
+/* 补给卡窄容器（375/390 三列）防溢出：隐藏装饰图标与状态色块，保证「充足 100%」完整可见 */
+.supply-card { padding: 6px 4px 7px; }
+@container scard (inline-size < 120px) {
+  .supply-card .sc-ico { display: none; }
+  .supply-card .sc-state::before { display: none; }
+  .supply-card .sc-head { gap: 2px; }
+}
+/* 补给卡主行：允许「Phase 2 建设风能电站后启用」在窄卡内自然换行，净/见底提示仍单行不折 */
+.supply-card .sc-main { white-space: normal; overflow-wrap: anywhere; }
+.supply-card .sc-main .sc-net,
+.supply-card .sc-main .sc-eta { white-space: nowrap; }
+.supply-card .sc-main .sc-net { white-space: normal; overflow-wrap: anywhere; }
+
+/* 小队战况一屏适配：仅在战场态收紧纵向节奏，确保 390×844 加入紧凑支援条后仍一屏全览（375/430 零溢出） */
+#scene.scene-squad-battle { margin-bottom: 4px; }
+#scene.scene-squad-battle ~ #tactical-bar { height: 28px; min-height: 28px; margin-bottom: 4px; }
+#scene.scene-squad-battle ~ .goal-bar { min-height: 34px; max-height: 38px; padding: 3px 8px; margin-bottom: 4px; }
+#scene.scene-squad-battle ~ #resource-bar { row-gap: 4px; margin-bottom: 4px; }
+#scene.scene-squad-battle ~ #resource-bar .res { padding: 3px 6px; }
+#scene.scene-squad-battle ~ .supply-details { margin-bottom: 4px; }
+#scene.scene-squad-battle ~ .supply-details > summary { min-height: 24px; padding: 2px 8px; }
+#scene.scene-squad-battle ~ #panel-host .subtabs { margin-bottom: 4px; padding: 2px; }
+#scene.scene-squad-battle ~ #panel-host .subtab-btn { min-height: 36px; }
+#scene.scene-squad-battle ~ #panel-host #tab-squad .panel { padding: 5px 8px; }
+#scene.scene-squad-battle ~ #panel-host #tab-squad .panel-title { margin-bottom: 4px; }
+#scene.scene-squad-battle ~ #panel-host #tab-squad .zone-list { margin-bottom: 3px; }
+#scene.scene-squad-battle ~ #panel-host #tab-squad .zone-btn { padding: 3px 6px; }
+#scene.scene-squad-battle ~ #panel-host #tab-squad .floor-list { margin-bottom: 3px; }
+#scene.scene-squad-battle ~ #panel-host #tab-squad .combat-row { margin-bottom: 2px; }
+#scene.scene-squad-battle ~ #panel-host #tab-squad .toggle { min-height: 28px; }
+#scene.scene-squad-battle ~ #panel-host #tab-squad .combat-status { padding: 2px 6px; margin-bottom: 3px; }
+#scene.scene-squad-battle ~ #panel-host #tab-squad .enemy-list { margin-bottom: 2px; gap: 3px; }
+#scene.scene-squad-battle ~ #panel-host #tab-squad .enemy-row { padding: 2px 5px; }
+#scene.scene-squad-battle ~ #panel-host #tab-squad .party-hp { margin-bottom: 3px; gap: 2px 5px; }
+#scene.scene-squad-battle ~ #panel-host #tab-squad .party-hp .ph-item { padding: 1px 5px; min-height: 19px; }
+/* 建筑里程碑微标：文案优先完整展示，进度条按剩余宽度自适应（窄卡不截断） */
+.bld-mile { gap: 4px; }
+.bld-mile-txt { flex: 0 1 auto; }
+.bld-mile-bar { flex: 1 1 20px; min-width: 14px; max-width: 64px; }
