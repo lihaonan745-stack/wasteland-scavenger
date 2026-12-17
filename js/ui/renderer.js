@@ -20,7 +20,7 @@ import {
   quoteBuilding, hasAuto, idleSurvivors, totalAssigned, addResource,
   getRecruitCost, canRecruitSurvivor, getWonderStateList,
 } from '../engine/economy.js';
-import { getMemberStats, getSquadStats, estimateSquadHourly, ensureHp } from '../engine/combat.js';
+import { getMemberStats, getSquadStats, estimateSquadHourly, ensureHp, getFocusTargetIndex } from '../engine/combat.js';
 import { checkPrestige, calcDustGain, getTalentStateList, getTechTreeState } from '../engine/game.js';
 import * as fmt from './format.js';
 import { icon as svgIcon, setIcon } from './icons.js';
@@ -30,7 +30,7 @@ const { fmt: fnum, fmtStock, fmtRate, fmtPct, fmtDuration, fmtCooldown, itemStat
 // 科技分支图标（配置里的 Emoji 统一替换为内联 SVG）
 const BRANCH_ICON = { logistics: 'crate', industry: 'parts', tactics: 'crosshair', automation: 'scan' };
 
-let handlers = { onAction: () => null, openInbox: () => {}, openSettings: () => {}, toggleSound: () => {} };
+let handlers = { onAction: () => null, openInbox: () => {}, openSettings: () => {}, toggleSound: () => {}, onViewChange: () => {} };
 let activeTab = 'camp';
 let activeSub = { camp: 'camp:build', squad: 'squad:battle' };
 let lastState = null;
@@ -39,7 +39,7 @@ let els = {};
 let estCache = null;
 let estAt = 0;
 let estSig = '';
-const refs = { resources: {}, supplies: {}, cards: {}, jobs: {}, buildings: {}, squad: {}, zones: {}, floors: {}, enemies: [], partyHp: [], hourly: [], tech: {}, prestigeReq: [], talents: [], achievements: [], autoRows: {}, wonders: {} };
+const refs = { resources: {}, supplies: {}, cards: {}, jobs: {}, buildings: {}, squad: {}, zones: {}, floors: {}, enemies: [], partyHp: [], battleLog: [], hourly: [], tech: {}, prestigeReq: [], talents: [], achievements: [], autoRows: {}, wonders: {} };
 let logLastEntry = null;
 let invSig = '';
 let memberGearSig = '';
@@ -169,7 +169,9 @@ export function initRenderer(h) {
     autoAdvanceHint: document.getElementById('auto-advance-hint'),
     combatStatus: document.getElementById('combat-status'),
     enemyList: document.getElementById('enemy-list'),
+    targetHint: document.getElementById('target-hint'),
     partyHp: document.getElementById('party-hp'),
+    battleLog: document.getElementById('battle-log'),
     estimateSub: document.getElementById('estimate-sub'),
     hourlyEstimate: document.getElementById('hourly-estimate'),
     hgVal: document.getElementById('hg-val'),
@@ -890,10 +892,14 @@ function buildSquad() {
     const row = make('div', 'enemy-row');
     row.hidden = true;
     const iconBox = make('span', 'er-icon');
+    row.tabIndex = 0;
+    row.setAttribute('role', 'button');
+    row.setAttribute('aria-pressed', 'false');
     const nameBox = make('span', 'er-name');
     const tag = make('span', 'er-tag', '');
     const nameTxt = make('span', 'er-name-txt', '');
-    nameBox.append(tag, nameTxt);
+    const focusTag = make('span', 'er-focus', '◎ 集火');
+    nameBox.append(tag, nameTxt, focusTag);
     const barWrap = make('span', 'er-bar');
     const bar = make('span', 'hpbar enemy');
     const fill = make('i', '');
@@ -902,7 +908,7 @@ function buildSquad() {
     barWrap.append(bar, num);
     row.append(iconBox, nameBox, barWrap);
     els.enemyList.appendChild(row);
-    refs.enemies.push({ row, icon: iconBox, tag, name: nameTxt, fill, num, prevHp: -1, prevMax: -1 });
+    refs.enemies.push({ row, icon: iconBox, tag, name: nameTxt, focusTag, fill, num, prevHp: -1, prevMax: -1 });
   }
   // 小队血条
   for (let i = 0; i < 4; i++) {
@@ -933,6 +939,15 @@ function buildSquad() {
     box.append(val, meter);
     els.hourlyEstimate.appendChild(box);
     refs.hourly.push({ box, val, mfill, key });
+  }
+  // v4.1：紧凑最近战报（固定 3 行，逐行更新文本节点，零重建）
+  if (els.battleLog) {
+    els.battleLog.textContent = '';
+    for (let i = 0; i < 3; i++) {
+      const row = make('div', 'bl-item', '');
+      els.battleLog.appendChild(row);
+      refs.battleLog.push(row);
+    }
   }
 }
 
@@ -1037,19 +1052,26 @@ function renderSquad(state, mods, rates) {
   }
   setClass(els.combatStatus, modeCls);
   setText(els.combatModeSub, `${zone.name} 第 ${curFloor} 层${curFloor === 10 ? ' · BOSS' : ''} · ${autoUnlocked && state.settings.autoAdvance !== false ? '自动推进' : '手动选层'}`);
-  // 敌人
+  // 敌人（v4.1 紧凑战场目标芯片条：可点击切换顶部舞台集火目标）
   const enemies = c.mode === 'fight' ? (c.enemies || []) : [];
+  const focusIdx = c.mode === 'fight' ? getFocusTargetIndex(state) : -1;
   for (let i = 0; i < refs.enemies.length; i++) {
     const ref = refs.enemies[i];
     const e = enemies[i];
     if (!e) {
       setHidden(ref.row, true);
+      ref.row.tabIndex = -1;
       ref.prevHp = -1;
       ref.prevMax = -1;
       continue;
     }
     setHidden(ref.row, false);
-    setClass(ref.row, 'enemy-row' + (e.boss ? ' boss' : ''));
+    ref.row.tabIndex = 0;
+    setDataset(ref.row, 'index', String(i));
+    const focused = i === focusIdx;
+    setClass(ref.row, 'enemy-row' + (e.boss ? ' boss' : '') + (focused ? ' focus' : ''));
+    setAttr(ref.row, 'aria-pressed', focused ? 'true' : 'false');
+    setTitle(ref.row, focused ? '当前集火目标（点击切换）' : '点击集火该丧尸');
     setIcon(ref.icon, e.boss ? 'crown' : 'skull');
     setText(ref.tag, e.boss ? 'BOSS' : `T${zone.tier}`);
     setText(ref.name, e.name);
@@ -1094,10 +1116,22 @@ function renderSquad(state, mods, rates) {
     const hp = c.hp[member.id];
     const cur = hp === undefined ? st.maxHp : hp;
     setIcon(ref.ico, `cls_${st.cls}`);
-    setText(ref.nm, member.name.slice(0, 2));
+    setText(ref.nm, (CLASSES[member.cls] && CLASSES[member.cls].short) || st.clsName.slice(0, 2));
     setStyle(ref.fill, 'width', `${st.maxHp > 0 ? Math.max(0, Math.min(100, (cur / st.maxHp) * 100)).toFixed(1) : 0}%`);
-    setText(ref.num, `${fmtNumPlain(Math.max(0, Math.round(cur)))}`);
+    setText(ref.num, `${fmtNumPlain(Math.max(0, Math.round(cur)))}/${fmtNumPlain(st.maxHp)}`);
     setClass(ref.item, 'ph-item' + (cur <= 0 ? ' down' : ''));
+  }
+  // v4.1 最近 3 条紧凑战报（固定行增量更新）
+  if (refs.battleLog && refs.battleLog.length) {
+    const log = state.log || [];
+    const start = Math.max(0, log.length - 3);
+    for (let i = 0; i < 3; i++) {
+      const row = refs.battleLog[i];
+      const item = log[start + i];
+      const txt = item ? item.text : (i === 0 && log.length === 0 ? '战报：自动挂机搜刮中……' : '');
+      setText(row, txt);
+      setClass(row, 'bl-item' + (item && item.cls ? ' ' + item.cls : ''));
+    }
   }
   // 每小时预估（每 3 秒重算一次，动作后失效强制重算）
   const sig = squadEstimateSig(state);
@@ -1694,6 +1728,7 @@ function switchSubTab(key) {
   applySubTabs();
   if (els.panelHost) els.panelHost.scrollTop = 0;
   if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' });
+  try { handlers.onViewChange && handlers.onViewChange(); } catch (e) { /* ignore */ }
   return true;
 }
 
@@ -1825,7 +1860,12 @@ export function switchTab(tab) {
   applySubTabs();
   if (els.panelHost) els.panelHost.scrollTop = 0;
   if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' });
+  try { handlers.onViewChange && handlers.onViewChange(); } catch (e) { /* ignore */ }
   return true;
+}
+
+export function getRendererView() {
+  return { tab: activeTab, sub: activeSub[activeTab] || '' };
 }
 
 let toastSeq = 0;
@@ -1986,6 +2026,22 @@ function bindEvents() {
   });
   els.chkAutoAdvance.addEventListener('change', () => {
     action('setAutoAdvance', { value: els.chkAutoAdvance.checked });
+  });
+  // v4.1：点击下方目标芯片 → 设置纯内存集火目标，顶部舞台立即红框锁定
+  const pickFocusTarget = (e) => {
+    const row = e.target.closest && e.target.closest('#enemy-list .enemy-row');
+    if (!row || row.hidden) return;
+    const idx = Number(row.dataset.index);
+    if (!Number.isInteger(idx) || idx < 0) return;
+    action('focusTarget', { index: idx });
+  };
+  els.enemyList.addEventListener('click', pickFocusTarget);
+  els.enemyList.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const row = e.target.closest && e.target.closest('.enemy-row');
+    if (!row || row.hidden) return;
+    e.preventDefault();
+    pickFocusTarget(e);
   });
   // 装备 Tab（提示统一由 main.js 发出）
   els.btnEquipBest.addEventListener('click', () => { action('equipBest', {}); });

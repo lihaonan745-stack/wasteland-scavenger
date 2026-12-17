@@ -10,7 +10,8 @@ import {
 import { getMods, getRates, addResource, getTalent, hasAuto, getPhase } from './economy.js';
 import { generateItem, grantItem } from './loot.js';
 import {
-  pushStageEvent, getStageRuntime, finishAirdrop,
+  pushStageEvent, getStageRuntime, finishAirdrop, getFocusTargetIndex, getFocusEnemyIndex,
+  setFocusEnemyIndex, getCampDefenses,
   STAGE_TAP_COOLDOWN, withoutStageEvents,
 } from './stage.js';
 
@@ -423,9 +424,11 @@ export function tapZombie(state, now = Date.now()) {
   const c = state && state.combat;
   if (!c || c.mode !== 'fight') return { ok: false, reason: '当前不在战斗中' };
   const enemies = Array.isArray(c.enemies) ? c.enemies : [];
-  const idx = enemies.findIndex(e => e && e.hp > 0);
-  if (idx < 0) return { ok: false, reason: '没有可攻击的丧尸' };
   const rt = getStageRuntime(state);
+  // v4.1：优先补刀集火目标；若集火目标已死/越界则自动回退第一只存活丧尸
+  let idx = getFocusTargetIndex(state);
+  if (idx < 0) idx = enemies.findIndex(e => e && e.hp > 0);
+  if (idx < 0) return { ok: false, reason: '没有可攻击的丧尸' };
   // now 接受毫秒时间戳（默认 Date.now()）；内部按秒计节流，冷却 0.3s
   const nowSec = (Number.isFinite(now) ? now : Date.now()) / 1000;
   if (rt && nowSec - rt.tapAt < STAGE_TAP_COOLDOWN - 1e-9) {
@@ -481,7 +484,12 @@ export function selectZone(state, zoneIdx) {
   state.progress.floor = Math.max(1, Math.min(state.progress.maxFloorByZone[zoneIdx], state.progress.floor));
   state.progress.blocked = null;
   resetEncounter(state);
-  return { ok: true, zone: zoneIdx, floor: state.progress.floor };
+  const z = ZONES[zoneIdx];
+  pushStageEvent({
+    type: 'zoneTransition', zoneId: z.id, zoneName: z.name, tier: z.tier,
+    floor: state.progress.floor, isBoss: state.progress.floor >= 10,
+  });
+  return { ok: true, zone: zoneIdx, floor: state.progress.floor, transition: true };
 }
 
 export function selectFloor(state, floor) {
@@ -492,7 +500,12 @@ export function selectFloor(state, floor) {
   state.progress.floor = floor;
   state.progress.blocked = null;
   resetEncounter(state);
-  return { ok: true, floor };
+  const z = ZONES[zoneIdx];
+  pushStageEvent({
+    type: 'zoneTransition', zoneId: z.id, zoneName: z.name, tier: z.tier,
+    floor: state.progress.floor, isBoss: state.progress.floor >= 10,
+  });
+  return { ok: true, floor, transition: true };
 }
 
 export function resetEncounter(state) {
@@ -503,6 +516,8 @@ export function resetEncounter(state) {
   c.round = 0;
   c.boss = false;
   c.wipeStreak = 0;
+  const rt = getStageRuntime(state);
+  if (rt) rt.focusEnemyIndex = -1;
   ensureHp(state, true);
 }
 
@@ -560,4 +575,5 @@ export {
   pushStageEvent, getStageEvents, consumeStageEvents, clearStageEvents, stageEventCount,
   withoutStageEvents, getStageRuntime, getAirdropView, spawnAirdrop, tickAirdrop, finishAirdrop,
   resetStageRuntime, STAGE_QUEUE_MAX, STAGE_TAP_COOLDOWN, AIRDROP_LIFE, AIRDROP_MIN_GAP, AIRDROP_MAX_GAP,
+  setFocusEnemyIndex, getFocusEnemyIndex, getFocusTargetIndex, getCampDefenses,
 } from './stage.js';

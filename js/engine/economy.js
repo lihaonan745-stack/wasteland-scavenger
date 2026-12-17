@@ -15,6 +15,7 @@ import {
   getWonderLevel, wonderCost, describeWonder, recruitCost,
 } from '../config/wonders.js';
 import { JOBS, MAX_SURVIVORS, pushLog } from './state.js';
+import { pushStageEvent } from './stage.js';
 
 export const FOOD_PER_SURVIVOR = 0.016;
 export const WATER_PER_SURVIVOR = 0.016;
@@ -483,6 +484,8 @@ export function buyBuilding(state, id, mode = 'x1') {
   } else if (id === 'ark') {
     state.stats.maxPhase = Math.max(state.stats.maxPhase || 1, 4);
   }
+  // v4.1 方案 B：建筑升级成功 → 顶部舞台施工火花 / 飘字（纯内存事件，不落存档、不耗 RNG）
+  pushStageEvent({ type: 'buildingUpgrade', id, name: def.name, level: state.buildings[id], count: q.count });
   return { ok: true, id, count: q.count, cost: q.total, level: state.buildings[id] };
 }
 

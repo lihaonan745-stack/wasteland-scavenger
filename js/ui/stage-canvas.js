@@ -7,7 +7,9 @@
 // 约束：初始化后不改动 #scene 任何 DOM 子节点（仅逐帧重绘 canvas 像素），严格满足 MutationObserver childList = 0。
 
 import { SCENE_ASSETS, getSceneAssetUrl } from '../config/scene-assets.js';
-import { getAirdropView, consumeStageEvents } from '../engine/stage.js';
+import {
+  getAirdropView, consumeStageEvents, getFocusEnemyIndex, getFocusTargetIndex, getCampDefenses,
+} from '../engine/stage.js';
 import { getMemberStats } from '../engine/combat.js';
 import { getMods, getCampTier } from '../engine/economy.js';
 
@@ -52,6 +54,15 @@ let crosshairs = [];
 let crateBurst = { until: 0, x: 0, y: 0 };
 let lastTapPoint = null;
 let bossPulse = 0;
+// v4.1 三线融合：切区/切层转场、营地施工反馈、自动机炮塔视觉状态（全部纯内存）
+let transitionFx = { active: false, start: -Infinity, duration: 450, bannerUntil: -Infinity, text: '', isBoss: false };
+let lastTransitionAt = -Infinity;
+let buildingGlowUntil = -Infinity;
+let buildingGlowAt = { x: 0, y: 0 };
+let turretTimer = 0;
+let turretFlashUntil = -Infinity;
+let turretLastMs = -Infinity;
+let turretPos = { active: false, x: 0, y: 0, mx: 0, my: 0 };
 
 const assetCache = new Map();
 let assetMode = 'fallback';
@@ -75,6 +86,13 @@ const debug = {
   canvasH: 0,
   dpr: 1,
   reducedMotion: false,
+  lastTransition: null,
+  lastBuildingFx: null,
+  turretShots: 0,
+  turretLastShotAt: 0,
+  focusEnemyIndex: -1,
+  focusTargetIndex: -1,
+  transitionActive: false,
 };
 
 // ===== 工具 =====
@@ -844,7 +862,312 @@ function drawZombieBody(pal, key, lurch, C, flash, t, i) {
   }
 }
 
-function drawZombie(layout, t, now) {
+
+// ===== v4.1：丧尸精简短名（≤5 字，便于顶部舞台识别） =====
+const ZOMBIE_SHORT = {
+  '游荡行尸': '游荡尸', '腐朽店员尸': '店员尸', '饥饿流浪尸': '流浪尸', '冷柜腐尸': '冷柜尸',
+  '隧道爬行尸': '爬行尸', '地铁巡检尸': '巡检尸', '盲眼听声尸': '听声尸', '铁轨拖行尸': '拖行尸',
+  '病号服感染者': '病号尸', '防化服行尸': '防化尸', '焦躁狂奔尸': '狂奔尸', '走廊游荡尸': '走廊尸',
+  '焊工铁盔尸': '铁盔尸', '酸液工装尸': '工装尸', '重型搬运尸': '搬运尸', '管道爬行尸': '管道尸',
+  '防暴警丧尸': '防暴尸', '战术防弹尸': '防弹尸', '辐射猎杀尸': '猎杀尸', '哨塔游荡尸': '哨塔尸',
+  '变异潜行尸': '潜行尸', '深层狂暴尸': '狂暴尸', '重甲禁卫尸': '禁卫尸', '休眠舱腐尸': '休眠尸',
+  '铁皮暴走尸': '暴走尸王', '列车重装尸': '重装尸王', '畸变医护暴君': '医护暴君', '熔炉巨尸': '熔炉巨尸',
+  '装甲尸王': '装甲尸王', '零号母体暴君': '母体暴君',
+};
+function shortZombieName(name, boss) {
+  const n = String(name || '丧尸');
+  if (ZOMBIE_SHORT[n]) return ZOMBIE_SHORT[n];
+  if (boss) return n.length > 5 ? n.slice(-5) : n;
+  let out = n.replace(/感染者$/, '').replace(/行尸$/, '尸').replace(/丧尸$/, '尸');
+  out = out.replace(/^(腐朽|饥饿|冷柜|隧道|地铁|铁轨|走廊|管道|辐射|哨塔|重型|深层|变异|休眠舱|战术|焦躁|盲眼|病号服|防化服|焊工|酸液|防暴警?|重甲|熔炉)/, '');
+  if (!out) out = n;
+  return out.slice(0, 5);
+}
+
+// ===== v4.1 方案 B：营地建设 ↔ 顶部活体防线实景（暗墨粗描边手绘风） =====
+function drawCampDefenses(def, state, t, now) {
+  turretPos.active = false;
+  if (!def) return;
+  const baseY = groundY;
+
+  // 1) 沙袋与铁丝网防线（总建筑等级 >= 3 解锁，随等级加厚加固）
+  if (def.sandbag.active) {
+    const tier = Math.max(1, Math.min(3, def.sandbag.tier || 1));
+    const rows = Math.min(3, 1 + tier);
+    const sackH = 5.4;
+    const x0 = W * 0.018, x1 = W * 0.425;
+    const baseline = baseY + 4;
+    // 铁丝网立柱
+    const posts = 5;
+    const wireTop = baseline - rows * sackH - 10 - (tier >= 2 ? 2 : 0);
+    ctx.save();
+    for (let i = 0; i < posts; i++) {
+      const px0 = x0 + 7 + i * ((x1 - x0 - 14) / (posts - 1));
+      ctx.strokeStyle = INK; ctx.lineWidth = 2.3; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(px0, baseline - 2); ctx.lineTo(px0 + 1.5, wireTop); ctx.stroke();
+      ctx.strokeStyle = '#8c9189'; ctx.lineWidth = 1.0;
+      ctx.beginPath(); ctx.moveTo(px0 + 0.4, baseline - 3); ctx.lineTo(px0 + 1.8, wireTop + 1.5); ctx.stroke();
+    }
+    // 两道带刺绞线
+    for (let line = 0; line < 2; line++) {
+      const wy = wireTop + 3 + line * 5;
+      ctx.strokeStyle = INK; ctx.lineWidth = 2.0; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let i = 0; i <= 10; i++) {
+        const xx = x0 + 7 + (i / 10) * (x1 - x0 - 14);
+        const yy = wy + (i % 2 ? -1.6 : 1.6);
+        if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(190,196,190,0.55)'; ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      for (let i = 0; i <= 10; i++) {
+        const xx = x0 + 7 + (i / 10) * (x1 - x0 - 14);
+        const yy = wy + (i % 2 ? -1.6 : 1.6);
+        if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+      }
+      ctx.stroke();
+    }
+    // 沙袋层（由下往上，交错码放）
+    const sackW = 12.6;
+    const n = Math.max(4, Math.round((x1 - x0) / sackW));
+    for (let r = 0; r < rows; r++) {
+      const yy = baseline - (r + 1) * sackH + 1;
+      const off = (r % 2) * sackW * 0.45;
+      for (let i = 0; i < n; i++) {
+        const xx = x0 + i * ((x1 - x0) / n) + off - 2;
+        if (xx > x1 - 4) continue;
+        rr(xx, yy, sackW - 1, sackH, 2.1);
+        ctx.fillStyle = (i + r) % 2 ? '#8a7c58' : '#7c6f4e';
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,240,205,0.13)';
+        ctx.fillRect(xx + 1.2, yy + 0.7, sackW - 3.4, 1.1);
+        ctx.strokeStyle = INK; ctx.lineWidth = 1.1; ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // 2) 探照灯塔与扫射暖光柱（风能电站 Lv >= 1 解锁）
+  if (def.searchlight.active) {
+    const lv = Math.min(4, def.searchlight.level || 1);
+    const tx = W * 0.058;
+    const base = baseY + 3;
+    const topY = base - (47 + lv * 2.4);
+    ctx.save();
+    // 三脚架
+    ctx.strokeStyle = INK; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(tx, topY + 8); ctx.lineTo(tx - 7, base);
+    ctx.moveTo(tx, topY + 8); ctx.lineTo(tx + 7, base);
+    ctx.moveTo(tx, topY + 8); ctx.lineTo(tx, base);
+    ctx.stroke();
+    ctx.strokeStyle = '#646a6c'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(tx, topY + 8); ctx.lineTo(tx - 7, base);
+    ctx.moveTo(tx, topY + 8); ctx.lineTo(tx + 7, base);
+    ctx.moveTo(tx, topY + 8); ctx.lineTo(tx, base);
+    ctx.stroke();
+    // 灯头
+    rr(tx - 5.5, topY - 2.5, 11, 8, 2); paint('#3d4449', 1.2);
+    ctx.fillStyle = '#ffe9a8';
+    ctx.beginPath(); ctx.ellipse(tx + 5.6, topY + 1.5, 2.5, 3.3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.stroke();
+    // 暖光柱缓慢扫过右侧尸潮公路（加法混合，不压暗底图）
+    const lx = tx + 5.6, ly = topY + 1.5;
+    const ang = 0.17 + Math.sin(t * 0.55) * 0.14;
+    const len = W * 0.68;
+    const spread = 0.105;
+    const ex1 = lx + Math.cos(ang - spread) * len, ey1 = ly + Math.sin(ang - spread) * len;
+    const ex2 = lx + Math.cos(ang + spread) * len, ey2 = ly + Math.sin(ang + spread) * len;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createLinearGradient(lx, ly, lx + Math.cos(ang) * len, ly + Math.sin(ang) * len);
+    g.addColorStop(0, 'rgba(255,234,168,0.30)');
+    g.addColorStop(0.45, 'rgba(255,214,128,0.13)');
+    g.addColorStop(1, 'rgba(255,214,128,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(ex1, ey1); ctx.lineTo(ex2, ey2); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,244,208,0.22)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + Math.cos(ang) * len * 0.74, ly + Math.sin(ang) * len * 0.74); ctx.stroke();
+    ctx.restore();
+    softGlow(lx, ly, 9, 'rgba(255,224,150,ALPHA)', 0.5);
+    ctx.restore();
+  }
+
+  // 3) 自动防御机炮塔（废料拆解场 Lv >= 3 或零件加工厂 Lv >= 1 解锁）
+  if (def.turret.active) {
+    const lv = Math.min(4, def.turret.level || 1);
+    const tx = W * 0.388;
+    const base = baseY - 3;
+    const bodyY = base - 13;
+    ctx.save();
+    // 掩体基座沙袋
+    rr(tx - 13, base - 4, 26, 8, 2.2); paint('#7b6f4f', 1.2);
+    ctx.strokeStyle = 'rgba(20,16,10,0.5)'; ctx.lineWidth = 0.9;
+    ctx.beginPath(); ctx.moveTo(tx - 3, base - 4); ctx.lineTo(tx - 3, base + 4); ctx.moveTo(tx + 5, base - 4); ctx.lineTo(tx + 5, base + 4); ctx.stroke();
+    // 支架
+    ctx.strokeStyle = INK; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(tx, bodyY + 3); ctx.lineTo(tx - 8, base - 2);
+    ctx.moveTo(tx, bodyY + 3); ctx.lineTo(tx + 8, base - 2);
+    ctx.moveTo(tx, bodyY + 3); ctx.lineTo(tx, base - 1);
+    ctx.stroke();
+    ctx.strokeStyle = '#5a6268'; ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(tx, bodyY + 3); ctx.lineTo(tx - 8, base - 2);
+    ctx.moveTo(tx, bodyY + 3); ctx.lineTo(tx + 8, base - 2);
+    ctx.stroke();
+    // 弹药箱 + 炮身
+    rr(tx - 10, bodyY - 1, 5.5, 6.5, 1); paint('#3c4a38', 1.0);
+    rr(tx - 7.5, bodyY - 7, 15, 9.5, 2); paint(lv >= 2 ? '#5b666e' : '#4b545a', 1.2);
+    ctx.fillStyle = 'rgba(220,235,245,0.16)';
+    ctx.fillRect(tx - 5.5, bodyY - 5.6, 11, 1.4);
+    // 双联炮管（朝右上方尸潮方向）
+    ctx.strokeStyle = INK; ctx.lineWidth = 3.3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(tx + 5.5, bodyY - 2); ctx.lineTo(tx + 21, bodyY - 6.4); ctx.stroke();
+    ctx.strokeStyle = '#879198'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(tx + 5.5, bodyY - 2.2); ctx.lineTo(tx + 21, bodyY - 6.6); ctx.stroke();
+    // 蓝金枪口焰（开火瞬间）
+    const mx = tx + 21, my = bodyY - 6.4;
+    if (turretFlashUntil > now) {
+      const fa = clamp((turretFlashUntil - now) / 260, 0, 1);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      starFlash(mx, my, 7.5, '#4f9cff', fa * 0.9);
+      starFlash(mx + 1, my, 4.2, '#ffe07a', fa);
+      ctx.restore();
+    }
+    ctx.restore();
+    turretPos = { active: true, x: tx, y: bodyY, mx, my };
+  }
+
+  // 4) 战地医疗补给箱堆叠（温室菜棚 + 深井水站总等级 >= 2）
+  if (def.medical.active) {
+    const n = Math.max(1, Math.min(3, def.medical.crates || 2));
+    const bx = W * 0.018, by = baseY + 1;
+    for (let i = 0; i < n; i++) {
+      const cx = bx + i * 12.5 + (i === 2 ? -5 : 0);
+      const cy = by - (i === 2 ? 9.5 : 0);
+      rr(cx - 5.6, cy - 9.2, 11.2, 9.2, 1.5);
+      paint(i % 2 ? '#4b5d3e' : '#556949', 1.15);
+      ctx.fillStyle = 'rgba(255,240,205,0.12)';
+      ctx.fillRect(cx - 4.4, cy - 8.4, 8.8, 1.1);
+      ctx.strokeStyle = 'rgba(20,16,10,0.55)'; ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.moveTo(cx - 5, cy - 4.6); ctx.lineTo(cx + 5, cy - 4.6); ctx.stroke();
+      // 医疗十字
+      ctx.fillStyle = '#e9e3cf';
+      ctx.fillRect(cx - 0.9, cy - 6.8, 1.8, 4.4);
+      ctx.fillRect(cx - 2.2, cy - 5.5, 4.4, 1.8);
+    }
+  }
+
+  // 5) 建筑升级瞬间：安全屋暖金施工光晕
+  if (buildingGlowUntil > now) {
+    const a = clamp((buildingGlowUntil - now) / 1400, 0, 1) * 0.55;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    softGlow(buildingGlowAt.x, buildingGlowAt.y, 34, 'rgba(255,196,96,ALPHA)', a);
+    ctx.restore();
+  }
+}
+
+// 休整期间：安全屋前柔和翠绿恢复波纹
+function drawRestAura(t) {
+  const cx = W * 0.21, cy = groundY - 1;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const rings = reducedMotion ? 2 : 3;
+  for (let i = 0; i < rings; i++) {
+    const p = ((t * 0.5 + i / rings) % 1);
+    const a = (1 - p) * 0.34;
+    ctx.strokeStyle = `rgba(126,224,140,${a.toFixed(3)})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.ellipse(cx, cy, 16 + p * 46, 4 + p * 11, 0, 0, Math.PI * 2); ctx.stroke();
+  }
+  const g = ctx.createRadialGradient(cx, cy - 16, 2, cx, cy - 16, 48);
+  g.addColorStop(0, 'rgba(126,224,140,0.17)');
+  g.addColorStop(1, 'rgba(126,224,140,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(cx - 50, cy - 64, 100, 80);
+  ctx.restore();
+}
+
+// 切区/切层：0.45s 暖金/微红扫描光幕 + 1.6s 顶部紧凑居中推进横幅
+function drawTransition(now) {
+  const active = now < transitionFx.bannerUntil;
+  debug.transitionActive = active;
+  if (!active) return;
+  const since = now - transitionFx.start;
+  if (since >= 0 && since < transitionFx.duration) {
+    const p = clamp(since / transitionFx.duration, 0, 1);
+    const x = -70 + p * (W + 140);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createLinearGradient(x - 70, 0, x + 70, 0);
+    g.addColorStop(0, 'rgba(255,196,90,0)');
+    g.addColorStop(0.42, 'rgba(255,170,70,0.20)');
+    g.addColorStop(0.5, 'rgba(255,236,186,0.58)');
+    g.addColorStop(0.56, 'rgba(255,90,60,0.20)');
+    g.addColorStop(1, 'rgba(255,196,90,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - 70, 0, 140, H);
+    ctx.globalAlpha = (1 - p) * 0.55;
+    ctx.strokeStyle = '#ffd45e';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x - 12, H); ctx.stroke();
+    ctx.restore();
+  }
+  if (now < transitionFx.bannerUntil) {
+    const left = transitionFx.bannerUntil - now;
+    const p = 1 - left / 1600;
+    const alpha = clamp(left / 280, 0, 1) * clamp(p / 0.08, 0, 1);
+    const text = transitionFx.text;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = FONT(11);
+    const tw = ctx.measureText(text).width;
+    const bw = Math.min(W - 14, tw + 24), bh = 20;
+    const bx = (W - bw) / 2, by = 28;
+    rr(bx, by, bw, bh, 4);
+    ctx.fillStyle = 'rgba(22,14,8,0.88)'; ctx.fill();
+    ctx.strokeStyle = transitionFx.isBoss ? 'rgba(255,96,72,0.95)' : 'rgba(255,196,90,0.92)';
+    ctx.lineWidth = 1.2; ctx.stroke();
+    // 侧翼斜切小饰条
+    ctx.fillStyle = transitionFx.isBoss ? 'rgba(255,104,78,0.9)' : 'rgba(255,200,110,0.9)';
+    ctx.fillRect(bx + 4, by + bh / 2 - 1, 4, 2);
+    ctx.fillRect(bx + bw - 8, by + bh / 2 - 1, 4, 2);
+    ctx.fillStyle = transitionFx.isBoss ? '#ffd4c4' : '#ffe7b0';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, W / 2, by + bh / 2 + 0.5);
+    ctx.restore();
+  }
+}
+
+function fireTurretShot(enemyLayout, now, focusIdx) {
+  if (!turretPos.active) return false;
+  const alive = enemyLayout.filter(l => l.enemy && l.enemy.hp > 0);
+  if (!alive.length) return false;
+  const focused = focusIdx >= 0 && enemyLayout[focusIdx] && enemyLayout[focusIdx].enemy && enemyLayout[focusIdx].enemy.hp > 0
+    ? enemyLayout[focusIdx] : null;
+  const target = focused || alive[(debug.turretShots || 0) % alive.length];
+  const tx = target.x - 3 * (target.scale || 1);
+  const ty = target.y - 15 * (target.scale || 1);
+  pushTracer(turretPos.mx, turretPos.my, tx, ty, '#8fd0ff', 0.50, 3.0);
+  pushTracer(turretPos.mx, turretPos.my, tx, ty, '#ffd45e', 0.32, 1.8);
+  muzzles.push({ x: turretPos.mx, y: turretPos.my, life: 0.22, max: 0.22, crit: false, support: true });
+  if (muzzles.length > 16) muzzles.shift();
+  pushCasing(turretPos.mx - 3, turretPos.my + 2);
+  pushSparks(tx, ty, 3, ['#bfe4ff', '#ffd45e'], 34);
+  debug.turretShots = (debug.turretShots || 0) + 1;
+  debug.turretLastShotAt = Date.now();
+  turretFlashUntil = now + 260;
+  turretLastMs = now;
+  return true;
+}
+
+function drawZombie(layout, t, now, isFocus = false) {
   const { enemy, i, x, y, scale } = layout;
   const fx = enemyFx[i] || {};
   const flash = (fx.hitUntil || 0) > now;
@@ -853,7 +1176,10 @@ function drawZombie(layout, t, now) {
   const kb = fx.kb || 0;
   const s = scale * (key === 'armored' ? 1.06 : key === 'deep' ? 1.16 : 1);
   const lurch = Math.sin(t * (key === 'runner' ? 8.6 : key === 'crawler' ? 5.2 : 3.6) + i * 1.7);
-  const zx = x + kb * 13 + lurch * (key === 'crawler' ? 1.2 : 1.5);
+  // 切层推进转场：新波次丧尸从右侧快速滑入（0.42s ease-out）
+  const enterElapsed = now - lastTransitionAt;
+  const enterSlide = enterElapsed >= 0 && enterElapsed < 420 ? Math.pow(1 - enterElapsed / 420, 2) * 58 : 0;
+  const zx = x + kb * 13 + lurch * (key === 'crawler' ? 1.2 : 1.5) + enterSlide;
   const bob = key === 'crawler' ? 0 : Math.abs(lurch) * 1.1 * s;
   const C = (c) => (flash ? '#ffffff' : c);
 
@@ -880,14 +1206,16 @@ function drawZombie(layout, t, now) {
   else drawZombieBody(pal, key, lurch, C, flash, t, i);
   ctx.restore();
 
-  // 头顶血条
+  // 头顶血条 + v4.1 精简短名（暗墨粗描边，多只上下微错开避免打架）
   const hp = Math.max(0, enemy.hp || 0);
   const maxHp = Math.max(1, enemy.maxHp || 1);
   const pct = clamp(hp / maxHp, 0, 1);
+  let barTop;
   if (layout.boss) {
     // 紧凑暗红带金框血条
     const bw = 46, bh = 5.2;
     const bxx = zx - bw / 2, byy = y - 37 * s - 13;
+    barTop = byy;
     rr(bxx - 1.8, byy - 1.8, bw + 3.6, bh + 3.6, 2.2);
     ctx.fillStyle = '#2c0c0a'; ctx.fill();
     ctx.strokeStyle = '#d9b45a'; ctx.lineWidth = 1.1; ctx.stroke();
@@ -895,17 +1223,79 @@ function drawZombie(layout, t, now) {
     px(bxx, byy, bw * pct, 1.6, '#ff7a5c');
   } else {
     const bw = 20, bxx = zx - bw / 2, byy = y - 34 * s - 7;
+    barTop = byy;
     rr(bxx - 1.1, byy - 1.1, bw + 2.2, 4.4, 1.1);
     ctx.fillStyle = 'rgba(8,8,8,0.82)'; ctx.fill();
     px(bxx, byy, bw * pct, 2.2, flash ? '#fff2c9' : '#d94f3a');
     px(bxx, byy, bw, 0.9, 'rgba(255,255,255,0.18)');
   }
+  // 头部短名（最多 5 字，暗墨粗描边在 5 张底图上均清晰）
+  const label = shortZombieName(enemy.name, layout.boss);
+  const stagger = (i % 2) * 8;
+  const nx = clamp(zx, 22, W - 22);
+  const ny = clamp(barTop - 8 - stagger, 9, H - 8);
+  ctx.save();
+  ctx.font = FONT(layout.boss ? 11 : 10.5);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(8,7,9,0.96)';
+  ctx.strokeText(label, nx, ny);
+  ctx.fillStyle = layout.boss ? '#ffd45e' : '#f4efe0';
+  ctx.fillText(label, nx, ny);
+  ctx.restore();
+
+  // v4.1 集火目标：红色战术准星框 + 底部集火标记
+  if (isFocus) {
+    const pulse = 0.78 + 0.22 * Math.sin(t * 8.5);
+    const bodyH = (key === 'crawler' ? 18 : 34) * s;
+    const halfW = ((key === 'crawler' ? 13 : 11) * s) + (layout.boss ? 5 : 0);
+    const x0 = zx - halfW, x1 = zx + halfW;
+    const y0 = Math.max(3, y - bodyH), y1 = Math.min(H - 4, y + 3);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = `rgba(255,70,48,${(0.34 * pulse).toFixed(3)})`;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath(); ctx.ellipse(zx, y + 2, halfW + 5, 4.2, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    ctx.strokeStyle = '#ff4632';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'square';
+    const L = 7;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 + L); ctx.lineTo(x0, y0); ctx.lineTo(x0 + L, y0);
+    ctx.moveTo(x1 - L, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + L);
+    ctx.moveTo(x0, y1 - L); ctx.lineTo(x0, y1); ctx.lineTo(x0 + L, y1);
+    ctx.moveTo(x1 - L, y1); ctx.lineTo(x1, y1); ctx.lineTo(x1, y1 - L);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,212,150,0.85)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(zx, y0 - 4); ctx.lineTo(zx, y0 + 3);
+    ctx.moveTo(zx - 4, y0 - 1); ctx.lineTo(zx + 4, y0 - 1);
+    ctx.stroke();
+    const lx = clamp(zx, 26, W - 26);
+    const ly = clamp(y + 10, 10, H - 7);
+    ctx.font = FONT(10.5);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(8,7,9,0.92)';
+    ctx.strokeText('◎ 集火', lx, ly);
+    ctx.fillStyle = '#ff8a6a';
+    ctx.fillText('◎ 集火', lx, ly);
+    ctx.restore();
+  }
 }
 
-function drawHorde(state, layout, t, now) {
+function drawHorde(state, layout, t, now, focusIdx = -1) {
   // 由远及近绘制（y 小者靠后）
   const order = layout.slice().sort((a, b) => a.y - b.y);
-  for (const l of order) drawZombie(l, t, now);
+  for (const l of order) drawZombie(l, t, now, focusIdx >= 0 && l.i === focusIdx);
   // 击杀散落尘烟
   for (let k = smokePuffs.length - 1; k >= 0; k--) {
     const p = smokePuffs[k];
@@ -927,9 +1317,9 @@ function pushFloater(text, x, y, color = '#f2efe2', life = 0.9, size = 11) {
   if (floaters.length > 28) floaters.shift();
 }
 
-function pushTracer(x1, y1, x2, y2, color, life = 0.12) {
-  tracers.push({ x1, y1, x2, y2, color, life, max: life });
-  if (tracers.length > 20) tracers.shift();
+function pushTracer(x1, y1, x2, y2, color, life = 0.12, width = 1.6) {
+  tracers.push({ x1, y1, x2, y2, color, life, max: life, width });
+  if (tracers.length > 24) tracers.shift();
 }
 
 function pushSparks(x, y, n, colors, speed = 46) {
@@ -973,7 +1363,7 @@ function processEvents(state, events, squadLayout, enemyLayout, now, t) {
       if (key !== lastEngageKey) { lastEngageKey = key; enemyFx = []; smokePuffs = []; }
     } else if (evt.type === 'bossSpawn') {
       bossBanner = { text: `⚠ BOSS · ${evt.name || '变异暴君'}`, until: now + 2500 };
-      pushFloater('BOSS 登场!', W * 0.72, groundY - 54, '#ff6b4a', 1.3, 14);
+      pushFloater('BOSS 登场!', W * 0.58, groundY - 44, '#ff6b4a', 1.3, 14);
     } else if (evt.type === 'attack') {
       const shooter = shooterOf(evt, squadLayout);
       const ti = evt.target;
@@ -1054,6 +1444,31 @@ function processEvents(state, events, squadLayout, enemyLayout, now, t) {
       dropFx.push({ x: W * (0.62 + ((evt.seq || 0) % 3) * 0.07), y: groundY - 8, q, life: 2.2, max: 2.2, name: evt.name || '' });
       if (dropFx.length > 6) dropFx.shift();
       pushFloater(q >= 4 ? '★ 金色装备!' : q >= 3 ? '★ 紫色装备!' : '★ 蓝色装备!', W * 0.7, groundY - 46, qualityColor(q), 1.3, 12);
+    } else if (evt.type === 'zoneTransition') {
+      const isBoss = !!evt.isBoss;
+      const tierTxt = evt.tier ? `T${evt.tier} ` : '';
+      const text = isBoss
+        ? `▶ 进入 ${tierTxt}${evt.zoneName || ''} · 第 ${evt.floor || 10} 层 · 尸王 BOSS`
+        : `▶ 进入 ${tierTxt}${evt.zoneName || ''} · 第 ${evt.floor || 1} 层`;
+      transitionFx = { active: true, start: now, duration: 450, bannerUntil: now + 1600, text, isBoss };
+      lastTransitionAt = now;
+      enemyFx = [];
+      smokePuffs = [];
+      lastEngageKey = '';
+      debug.lastTransition = {
+        zoneId: evt.zoneId || '', zoneName: evt.zoneName || '', floor: evt.floor || 1,
+        isBoss, text, at: Date.now(),
+      };
+    } else if (evt.type === 'buildingUpgrade') {
+      debug.lastBuildingFx = {
+        id: evt.id || '', name: evt.name || '', level: evt.level || 0, count: evt.count || 1, at: Date.now(),
+      };
+      const sx = W * 0.16, sy = groundY - 24;
+      buildingGlowUntil = now + 1400;
+      buildingGlowAt = { x: W * 0.17, y: groundY - 22 };
+      pushSparks(sx, sy, 20, ['#ffd45e', '#ff9c3d', '#fff2c9', '#ffb648'], 64);
+      pushSparks(W * 0.1, groundY - 14, 8, ['#ffd45e', '#ffe7a8'], 48);
+      pushFloater(`▲ ${evt.name || '建筑'} Lv.${evt.level || 1}`, sx, groundY - 48, '#ffd45e', 1.4, 13);
     } else if (evt.type === 'wipe') {
       pushFloater('全员倒地 · 撤回休整', W * 0.23, groundY - 44, '#ff8a6a', 1.4, 12);
       smokePuffs.push({ x: W * 0.35, y: groundY - 10, age: 0, max: 0.8 });
@@ -1252,7 +1667,7 @@ function drawEffects(dt, now) {
     g.addColorStop(0, 'rgba(255,220,150,0.05)');
     g.addColorStop(1, tr.color);
     ctx.strokeStyle = g;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = tr.width || 1.6;
     ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(tr.x1, tr.y1); ctx.lineTo(tr.x2, tr.y2); ctx.stroke();
     ctx.fillStyle = '#fff2c9';
@@ -1266,8 +1681,13 @@ function drawEffects(dt, now) {
     if (m.life <= 0) { muzzles.splice(i, 1); continue; }
     const a = clamp(m.life / m.max, 0, 1);
     const r = m.crit ? 6.5 : 5;
-    starFlash(m.x, m.y, r * 1.5, '#ff9c3d', a * 0.85);
-    starFlash(m.x + 1.2, m.y, r, '#fff4d2', a);
+    if (m.support) {
+      starFlash(m.x, m.y, r * 1.7, '#4f9cff', a * 0.9);
+      starFlash(m.x + 1.2, m.y, r, '#ffe07a', a);
+    } else {
+      starFlash(m.x, m.y, r * 1.5, '#ff9c3d', a * 0.85);
+      starFlash(m.x + 1.2, m.y, r, '#fff4d2', a);
+    }
   }
   // 飞出金色微弹壳
   for (let i = casings.length - 1; i >= 0; i--) {
@@ -1420,7 +1840,7 @@ function drawEffects(dt, now) {
     const left = bossBanner.until - now;
     const p = 1 - left / 2500;
     const alpha = clamp(left / 420, 0, 1) * clamp(p / 0.1, 0, 1);
-    const bw = Math.min(W - 20, 248), bh = 18, by = 27;
+    const bw = Math.min(W - 20, 248), bh = 18, by = transitionFx.bannerUntil > now ? 52 : 27;
     ctx.save();
     ctx.globalAlpha = alpha * 0.94;
     ctx.translate(W / 2, by + bh / 2);
@@ -1494,11 +1914,20 @@ function renderFrame(ts) {
   // 事件消费（在绘制精灵前消费，保证本帧命中反馈立即可见）
   const events = consumeStageEvents();
   if (events.length) processEvents(state, events, squadLayout, enemyLayout, now, t);
+  const squadFired = events.some(e => e.type === 'attack' || e.type === 'playerTap');
+
+  // v4.1 营地建设 → 顶部活体防线实时映射
+  const defenses = state ? getCampDefenses(state) : null;
+  const focusRaw = state ? getFocusEnemyIndex(state) : -1;
+  const focusAlive = state ? getFocusTargetIndex(state) : -1;
+  debug.focusEnemyIndex = focusRaw;
+  debug.focusTargetIndex = focusAlive;
 
   // Layer 2：精灵
   if (state) {
     const mods = getMods(state);
     const mode = state.combat?.mode || 'search';
+    drawCampDefenses(defenses, state, t, now);
     // 安全屋门前路障后侧的工人点缀（靠后、略小，不抢小队风头）
     const surv = state.survivors | 0;
     const showWorkers = surv >= 2 ? (surv >= 6 ? 2 : 1) : 0;
@@ -1509,18 +1938,34 @@ function renderFrame(ts) {
     }
     // 小队（面向右）
     for (const pos of squadLayout) drawSquadMember(pos, state, mods, t);
-    // 右侧尸潮
-    if (mode === 'fight') drawHorde(state, enemyLayout, t, now);
+    // 右侧尸潮（带集火红框与切层入场滑入）
+    if (mode === 'fight') drawHorde(state, enemyLayout, t, now, focusAlive);
     else smokePuffsCleanup(dt);
+    // 自动防御机炮塔视觉支援曳光弹（纯视觉，不改引擎 DPS）
+    if (mode === 'fight' && defenses && defenses.turret.active) {
+      turretTimer -= dt;
+      if (turretTimer <= 0) {
+        turretTimer = 2.2;
+        fireTurretShot(enemyLayout, now, focusAlive);
+      } else if (squadFired && now - turretLastMs > 650) {
+        fireTurretShot(enemyLayout, now, focusAlive);
+      }
+    } else if (mode === 'fight' && (!defenses || !defenses.turret.active)) {
+      turretTimer = Math.min(turretTimer, 0.5);
+    }
   }
 
   // Layer 1：通透昼夜/天气氛围（极淡叠在精灵上）
   drawWeather(atmo, t, tier);
 
-  // Layer 3：空投箱 + 特效
+  // 休整期间：医疗设施恢复波纹
+  if (state && defenses && defenses.restAura) drawRestAura(t);
+
+  // Layer 3：空投箱 + 特效 + 切区/切层推进转场
   const airdrop = state ? getAirdropView(state) : null;
   drawAirdrop(airdrop, t, now);
   drawEffects(dt, now);
+  drawTransition(now);
 
   // 非战斗时的柔和提示
   if (state && state.combat?.mode === 'search') {
@@ -1607,8 +2052,14 @@ export function initStageCanvas(options = {}) {
   shootFx = {}; bossBanner = { text: '', until: 0 }; lastEngageKey = ''; lastEnemyMode = '';
   lastFrameMs = 0; elapsed = 0; crateVisualY = -30; lastAirdropActive = false;
   crateBurst = { until: 0, x: 0, y: 0 }; lastTapPoint = null;
+  transitionFx = { active: false, start: -Infinity, duration: 450, bannerUntil: -Infinity, text: '', isBoss: false };
+  lastTransitionAt = -Infinity; buildingGlowUntil = -Infinity; buildingGlowAt = { x: 0, y: 0 };
+  turretTimer = 0.6; turretFlashUntil = -Infinity; turretLastMs = -Infinity;
+  turretPos = { active: false, x: 0, y: 0, mx: 0, my: 0 };
   debug.frames = 0; debug.events = 0; debug.clicks = 0; debug.tapAck = 0; debug.tapFx = 0; debug.claims = 0;
   debug.lastEventType = ''; debug.lastEventAt = 0; debug.lastTapDmg = 0; debug.lastTapReason = '';
+  debug.lastTransition = null; debug.lastBuildingFx = null; debug.turretShots = 0; debug.turretLastShotAt = 0;
+  debug.focusEnemyIndex = -1; debug.focusTargetIndex = -1; debug.transitionActive = false;
   debug.assetMode = SCENE_ASSETS.enabled ? 'webp-pending' : 'fallback';
   debug.assetReady = {};
   debug.assetNaturalWidth = {};
@@ -1645,6 +2096,20 @@ export function getStageDebug() {
     crate: { x: hitTestCrate.x, y: hitTestCrate.y, r: hitTestCrate.r, valid: hitTestCrate.valid },
     enemyVisuals: enemyFx.length,
     floaters: floaters.length,
+    sparks: sparks.length,
     engine: !!state,
+    campDefenses: state ? getCampDefenses(state) : null,
+    lastTransition: debug.lastTransition,
+    lastBuildingFx: debug.lastBuildingFx,
+    v41: {
+      focusEnemyIndex: state ? getFocusEnemyIndex(state) : -1,
+      focusTargetIndex: state ? getFocusTargetIndex(state) : -1,
+      campDefenses: state ? getCampDefenses(state) : null,
+      lastTransition: debug.lastTransition,
+      lastBuildingFx: debug.lastBuildingFx,
+      turretShots: debug.turretShots || 0,
+      turretLastShotAt: debug.turretLastShotAt || 0,
+      transitionActive: transitionFx.bannerUntil > nowMs(),
+    },
   };
 }

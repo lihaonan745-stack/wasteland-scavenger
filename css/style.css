@@ -2134,3 +2134,113 @@ button.bld-boost:disabled, .goal-btn.go:disabled {
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
 }
+
+/* ============================================================
+   v4.1 方案 B：顶部舞台 ↔ 小队战况 ↔ 营地防线 三线融合（纯视觉 / 增量 DOM）
+   ============================================================ */
+/* 顶部双胶囊：小队 Tab 进入战场联动态（战术红/琥珀强调边框） */
+.scene.scene-squad-battle {
+  border-color: rgba(240, 150, 86, .72);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, .62),
+    inset 0 1px 0 rgba(255, 238, 205, .12),
+    0 0 0 1px rgba(240, 106, 93, .16),
+    0 8px 18px rgba(0, 0, 0, .42);
+}
+.scene.scene-squad-battle .scene-chip:first-child {
+  border-color: rgba(240, 132, 86, .8);
+  color: #ffd9c4;
+  background: linear-gradient(180deg, rgba(58, 24, 14, .82), rgba(18, 10, 8, .86));
+}
+.scene.scene-squad-battle .scene-chip-dim {
+  border-color: rgba(255, 176, 112, .55);
+  color: #ffe2c2;
+}
+
+/* 小队战况紧凑战术指挥台：一屏同时露出舞台 + 选区/层数 + 目标芯片 + 队员状态 */
+#tab-squad .panel { padding: 7px 8px; }
+#tab-squad .panel-title { margin-bottom: 5px; }
+#tab-squad .zone-list { gap: 3px; margin-bottom: 4px; }
+#tab-squad .zone-btn {
+  min-height: 0; padding: 4px 6px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "tier name" "status status";
+  align-items: center;
+  gap: 1px 4px;
+}
+#tab-squad .zone-btn .zb-tier { grid-area: tier; font-size: 10.5px; }
+#tab-squad .zone-btn .zb-name { grid-area: name; }
+#tab-squad .zone-btn .zb-status {
+  grid-area: status; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  line-height: 1.25; font-size: 10.5px; margin-top: 0;
+}
+#tab-squad .floor-list { margin-bottom: 4px; }
+#tab-squad .floor-btn { min-height: 30px; }
+#tab-squad .combat-row { margin-bottom: 3px; }
+#tab-squad .combat-status { padding: 3px 7px; margin-bottom: 4px; font-size: 10.5px; }
+#tab-squad .enemy-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 4px; margin-bottom: 3px;
+}
+#tab-squad .enemy-row {
+  min-width: 0; min-height: 0;
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr);
+  grid-template-areas: "ico name" "bar bar";
+  align-items: center;
+  gap: 2px 4px;
+  padding: 3px 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#tab-squad .enemy-row .er-icon { grid-area: ico; width: 15px; height: 15px; }
+#tab-squad .enemy-row .er-icon .ico { width: 13px; height: 13px; }
+#tab-squad .enemy-row .er-name { grid-area: name; gap: 4px; font-size: 10.5px; }
+#tab-squad .enemy-row .er-tag { font-size: 10.5px; padding: 0 3px; }
+#tab-squad .enemy-row .er-bar { grid-area: bar; min-width: 0; gap: 4px; }
+#tab-squad .enemy-row .er-bar .hpbar { flex: 1 1 auto; width: auto; min-width: 0; height: 6px; }
+#tab-squad .enemy-row .er-bar .hp-num { min-width: 0; font-size: 10.5px; white-space: nowrap; }
+#tab-squad .enemy-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.er-focus { display: none; font-family: var(--mono); font-size: 10.5px; font-weight: bold; color: #ff9a7a; white-space: nowrap; }
+#tab-squad .enemy-row.focus {
+  border-color: rgba(255, 100, 76, .92);
+  background: rgba(112, 24, 18, .24);
+  box-shadow: 0 0 0 1px rgba(255, 100, 76, .32), inset 0 0 10px rgba(255, 70, 50, .12);
+}
+#tab-squad .enemy-row.focus .er-focus { display: inline; }
+#tab-squad .enemy-row.focus .er-name-txt { color: #ffd4c4; font-weight: bold; }
+#tab-squad .enemy-row.boss.focus .er-name-txt { color: var(--gold); }
+
+.target-hint {
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  font-family: var(--mono); font-size: 10.5px; line-height: 1.3;
+  color: var(--accent-soft); margin: 0 1px 4px;
+}
+.target-hint > span:last-child { color: var(--dim); white-space: nowrap; }
+
+/* 4 名队员紧凑迷你状态条（2×2）：职业简称 + 血条 + HP */
+#tab-squad .party-hp { gap: 3px 5px; margin-bottom: 4px; }
+#tab-squad .party-hp .ph-item {
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 3px;
+  padding: 2px 5px; gap: 4px; min-width: 0; min-height: 21px;
+}
+#tab-squad .party-hp .ph-item .ico { width: 12px; height: 12px; flex: none; }
+#tab-squad .party-hp .ph-name { flex: none; color: var(--text); font-weight: bold; font-size: 10.5px; }
+#tab-squad .party-hp .hpbar { flex: 1 1 auto; width: auto; min-width: 24px; height: 5px; }
+#tab-squad .party-hp .ph-num { font-size: 10.5px; white-space: nowrap; flex: none; }
+
+/* 最近 2~3 条紧凑战报 */
+.battle-log { display: flex; flex-direction: column; gap: 1px; margin-top: 1px; }
+.battle-log .bl-item {
+  font-family: var(--mono); font-size: 10.5px; line-height: 1.4; color: #a8a08c;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 0;
+}
+.battle-log .bl-item::before { content: "> "; color: var(--accent-dim); }
+.battle-log .bl-item.good { color: var(--ok); }
+.battle-log .bl-item.bad { color: var(--danger); }
+.battle-log .bl-item.warn { color: var(--warn); }
+.battle-log .bl-item.gold { color: var(--gold); }
+.battle-log .bl-item.purple { color: var(--purple); }
+.battle-log .bl-item.blue { color: var(--blue); }

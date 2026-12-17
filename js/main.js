@@ -14,6 +14,7 @@ import {
 import {
   selectZone, selectFloor, changeClass, syncSquad, ensureHp, estimateSquadHourly,
   tapZombie, claimAirdrop, tickAirdrop, spawnAirdrop, getAirdropView,
+  setFocusEnemyIndex, getFocusEnemyIndex, getCampDefenses,
 } from './engine/combat.js';
 import {
   equipItem, equipBest, dismantleItem, enhanceChip, setAutoDismantle, findItem, itemName,
@@ -379,6 +380,11 @@ function handleAction(action, payload = {}) {
       if (r.ok) { sfx('click'); invalidateEstimate(); }
       res = r; break;
     }
+    case 'focusTarget': {
+      const r = setFocusEnemyIndex(state, payload.index);
+      if (r.ok) sfx('click');
+      res = r; break;
+    }
     case 'claimAirdrop': {
       const r = claimAirdrop(state);
       if (r.ok) {
@@ -479,6 +485,7 @@ function boot() {
   });
   initRenderer({
     onAction: (action, payload) => handleAction(action, payload),
+    onViewChange: () => { if (state) updateScene(state); },
     openInbox: () => { if (state.events.inbox.length === 0) { sfx('click'); toast('📭 收件箱暂时没有未读电报', ''); } showInbox(); },
     openSettings: () => { sfx('click'); showSettings(); },
     toggleSound: () => {
@@ -578,6 +585,9 @@ function boot() {
       saveNow,
       tapZombie: () => handleAction('tapZombie'),
       claimAirdrop: () => handleAction('claimAirdrop'),
+      focusTarget: (index) => handleAction('focusTarget', { index }),
+      getFocusEnemyIndex: () => getFocusEnemyIndex(state),
+      getCampDefenses: () => getCampDefenses(state),
       spawnAirdrop: () => { const r = spawnAirdrop(state); updateScene(state); renderUI(state); return r; },
       getAirdrop: () => getAirdropView(state),
       stageDebug: () => getStageDebug(),

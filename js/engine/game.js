@@ -19,6 +19,7 @@ import {
 import {
   ensureHp, syncSquad, stepCombat, grantKillLoot, tapZombie, claimAirdrop,
   tickAirdrop, spawnAirdrop, getAirdropView,
+  setFocusEnemyIndex, getFocusEnemyIndex, getFocusTargetIndex, getCampDefenses,
 } from './combat.js';
 import { tickEvents, flushAutoEvents } from './events.js';
 
@@ -216,4 +217,5 @@ export function getTalentStateList(state) {
 export {
   CLASSES, getMods, getPhase, getRates, addResource, grantKillLoot, nextRandom,
   tapZombie, claimAirdrop, tickAirdrop, spawnAirdrop, getAirdropView,
+  setFocusEnemyIndex, getFocusEnemyIndex, getFocusTargetIndex, getCampDefenses,
 };
