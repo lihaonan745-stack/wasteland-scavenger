@@ -226,7 +226,7 @@ async function main() {
     check('补给详情默认折叠，主界面不再常驻 3 大长文卡与补给说明条', init.supplyOpen === false && init.supplyVisible === false && init.supplyLineVisible === false, JSON.stringify({ open: init.supplyOpen, cards: init.supplyVisible, line: init.supplyLineVisible }));
     check('常驻文字瘦身：bld-desc / job-desc / member-desc / tb-desc 全部移除', init.bldDesc === 0 && init.jobDesc === 0 && init.memberDesc === 0 && init.tbDesc === 0, JSON.stringify({ bld: init.bldDesc, job: init.jobDesc, member: init.memberDesc, tb: init.tbDesc }));
     check('资源卡微型状态色点（食/水/废料/幸存者；食水绿色充足）', init.resDots.length === 2 && init.resDots.every(c => c.includes('full')), init.resDots.join(' | '));
-    check('子标签结构：营地(建设/人力) + 小队(战况/队员)，默认 营地·建设', JSON.stringify(init.subtabBtns) === JSON.stringify(['camp:build', 'camp:workforce', 'squad:battle', 'squad:members']) && init.activePanel === 'camp' && JSON.stringify(init.activeSub) === JSON.stringify(['camp:build']), init.activeSub.join(','));
+    check('子标签结构：营地(建设/人力/协议/奇观) + 小队(战况/队员)，默认 营地·建设', JSON.stringify(init.subtabBtns) === JSON.stringify(['camp:build', 'camp:workforce', 'camp:protocol', 'camp:wonders', 'squad:battle', 'squad:members']) && init.activePanel === 'camp' && JSON.stringify(init.activeSub) === JSON.stringify(['camp:build']), init.activeSub.join(','));
     check('初始行动红点：建设/营地亮起，人力与其它隐藏', init.buildDot === false && init.campTabDot === false && init.workforceDot === true, JSON.stringify({ build: !init.buildDot, camp: !init.campTabDot, workforce: !init.workforceDot }));
     check('首屏无横向溢出 & 无 JS 异常/404', init.overflowX <= 1 && errors.length === 0, `overflowX=${init.overflowX}, errors=${errors.length}`);
     await capture('01-newgame-first-screen.png');

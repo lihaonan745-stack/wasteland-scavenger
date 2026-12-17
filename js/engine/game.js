@@ -14,7 +14,7 @@ import {
 } from './state.js';
 import {
   getMods, getPhase, getRates, canAfford, payCost, addResource, tickEconomy,
-  sumTechEffect, getTalent, hasTech, hasAuto,
+  sumTechEffect, getTalent, hasTech, hasAuto, getWonderBonuses,
 } from './economy.js';
 import { ensureHp, syncSquad, stepCombat, grantKillLoot } from './combat.js';
 import { tickEvents, flushAutoEvents } from './events.js';
@@ -158,7 +158,7 @@ export function calcDustGain(state) {
   const ark = state.buildings.ark || 0;
   const techBonus = Math.min(DUST_MAX_TECH_BONUS, Math.floor((state.runStats.techsResearched || 0) / DUST_TECH_DIVISOR));
   const base = DUST_BASE + DUST_PER_ZONE * state.progress.zonesCleared + DUST_PER_ARK * ark + techBonus;
-  const mult = 1 + DUST_ARK_MULT * ark;
+  const mult = (1 + DUST_ARK_MULT * ark) * getWonderBonuses(state).dustMult;
   return Math.max(1, Math.floor(base * mult));
 }
 

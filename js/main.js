@@ -6,6 +6,7 @@ import {
 } from './engine/state.js';
 import {
   getMods, buyBuilding, manualBoost, addJobCount, autoBalanceJobs, hasAuto, getRates, addResource,
+  recruitSurvivor, setCampMode, buyWonder,
 } from './engine/economy.js';
 import {
   tick, advanceState, researchTech, checkPrestige, calcDustGain, prestige, buyTalent, setRadioProtocol,
@@ -335,6 +336,42 @@ function handleAction(action, payload = {}) {
       else toast('协议切换失败', 'bad');
       res = r; break;
     }
+    case 'recruitSurvivor': {
+      const r = recruitSurvivor(state);
+      if (r.ok) {
+        sfx('good');
+        toast(`📻 广播招募成功：+1 幸存者（人口 ${state.survivors}，消耗食物 ${r.cost}）`, 'ok');
+      } else {
+        toast(r.reason || '食物不足，无法广播招募', 'bad');
+        sfx('error');
+      }
+      res = r; break;
+    }
+    case 'setCampMode': {
+      const r = setCampMode(state, payload.mode);
+      if (r.ok) {
+        const def = { normal: '标准', overdrive: '超频', eco: '节能' }[r.mode] || r.mode;
+        toast(`营地运转策略切换为「${def}」`, 'ok');
+        sfx('click');
+        invalidateEstimate();
+      } else {
+        toast(r.reason || '策略切换失败', 'bad');
+        sfx('error');
+      }
+      res = r; break;
+    }
+    case 'buyWonder': {
+      const r = buyWonder(state, payload.id);
+      if (r.ok) {
+        sfx('buy');
+        toast(`🏛️ ${r.name} ${r.lv === 1 ? '建成' : '升级'}：${r.level} 阶${r.maxed ? '（已满阶）' : ''}`, 'gold');
+        invalidateEstimate();
+      } else {
+        toast(r.reason || '奇观建造失败', 'bad');
+        sfx('error');
+      }
+      res = r; break;
+    }
     case 'resolveEvent': {
       const r = resolveEventChoice(state, payload.uid, payload.idx);
       r.remaining = state.events.inbox.length;
@@ -513,6 +550,8 @@ function boot() {
       refresh: () => { updateScene(state); renderUI(state); },
       unlockAllTabs: () => {
         state.unlockedTabs = ['camp', 'squad', 'gear', 'tech', 'prestige'];
+        if (!state.meta) state.meta = {};
+        state.meta.wondersUnlocked = true; // 同时解锁营地「奇观」子标签
         updateScene(state);
         renderUI(state);
         return state.unlockedTabs.slice();

@@ -5,39 +5,39 @@ export const RESOURCE_ORDER = ['food', 'water', 'scrap', 'survivors', 'power', '
 
 export const RESOURCES = {
   food: {
-    id: 'food', name: '食物', icon: '🥫', phase: 1, supply: true,
+    id: 'food', name: '食物', short: '食物', icon: '🥫', phase: 1, supply: true,
     desc: '幸存者的口粮。断供时营地降效 50% / 25%，但绝不会有人饿死。',
   },
   water: {
-    id: 'water', name: '净水', icon: '💧', phase: 1, supply: true,
+    id: 'water', name: '净水', short: '净水', icon: '💧', phase: 1, supply: true,
     desc: '饮用与冷却用水。断供同样只降效，不折损人口。',
   },
   scrap: {
-    id: 'scrap', name: '废料', icon: '⚙️', phase: 1, supply: false,
+    id: 'scrap', name: '废料', short: '废料', icon: '⚙️', phase: 1, supply: false,
     desc: '营地最硬的通货，几乎所有建筑都要吃它。',
   },
   survivors: {
-    id: 'survivors', name: '幸存者', icon: '🧍', phase: 1, supply: false, isCount: true,
+    id: 'survivors', name: '幸存者', short: '人口', icon: '🧍', phase: 1, supply: false, isCount: true,
     desc: '营地人口，可分配到农夫 / 取水员 / 拾荒工 / 技术员岗位。',
   },
   power: {
-    id: 'power', name: '电力', icon: '⚡', phase: 2, supply: true,
+    id: 'power', name: '电力', short: '电力', icon: '⚡', phase: 2, supply: true,
     desc: 'Phase 2 解锁。零件加工厂、科研站与战术整备室都要耗电。',
   },
   parts: {
-    id: 'parts', name: '精炼零件', icon: '🔩', phase: 2, supply: false,
+    id: 'parts', name: '精炼零件', short: '零件', icon: '🔩', phase: 2, supply: false,
     desc: 'Phase 2 解锁。进阶建筑、科技研究与芯片强化都离不开它。',
   },
   data: {
-    id: 'data', name: '科研数据', icon: '💾', phase: 3, supply: false,
+    id: 'data', name: '科研数据', short: '数据', icon: '💾', phase: 3, supply: false,
     desc: 'Phase 3 解锁。用于研究科技树的高级节点。',
   },
   chips: {
-    id: 'chips', name: '强化芯片', icon: '💠', phase: 3, supply: false,
+    id: 'chips', name: '强化芯片', short: '芯片', icon: '💠', phase: 3, supply: false,
     desc: 'Phase 3 解锁。拆解多余装备、战术整备室与小队战斗均可获得，用于芯片强化（+1~+10）。',
   },
   dust: {
-    id: 'dust', name: '辐尘核心', icon: '☢️', phase: 4, supply: false, meta: true,
+    id: 'dust', name: '辐尘核心', short: '辐尘', icon: '☢️', phase: 4, supply: false, meta: true,
     desc: '大迁徙局外货币。每点历史辐尘永久提升全局产出与小队战力；可在车队天赋树中消费。',
   },
 };

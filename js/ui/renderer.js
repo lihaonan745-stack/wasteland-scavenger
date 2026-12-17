@@ -12,11 +12,13 @@ import {
 import { TECH_BRANCHES, TECHS } from '../config/tech.js';
 import { RADIO_PROTOCOLS } from '../config/events.js';
 import { ACHIEVEMENTS } from '../config/achievements.js';
-import { JOBS, JOB_META, INVENTORY_CAP, ALL_TABS, autoUnlockedTabs } from '../engine/state.js';
+import { WONDERS, WONDER_MAP, CAMP_MODES, isWonderTabUnlocked } from '../config/wonders.js';
+import { JOBS, JOB_META, INVENTORY_CAP, ALL_TABS, MAX_SURVIVORS, autoUnlockedTabs } from '../engine/state.js';
 import { GOALS, goalProgress, goalDone, goalTitle, goalSelector, goalTab, goalSub } from '../config/goals.js';
 import {
   getMods, getRates, getPhase, getCampTier, getBuildingDisplayOutput, getJobDisplayOutput,
   quoteBuilding, hasAuto, idleSurvivors, totalAssigned, addResource,
+  getRecruitCost, canRecruitSurvivor, getWonderStateList,
 } from '../engine/economy.js';
 import { getMemberStats, getSquadStats, estimateSquadHourly, ensureHp } from '../engine/combat.js';
 import { checkPrestige, calcDustGain, getTalentStateList, getTechTreeState } from '../engine/game.js';
@@ -37,11 +39,12 @@ let els = {};
 let estCache = null;
 let estAt = 0;
 let estSig = '';
-const refs = { resources: {}, supplies: {}, cards: {}, jobs: {}, buildings: {}, squad: {}, zones: {}, floors: {}, enemies: [], partyHp: [], hourly: [], tech: {}, prestigeReq: [], talents: [], achievements: [] };
+const refs = { resources: {}, supplies: {}, cards: {}, jobs: {}, buildings: {}, squad: {}, zones: {}, floors: {}, enemies: [], partyHp: [], hourly: [], tech: {}, prestigeReq: [], talents: [], achievements: [], autoRows: {}, wonders: {} };
 let logLastEntry = null;
 let invSig = '';
 let memberGearSig = '';
 let lastInboxCount = -1;
+let wondersSubtabUnlocked = null;
 
 // ===== 增量更新基础工具 =====
 function setText(el, v) {
@@ -141,6 +144,19 @@ export function initRenderer(h) {
     autoBalanceHint: document.getElementById('auto-balance-hint'),
     jobsSub: document.getElementById('jobs-sub'),
     jobsList: document.getElementById('jobs-list'),
+    campProtocolPanel: document.querySelector('[data-subpanel="camp:protocol"]'),
+    campWondersPanel: document.querySelector('[data-subpanel="camp:wonders"]'),
+    recruitSub: document.getElementById('recruit-sub'),
+    recruitBtn: document.getElementById('btn-recruit'),
+    recruitHint: document.getElementById('recruit-cost-hint'),
+    campModeSwitch: document.getElementById('camp-mode-switch'),
+    campModeSub: document.getElementById('camp-mode-sub'),
+    autoSwitchList: document.getElementById('auto-switch-list'),
+    autoSub: document.getElementById('auto-sub'),
+    wondersSub: document.getElementById('wonders-sub'),
+    wondersList: document.getElementById('wonders-list'),
+    wondersSubtabBtn: document.querySelector('.subtab-btn[data-subtab="camp:wonders"]'),
+    wondersSubtabLabel: document.getElementById('wonders-subtab-label'),
     buySwitch: document.getElementById('buy-switch'),
     buildingsList: document.getElementById('buildings-list'),
     logList: document.getElementById('log-list'),
@@ -186,6 +202,8 @@ export function initRenderer(h) {
   buildResourceBar();
   buildSupplyLine();
   buildCamp();
+  buildProtocol();
+  buildWonders();
   buildSquad();
   buildGear();
   buildTech();
@@ -203,11 +221,12 @@ export function initRenderer(h) {
 function buildResourceBar() {
   for (const key of RESOURCE_ORDER) {
     const meta = RESOURCES[key];
-    const cell = make('div', 'res');
+    const cell = make('div', `res res-color-${key}`);
     cell.dataset.res = key;
     const head = make('div', 'res-head');
     head.appendChild(svgIcon(`res_${key}`, 'res-ico'));
-    head.appendChild(make('span', 'res-lbl', meta.name));
+    // 2 字中文短名常驻（不再因 4~5 格宽度隐藏）；保留 res-lbl 兼容旧样式，新增 res-name 钩子
+    head.appendChild(make('span', 'res-lbl res-name', meta.short || meta.name));
     const dot = (key === 'food' || key === 'water' || key === 'power') ? make('span', 'res-dot') : null;
     if (dot) head.appendChild(dot);
     cell.tabIndex = 0;
@@ -272,7 +291,7 @@ function renderResources(state, rates, mods) {
     setText(r.val, val);
     setText(r.rate, rateTxt);
     setClass(r.rate, rateCls);
-    let cls = 'res';
+    let cls = `res res-color-${key}`;
     if (meta.meta) cls += ' meta';
     if (key === 'food' || key === 'water' || key === 'power') {
       const powerOn = key !== 'power' || rates.tiers.powerActive;
@@ -397,7 +416,8 @@ function buildCamp() {
     const cost = make('div', 'bld-cost', '');
     const parts = {};
     for (const k of Object.keys(def.costBase)) {
-      const sp = make('span', '', '');
+      const sp = make('span', `res-color-${k}`);
+      sp.dataset.res = k;
       sp.appendChild(svgIcon(`res_${k}`));
       const b = make('b', '', '0');
       sp.appendChild(b);
@@ -538,7 +558,7 @@ function renderCamp(state, mods, rates) {
       const have = state.resources[k] || 0;
       setText(part.b, fmtNumPlain(need));
       const lack = have + 1e-9 < need;
-      setClass(part.sp, lack ? 'lack' : 'have');
+      setClass(part.sp, `res-color-${k} ${lack ? 'lack' : 'have'}`);
     }
     let btnLabel;
     if (mode === 'x10') btnLabel = `升级 ×10${q.affordable ? '' : ' ✕'}`;
@@ -607,6 +627,182 @@ function renderLog(state) {
   while (els.logList.childNodes.length > 40) els.logList.removeChild(els.logList.firstChild);
   els.logList.scrollTop = els.logList.scrollHeight;
   logLastEntry = last;
+}
+
+// ===== v3.3 营地「协议」：广播招募 / 运转策略 / 自动化总控 / 营地日志 =====
+const AUTO_ROWS = [
+  { id: 'autoFarm', name: '自动抢收', techTag: '温室自动耕种', altTag: '先驱视野' },
+  { id: 'autoBalance', name: '自动均衡', techTag: '自动均衡人力', altTag: '先驱视野' },
+  { id: 'autoDismantle', name: '装备自动分解', techTag: '自动分解协议' },
+  { id: 'autoAdvance', name: '小队自动推进', techTag: '自动推进', altTag: '先驱视野' },
+  { id: 'radioAI', name: '无线电 AI 协议', techTag: '无线电自动协议' },
+];
+
+function buildProtocol() {
+  if (!els.autoSwitchList) return;
+  refs.autoRows = {};
+  for (const item of AUTO_ROWS) {
+    const row = make('div', 'auto-row');
+    row.dataset.auto = item.id;
+    const name = make('span', 'auto-name', item.name);
+    const status = make('span', 'auto-status', '未解锁');
+    const tag = make('span', 'auto-tag', '');
+    row.append(name, status, tag);
+    els.autoSwitchList.appendChild(row);
+    refs.autoRows[item.id] = { row, name, status, tag };
+  }
+}
+
+function renderProtocol(state, mods) {
+  // 广播招募
+  const cost = getRecruitCost(state);
+  const maxedPop = (state.survivors || 0) >= MAX_SURVIVORS;
+  const affordable = canRecruitSurvivor(state);
+  setText(els.recruitSub, `人口 ${state.survivors}/${MAX_SURVIVORS}`);
+  setText(els.recruitHint, maxedPop ? '人口已达上限 10 人' : `消耗食物 ${cost} · 立即 +1 名幸存者（保底不死人）`);
+  setText(els.recruitBtn, maxedPop ? '人口已满' : `广播招募（食物 ${cost}）`);
+  setDisabled(els.recruitBtn, !affordable);
+  setDataset(els.recruitBtn, 'cost', String(cost));
+  setClass(els.recruitBtn, `btn primary small${affordable ? '' : ' lack'}`);
+
+  // 运转策略（3 档单选）
+  const mode = CAMP_MODES[state.campMode] ? state.campMode : 'normal';
+  const modeDef = CAMP_MODES[mode];
+  if (els.campModeSwitch) {
+    for (const btn of els.campModeSwitch.querySelectorAll('[data-camp-mode]')) {
+      const on = btn.dataset.campMode === mode;
+      if (btn.__on !== on) {
+        btn.__on = on;
+        btn.classList.toggle('on', on);
+        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+      }
+    }
+  }
+  setText(els.campModeSub, `${modeDef.name} · 产出×${modeDef.prod} · 消耗×${modeDef.consume}`);
+
+  // 自动化总控（集中展示 5 项；未解锁显示对应科技短标签）
+  let unlockedCount = 0;
+  const setRow = (id, unlocked, statusText, tagText) => {
+    const ref = refs.autoRows[id];
+    if (!ref) return;
+    if (unlocked) unlockedCount++;
+    setClass(ref.row, 'auto-row' + (unlocked ? ' on' : ' locked'));
+    setText(ref.status, unlocked ? statusText : '未解锁');
+    setText(ref.tag, unlocked ? '' : tagText);
+  };
+  const lockedTag = (item) => {
+    const tags = [`科技「${item.techTag}」`];
+    if (item.altTag) tags.push(`天赋「${item.altTag}」`);
+    return tags.join(' / ');
+  };
+  setRow('autoFarm', !!mods.autoFarm, '已解锁 · 自动托管 ×1.5', lockedTag(AUTO_ROWS[0]));
+  setRow('autoBalance', !!mods.autoBalance, '已解锁 · 一键按瓶颈均衡', lockedTag(AUTO_ROWS[1]));
+  const adOn = !!(state.settings?.autoDismantle && state.settings.autoDismantle[2]);
+  setRow('autoDismantle', !!mods.autoDismantle, `已解锁 · 蓝装自动分解${adOn ? ' 开' : ' 关'}`, lockedTag(AUTO_ROWS[2]));
+  const advOn = state.settings?.autoAdvance !== false;
+  setRow('autoAdvance', !!mods.autoAdvance, `已解锁 · 自动推进${advOn ? ' 开' : ' 关'}`, lockedTag(AUTO_ROWS[3]));
+  const proto = RADIO_PROTOCOLS[state.settings?.radioProtocol] || RADIO_PROTOCOLS.balanced;
+  setRow('radioAI', !!mods.radioAI, `已解锁 · ${proto.name}`, lockedTag(AUTO_ROWS[4]));
+  if (els.autoSub) setText(els.autoSub, `${unlockedCount}/${AUTO_ROWS.length} 已解锁`);
+
+  // 营地日志增量追加（保持原 #log-list 容器）
+  renderLog(state);
+}
+
+// ===== v3.3 营地「奇观」：3 座 5 阶大型长线工程 =====
+function buildWonders() {
+  if (!els.wondersList) return;
+  refs.wonders = {};
+  for (const def of WONDERS) {
+    const card = make('div', 'wonder-card');
+    card.dataset.wonder = def.id;
+    const head = make('div', 'wonder-head');
+    const iconBox = make('span', 'wonder-ico');
+    iconBox.appendChild(svgIcon(def.icon || 'star'));
+    const title = make('div', 'wonder-title');
+    const name = make('div', 'wonder-name', def.name);
+    const lv = make('div', 'wonder-lv', `0 / ${def.maxLv} 阶`);
+    title.append(name, lv);
+    const phase = make('span', 'wonder-phase', `Phase ${def.phase}`);
+    head.append(iconBox, title, phase);
+    const bar = make('div', 'wonder-progress');
+    const fill = make('i', '');
+    bar.appendChild(fill);
+    const cur = make('div', 'wonder-cur', '');
+    const next = make('div', 'wonder-next', '');
+    const foot = make('div', 'wonder-foot');
+    const cost = make('div', 'wonder-cost');
+    const parts = {};
+    for (const k of Object.keys(def.costBase)) {
+      const sp = make('span', `res-color-${k}`);
+      sp.dataset.res = k;
+      sp.appendChild(svgIcon(`res_${k}`));
+      const b = make('b', '', '0');
+      sp.appendChild(b);
+      cost.appendChild(sp);
+      if (Object.keys(parts).length) cost.appendChild(document.createTextNode(' '));
+      parts[k] = { sp, b };
+    }
+    const btn = make('button', 'btn small wonder-buy', '建造');
+    btn.type = 'button';
+    btn.dataset.action = 'buyWonder';
+    btn.dataset.id = def.id;
+    foot.append(cost, btn);
+    card.append(head, bar, cur, next, foot);
+    card.title = def.desc;
+    els.wondersList.appendChild(card);
+    refs.wonders[def.id] = { card, iconBox, name, lv, phase, fill, cur, next, cost, parts, btn };
+  }
+}
+
+function renderWonders(state, mods) {
+  if (!els.wondersList) return;
+  const list = getWonderStateList(state);
+  let built = 0, lvSum = 0, maxSum = 0;
+  for (const item of list) {
+    const ref = refs.wonders[item.id];
+    if (!ref) continue;
+    const def = item.def;
+    built += item.lv > 0 ? 1 : 0;
+    lvSum += item.lv;
+    maxSum += item.maxLv;
+    let cls = 'wonder-card';
+    if (!item.available) cls += ' locked';
+    if (item.maxed) cls += ' maxed';
+    setClass(ref.card, cls);
+    setText(ref.lv, `${item.lv} / ${item.maxLv} 阶`);
+    setText(ref.phase, `Phase ${def.phase}`);
+    setStyle(ref.fill, 'width', `${item.maxLv > 0 ? Math.round((item.lv / item.maxLv) * 100) : 0}%`);
+    setText(ref.cur, item.currentText);
+    setText(ref.next, item.nextText);
+    for (const k of Object.keys(ref.parts)) {
+      const part = ref.parts[k];
+      const need = item.maxed ? 0 : (item.cost[k] || 0);
+      const have = state.resources[k] || 0;
+      setText(part.b, item.maxed ? '—' : fmtNumPlain(need));
+      const lack = !item.maxed && (have + 1e-9 < need);
+      setClass(part.sp, `res-color-${k} ${lack ? 'lack' : 'have'}`);
+    }
+    if (!item.available) {
+      setText(ref.btn, `🔒 Phase ${def.phase} 解锁`);
+      setDisabled(ref.btn, true);
+      setClass(ref.btn, 'btn small wonder-buy locked');
+    } else if (item.maxed) {
+      setText(ref.btn, '已满阶');
+      setDisabled(ref.btn, true);
+      setClass(ref.btn, 'btn small wonder-buy maxed');
+    } else if (item.affordable) {
+      setText(ref.btn, item.lv === 0 ? '建造' : `升至 ${item.lv + 1} 阶`);
+      setDisabled(ref.btn, false);
+      setClass(ref.btn, 'btn small wonder-buy primary');
+    } else {
+      setText(ref.btn, '资源不足');
+      setDisabled(ref.btn, true);
+      setClass(ref.btn, 'btn small wonder-buy');
+    }
+  }
+  setText(els.wondersSub, `已建 ${built}/3 座 · ${lvSum}/${maxSum} 阶`);
+  renderLog(state);
 }
 
 // ===== 小队 Tab =====
@@ -1198,7 +1394,8 @@ function buildTech() {
       cost.appendChild(document.createTextNode('费用 '));
       const parts = {};
       for (const k of Object.keys(t.cost)) {
-        const sp = make('span', '');
+        const sp = make('span', `res-color-${k}`);
+        sp.dataset.res = k;
         sp.appendChild(svgIcon(`res_${k}`));
         sp.appendChild(document.createTextNode((RESOURCES[k]?.name || k) + ' '));
         const b = make('b', '', String(t.cost[k]));
@@ -1237,7 +1434,7 @@ function renderTech(state) {
       for (const k of Object.keys(ref.parts)) {
         const have = state.resources[k] || 0;
         const ok = item.researched || have + 1e-9 >= def.cost[k];
-        setClass(ref.parts[k].sp, ok ? '' : 'lack');
+        setClass(ref.parts[k].sp, `res-color-${k}${ok ? '' : ' lack'}`);
       }
       if (item.researched) {
         setText(ref.btn, '✔ 已研究');
@@ -1486,13 +1683,40 @@ function applySubTabs() {
 }
 
 function switchSubTab(key) {
-  if (!key || !key.includes(':')) return;
+  if (!key || !key.includes(':')) return false;
   const tab = key.split(':')[0];
-  if (tab !== 'camp' && tab !== 'squad') return;
+  if (tab !== 'camp' && tab !== 'squad') return false;
+  if (key === 'camp:wonders' && lastState && !isWonderTabUnlocked(lastState)) {
+    toast('建成风能电站进入 Phase 2 后解锁大型奇观工程', '');
+    return false;
+  }
   activeSub[tab] = key;
   applySubTabs();
   if (els.panelHost) els.panelHost.scrollTop = 0;
   if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' });
+  return true;
+}
+
+// v3.3 营地「奇观」子标签渐进解锁（Phase 2 / 历史辐尘 > 0 / 已建过奇观）
+function syncCampSubtabUnlocks(state) {
+  const unlocked = isWonderTabUnlocked(state);
+  if (unlocked && state.meta && !state.meta.wondersUnlocked) state.meta.wondersUnlocked = true;
+  if (wondersSubtabUnlocked === null) {
+    wondersSubtabUnlocked = unlocked;
+    if (unlocked) toast('新营地子标签解锁：奇观', 'good');
+  } else if (unlocked && !wondersSubtabUnlocked) {
+    wondersSubtabUnlocked = true;
+    toast('新营地子标签解锁：奇观', 'good');
+  } else if (!unlocked) {
+    wondersSubtabUnlocked = false;
+  }
+  if (els.wondersSubtabLabel) setText(els.wondersSubtabLabel, unlocked ? '奇观' : '🔒 奇观');
+  if (els.wondersSubtabBtn) {
+    const cls = `subtab-btn${unlocked ? '' : ' locked'}${activeSub.camp === 'camp:wonders' ? ' on' : ''}`;
+    if (els.wondersSubtabBtn.__c !== cls) { els.wondersSubtabBtn.__c = cls; els.wondersSubtabBtn.className = cls; }
+    setAttr(els.wondersSubtabBtn, 'aria-disabled', unlocked ? 'false' : 'true');
+  }
+  if (!unlocked && activeSub.camp === 'camp:wonders') activeSub.camp = 'camp:build';
 }
 
 // ===== v3.1 页签渐进解锁 + 行动红点 =====
@@ -1549,9 +1773,18 @@ function renderDots(state, mods) {
     dotPrestige = checkPrestige(state).eligible || getTalentStateList(state).some(t => !t.maxed && t.affordable);
   } catch (e) { dotPrestige = false; }
   const dotGear = hasBetterInventoryGear(state, mods);
+  const dotProtocol = canRecruitSurvivor(state);
+  let dotWonders = false;
+  try {
+    if (isWonderTabUnlocked(state)) {
+      dotWonders = getWonderStateList(state).some(w => w.available && !w.maxed && w.affordable);
+    }
+  } catch (e) { dotWonders = false; }
   const dots = {
     build: dotBuild,
     workforce: dotWorkforce,
+    protocol: dotProtocol,
+    wonders: dotWonders,
     battle: dotBattle,
     camp: dotBuild || dotWorkforce,
     squad: dotBattle,
@@ -1615,10 +1848,13 @@ export function render(state) {
   const mods = getMods(state);
   const rates = getRates(state, mods);
   syncTabUnlocks(state);
+  syncCampSubtabUnlocks(state);
   renderTopbar(state);
   renderGoal(state);
   renderResources(state, rates, mods);
   renderCamp(state, mods, rates);
+  renderProtocol(state, mods);
+  renderWonders(state, mods);
   renderSquad(state, mods, rates);
   renderGear(state, mods);
   renderTech(state);
@@ -1692,6 +1928,30 @@ function bindEvents() {
   });
   // 一键均衡（成功/失败提示统一由 main.js 的 handleAction 发出，避免双 Toast）
   els.btnAutoBalance.addEventListener('click', () => { action('autoBalance', {}); });
+  // 协议面板：广播招募 / 运转策略（事件委托，增量更新）
+  if (els.campProtocolPanel) {
+    els.campProtocolPanel.addEventListener('click', (e) => {
+      const modeBtn = e.target.closest('button[data-camp-mode]');
+      if (modeBtn) {
+        if (modeBtn.disabled) return;
+        action('setCampMode', { mode: modeBtn.dataset.campMode });
+        return;
+      }
+      const recruitBtn = e.target.closest('button[data-action="recruitSurvivor"]');
+      if (recruitBtn) {
+        if (recruitBtn.disabled) return;
+        action('recruitSurvivor', {});
+      }
+    });
+  }
+  // 奇观面板：建造 / 升级（事件委托，卡片只创建一次）
+  if (els.wondersList) {
+    els.wondersList.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-action="buyWonder"]');
+      if (!btn || btn.disabled) return;
+      action('buyWonder', { id: btn.dataset.id });
+    });
+  }
   // 建筑列表委托（买 / 抢收），提示统一由 main.js 发出
   els.buildingsList.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-action]');

@@ -36,6 +36,16 @@
   --blue: #6bb4f0;
   --purple: #b98cf5;
   --gold: #f0b93d;
+  /* ── v3.3 九大资源语义色（资源卡与费用图标共用钩子） ── */
+  --res-food: #eab354;
+  --res-water: #4fc3f7;
+  --res-scrap: #d98a4a;
+  --res-survivors: #e8e0cc;
+  --res-chips: #5ec8ff;
+  --res-power: #f6d34a;
+  --res-parts: #8fb4c9;
+  --res-data: #a78bfa;
+  --res-dust: #8de05a;
   /* 实体按键三色：暖琥珀 / 锈铜 / 军绿 */
   --key-amber-a: #f8bb58;
   --key-amber-b: #de8f2c;
@@ -440,8 +450,28 @@ body {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04);
 }
 .res .res-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.res .res-ico { color: var(--text-soft); width: 13px; height: 13px; }
-.res .res-lbl { font-family: var(--mono); font-size: 10.5px; color: var(--dim); letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.res .res-ico { color: var(--res-color, var(--text-soft)); width: 13px; height: 13px; }
+.res .res-lbl, .res .res-name { font-family: var(--mono); font-size: 10.5px; color: var(--res-color, var(--dim)); letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* v3.3 语义色钩子：资源卡 / 建筑费用小图标 */
+.res-color-food { --res-color: var(--res-food); }
+.res-color-water { --res-color: var(--res-water); }
+.res-color-scrap { --res-color: var(--res-scrap); }
+.res-color-survivors { --res-color: var(--res-survivors); }
+.res-color-power { --res-color: var(--res-power); }
+.res-color-parts { --res-color: var(--res-parts); }
+.res-color-data { --res-color: var(--res-data); }
+.res-color-chips { --res-color: var(--res-chips); }
+.res-color-dust { --res-color: var(--res-dust); }
+.res-color-food .ico { color: var(--res-food); }
+.res-color-water .ico { color: var(--res-water); }
+.res-color-scrap .ico { color: var(--res-scrap); }
+.res-color-survivors .ico { color: var(--res-survivors); }
+.res-color-power .ico { color: var(--res-power); }
+.res-color-parts .ico { color: var(--res-parts); }
+.res-color-data .ico { color: var(--res-data); }
+.res-color-chips .ico { color: var(--res-chips); }
+.res-color-dust .ico { color: var(--res-dust); }
+.bld-cost .lack .ico, .wonder-cost .lack .ico, .tech-card .tc-cost .lack .ico { color: var(--danger); }
 .res .res-val {
   font-family: var(--mono); font-size: 15px; font-weight: bold; line-height: 1.2;
   font-variant-numeric: tabular-nums; color: var(--text);
@@ -455,9 +485,9 @@ body {
 .res.meta { border-color: var(--accent-dim); background: rgba(232, 163, 61, .07); }
 .res.meta .res-val { color: var(--accent); }
 .res.meta .res-ico { color: var(--accent); }
-/* 窄单元格：只留图标（容器查询而非视口查询） */
+/* v3.3：窄单元格同样常驻 2 字中文名，不再隐藏 .res-name/.res-lbl */
 @container rescell (inline-size < 74px) {
-  .res .res-lbl { display: none; }
+  .res .res-name, .res .res-lbl { font-size: 9.5px; letter-spacing: 0; }
   .res .res-val { font-size: 14px; }
 }
 /* 宽单元格（1~3 列布局）：压缩成两行数据带（图标+名称 / 数值+速率），零截断且节省首屏高度 */
@@ -1308,6 +1338,62 @@ dialog.modal-box::backdrop { background: rgba(4, 5, 7, .82); overflow: hidden; o
   background: var(--danger); box-shadow: none; flex: none;
 }
 .subpanel { display: flex; flex-direction: column; gap: var(--gap); }
+.subtab-btn.locked { color: var(--dim); opacity: .72; }
+.subtab-btn { gap: 4px; }
+.subtab-btn .subtab-label { white-space: nowrap; }
+
+/* ===== v3.3 协议页：招募 / 运转策略 / 自动化总控 ===== */
+.camp-mode-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.camp-mode-btn {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 48px; padding: 5px 3px; min-width: 0;
+  background: var(--panel2); color: var(--text-soft); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  box-shadow: var(--bevel); font-family: var(--sans);
+}
+.camp-mode-btn .cm-name { font-family: var(--mono); font-size: 12px; font-weight: 700; }
+.camp-mode-btn .cm-sub { font-size: 10px; color: var(--dim); line-height: 1.25; text-align: center; }
+.camp-mode-btn.on { border-color: var(--accent); color: var(--accent-hi); background: rgba(232, 163, 61, .12); }
+.camp-mode-btn.on .cm-sub { color: var(--accent-soft); }
+.auto-switch-list { display: flex; flex-direction: column; gap: 5px; }
+.auto-row {
+  display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap;
+  background: var(--panel2); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 6px 8px; font-size: 11px;
+}
+.auto-row .auto-name { font-weight: 700; color: var(--text); white-space: nowrap; }
+.auto-row .auto-status { font-family: var(--mono); font-size: 10.5px; color: var(--dim); margin-left: auto; }
+.auto-row.on .auto-status { color: var(--ok); }
+.auto-row .auto-tag { flex: 1 0 100%; font-size: 10.5px; color: var(--dim); }
+.auto-row.locked { opacity: .72; }
+
+/* ===== v3.3 奇观页：3 座 5 阶长线工程卡片 ===== */
+.wonders-list { display: flex; flex-direction: column; gap: var(--gap); }
+.wonder-card {
+  background: var(--panel2); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 9px; display: flex; flex-direction: column; gap: 6px;
+  box-shadow: var(--card-shadow);
+}
+.wonder-card.locked { opacity: .68; }
+.wonder-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wonder-ico {
+  width: 32px; height: 32px; flex: none; display: grid; place-items: center;
+  color: var(--accent-hi); background: var(--panel3); border: 1px solid var(--line); border-radius: 3px;
+}
+.wonder-ico .ico { width: 18px; height: 18px; }
+.wonder-title { flex: 1; min-width: 0; }
+.wonder-name { font-size: 13.5px; font-weight: 700; color: var(--title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wonder-lv { font-family: var(--mono); font-size: 10.5px; color: var(--accent); margin-top: 1px; }
+.wonder-phase { font-family: var(--mono); font-size: 10px; color: var(--dim); border: 1px solid var(--line); border-radius: 2px; padding: 1px 5px; white-space: nowrap; }
+.wonder-progress { height: 6px; background: #0c0d0b; border: 1px solid var(--line); border-radius: 2px; overflow: hidden; }
+.wonder-progress > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent-deep), var(--accent)); transition: width .18s; }
+.wonder-cur { font-size: 11px; color: var(--text-soft); line-height: 1.5; }
+.wonder-next { font-size: 10.5px; color: var(--dim); line-height: 1.5; }
+.wonder-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.wonder-cost { font-family: var(--mono); font-size: 10.5px; color: var(--text-soft); display: flex; flex-wrap: wrap; gap: 2px 4px; align-items: center; }
+.wonder-cost span { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.wonder-cost .ico { width: 11px; height: 11px; }
+.wonder-cost .lack { color: var(--danger); }
+.wonder-buy { white-space: nowrap; min-width: 70px; }
 
 /* ===== 底部主 Tab：flex 自适应可见数量（渐进解锁） ===== */
 .tabbar { display: flex; }

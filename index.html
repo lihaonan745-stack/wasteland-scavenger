@@ -216,8 +216,10 @@
     <main id="panel-host" class="panel-host">
       <section id="tab-camp" class="tab-panel" data-tab="camp" aria-label="营地">
         <div class="subtabs" role="tablist" aria-label="营地视图">
-          <button type="button" class="subtab-btn on" role="tab" aria-selected="true" data-subtab="camp:build"><span class="ico-slot" data-icon="hammer"></span><span>建设</span><span class="tab-dot subtab-dot" data-dot="build" hidden></span></button>
-          <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-subtab="camp:workforce"><span class="ico-slot" data-icon="people"></span><span>人力</span><span class="tab-dot subtab-dot" data-dot="workforce" hidden></span></button>
+          <button type="button" class="subtab-btn on" role="tab" aria-selected="true" data-subtab="camp:build"><span class="ico-slot" data-icon="hammer"></span><span class="subtab-label">建设</span><span class="tab-dot subtab-dot" data-dot="build" hidden></span></button>
+          <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-subtab="camp:workforce"><span class="ico-slot" data-icon="people"></span><span class="subtab-label">人力</span><span class="tab-dot subtab-dot" data-dot="workforce" hidden></span></button>
+          <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-subtab="camp:protocol"><span class="ico-slot" data-icon="scale"></span><span class="subtab-label">协议</span><span class="tab-dot subtab-dot" data-dot="protocol" hidden></span></button>
+          <button type="button" class="subtab-btn locked" role="tab" aria-selected="false" data-subtab="camp:wonders"><span class="ico-slot" data-icon="star"></span><span class="subtab-label" id="wonders-subtab-label">🔒 奇观</span><span class="tab-dot subtab-dot" data-dot="wonders" hidden></span></button>
         </div>
 
         <div class="subpanel" data-subpanel="camp:build" role="tabpanel">
@@ -232,10 +234,6 @@
             </div>
             <div id="buildings-list" class="buildings"></div>
           </div>
-          <div class="panel">
-            <div class="panel-title"><span><span class="ico-slot" data-icon="terminal"></span>营地日志</span><span class="panel-sub">最近 40 条</span></div>
-            <div id="log-list" class="log" aria-live="polite"></div>
-          </div>
         </div>
 
         <div class="subpanel" data-subpanel="camp:workforce" role="tabpanel" hidden>
@@ -247,6 +245,41 @@
               <span class="hint" id="auto-balance-hint"></span>
             </div>
           </div>
+        </div>
+
+        <div class="subpanel" data-subpanel="camp:protocol" role="tabpanel" hidden>
+          <div class="panel" id="panel-recruit">
+            <div class="panel-title"><span><span class="ico-slot" data-icon="inbox"></span>广播招募幸存者</span><span class="panel-sub" id="recruit-sub">人口 4/10</span></div>
+            <p class="hint" id="recruit-desc">消耗食物向废土广播招募 1 名幸存者，费用随当前人口温和增长（base × rate^(人口-4)），绝不折损现有人口。</p>
+            <div class="camp-actions">
+              <button id="btn-recruit" class="btn primary small" type="button" data-action="recruitSurvivor">广播招募</button>
+              <span class="hint" id="recruit-cost-hint"></span>
+            </div>
+          </div>
+          <div class="panel" id="panel-camp-mode">
+            <div class="panel-title"><span><span class="ico-slot" data-icon="scale"></span>营地运转策略</span><span class="panel-sub" id="camp-mode-sub">标准</span></div>
+            <div class="camp-mode-switch" id="camp-mode-switch" role="radiogroup" aria-label="营地运转策略">
+              <button type="button" class="camp-mode-btn on" role="radio" aria-checked="true" data-camp-mode="normal"><span class="cm-name">标准</span><span class="cm-sub">产出 100% · 消耗 100%</span></button>
+              <button type="button" class="camp-mode-btn" role="radio" aria-checked="false" data-camp-mode="overdrive"><span class="cm-name">超频</span><span class="cm-sub">产出 +35% · 消耗 +25%</span></button>
+              <button type="button" class="camp-mode-btn" role="radio" aria-checked="false" data-camp-mode="eco"><span class="cm-name">节能</span><span class="cm-sub">产出 -15% · 消耗 -30%</span></button>
+            </div>
+          </div>
+          <div class="panel" id="panel-auto">
+            <div class="panel-title"><span><span class="ico-slot" data-icon="scan"></span>自动化总控</span><span class="panel-sub" id="auto-sub">0/5 已解锁</span></div>
+            <div id="auto-switch-list" class="auto-switch-list"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-title"><span><span class="ico-slot" data-icon="terminal"></span>营地日志</span><span class="panel-sub">最近 40 条</span></div>
+            <div id="log-list" class="log" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <div class="subpanel" data-subpanel="camp:wonders" role="tabpanel" hidden>
+          <div class="panel">
+            <div class="panel-title"><span><span class="ico-slot" data-icon="star"></span>大型奇观工程</span><span class="panel-sub" id="wonders-sub">Phase 2 起解锁</span></div>
+            <p class="hint" id="wonders-hint">3 座奇观各 5 阶：本轮阶数生效，大迁徙后重置；历史最高阶记入图鉴里程碑。</p>
+          </div>
+          <div id="wonders-list" class="wonders-list"></div>
         </div>
       </section>
 

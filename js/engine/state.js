@@ -2,6 +2,7 @@
 // 本文件零 DOM 依赖，可直接在 Node.js 中导入
 
 import { GOALS, advanceOldSaveGoals } from '../config/goals.js';
+import { WONDER_IDS, WONDER_MAP, CAMP_MODE_IDS } from '../config/wonders.js';
 
 export const GAME_VERSION = 3;
 export const ALL_TABS = ['camp', 'squad', 'gear', 'tech', 'prestige'];
@@ -34,6 +35,9 @@ function defaultState(now) {
     survivors: BASE_SURVIVORS,
     jobs: { farmer: 2, water: 1, scavenger: 1, technician: 0 },
     buildings: { greenhouse: 0, well: 0, scrapyard: 0, wind: 0, partsFactory: 0, research: 0, tactical: 0, ark: 0 },
+    // v3.3 大型奇观工程（本轮生效，迁徙重置）与营地运转策略
+    wonders: { water_tower: 0, fusion_grid: 0, orbital_beacon: 0 },
+    campMode: 'normal',
     techs: [],
     boostCd: { greenhouse: 0, well: 0 },
     buffs: [],
@@ -72,6 +76,9 @@ function defaultState(now) {
     meta: {
       dustEarned: 0, talents: {}, achievements: {}, codex: { zones: {}, items: {}, bestQuality: 0 },
       veteranGift: false, legacyKeyFound: false,
+      // v3.3：奇观历史最高阶里程碑与奇观子标签解锁标记（跨迁徙保留）
+      wondersBest: { water_tower: 0, fusion_grid: 0, orbital_beacon: 0 },
+      wondersUnlocked: false,
     },
     prestigeCount: 0,
     runStartedAt: now,
@@ -110,6 +117,16 @@ export function createRunState(prev, now = Date.now()) {
   fresh.rngState = ((prev.rngState || now) + 0x6D2B79F5) >>> 0;
   fresh.settings = JSON.parse(JSON.stringify(prev.settings || fresh.settings));
   fresh.meta = JSON.parse(JSON.stringify(prev.meta || fresh.meta));
+  // 记录本轮奇观最高阶到图鉴里程碑；新的一轮奇观阶数重置为 0、策略回到标准
+  if (!fresh.meta.wondersBest || typeof fresh.meta.wondersBest !== 'object') fresh.meta.wondersBest = {};
+  for (const id of WONDER_IDS) {
+    const prevBest = prev.meta?.wondersBest?.[id] || 0;
+    const prevNow = prev.wonders?.[id] || 0;
+    fresh.meta.wondersBest[id] = Math.max(fresh.meta.wondersBest[id] || 0, prevBest, prevNow);
+  }
+  if ((prev.meta?.wondersUnlocked) || WONDER_IDS.some(id => (fresh.meta.wondersBest[id] || 0) > 0)) fresh.meta.wondersUnlocked = true;
+  fresh.wonders = { water_tower: 0, fusion_grid: 0, orbital_beacon: 0 };
+  fresh.campMode = 'normal';
   fresh.stats = JSON.parse(JSON.stringify(prev.stats || fresh.stats));
   fresh.prestigeCount = (prev.prestigeCount || 0) + 1;
   fresh.resources.dust = prev.resources?.dust || 0;
@@ -216,6 +233,14 @@ export function normalizeState(raw, now = Date.now()) {
 
   const rb = raw.buildings || {};
   for (const k of Object.keys(s.buildings)) s.buildings[k] = int(rb[k], 0, 0, 100000);
+
+  // v3.3 老档缺少 wonders / campMode 时平滑补齐默认值（0 阶 / 标准）
+  const rw = raw.wonders && typeof raw.wonders === 'object' ? raw.wonders : {};
+  for (const id of WONDER_IDS) {
+    const maxLv = WONDER_MAP[id]?.maxLv || 5;
+    s.wonders[id] = int(rw[id], 0, 0, maxLv);
+  }
+  s.campMode = CAMP_MODE_IDS.includes(raw.campMode) ? raw.campMode : 'normal';
 
   const techs = Array.isArray(raw.techs) ? raw.techs.filter(x => typeof x === 'string') : [];
   s.techs = [...new Set(techs)];
@@ -337,6 +362,10 @@ export function normalizeState(raw, now = Date.now()) {
   };
   s.meta.veteranGift = !!rm.veteranGift;
   s.meta.legacyKeyFound = !!rm.legacyKeyFound;
+  s.meta.wondersBest = {};
+  const rwb = rm.wondersBest && typeof rm.wondersBest === 'object' ? rm.wondersBest : {};
+  for (const id of WONDER_IDS) s.meta.wondersBest[id] = int(rwb[id], 0, 0, WONDER_MAP[id]?.maxLv || 5);
+  s.meta.wondersUnlocked = !!rm.wondersUnlocked;
 
   s.prestigeCount = int(raw.prestigeCount, 0, 0, 1e6);
   s.runStartedAt = num(raw.runStartedAt, s.createdAt, 0, now + 86400000 * 3650);

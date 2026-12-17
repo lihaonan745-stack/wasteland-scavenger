@@ -10,7 +10,11 @@ import { BASE_OFFLINE_CAP_HOURS, BASE_OFFLINE_EFFICIENCY, TECHS, TECH_MAP } from
 import { DUST_GLOBAL_BONUS } from '../config/prestige.js';
 import { ACHIEVEMENT_BONUS_PER_ACH } from '../config/achievements.js';
 import { SLOTS, getItemStats } from '../config/gear.js';
-import { JOBS, pushLog } from './state.js';
+import {
+  WONDERS, WONDER_MAP, CAMP_MODES, CAMP_MODE_IDS, RECRUIT_BASE_COST,
+  getWonderLevel, wonderCost, describeWonder, recruitCost,
+} from '../config/wonders.js';
+import { JOBS, MAX_SURVIVORS, pushLog } from './state.js';
 
 export const FOOD_PER_SURVIVOR = 0.016;
 export const WATER_PER_SURVIVOR = 0.016;
@@ -88,6 +92,26 @@ export function getBuffTotals(state) {
   return out;
 }
 
+// 汇总奇观加成（全 0 时所有倍率严格为 1，加成项为 0，保证旧公式零漂移）
+export function getWonderBonuses(state) {
+  const wt = getWonderLevel(state, 'water_tower');
+  const fg = getWonderLevel(state, 'fusion_grid');
+  const ob = getWonderLevel(state, 'orbital_beacon');
+  return {
+    waterTower: wt, fusionGrid: fg, orbitalBeacon: ob,
+    foodMult: 1 + 0.25 * wt,
+    waterMult: 1 + 0.25 * wt,
+    offlineEffAdd: 0.02 * wt,
+    powerMult: 1 + 0.30 * fg,
+    scrapMult: 1 + 0.30 * fg,
+    partsMult: 1 + 0.30 * fg,
+    squadAtkMult: 1 + 0.12 * fg,
+    dataMult: 1 + 0.25 * ob,
+    dropChanceMult: 1 + 0.25 * ob,
+    dustMult: 1 + 0.15 * ob,
+  };
+}
+
 // 汇总全部修正（单次遍历科技表，供每 tick 高频调用）
 export function getMods(state) {
   const T = state.meta.talents || {};
@@ -141,18 +165,23 @@ export function getMods(state) {
   const talentGlobal = 0.12 * talentProdMaster + 0.08 * talentResonance;
   const achBonus = ACHIEVEMENT_BONUS_PER_ACH * achCount;
   const globalAdd = talentGlobal + dustBonus + achBonus + gear.campProd + buff.prod;
-  const prodAll = (1 + globalAdd) * (1 + 0.25 * arkLv);
+  const wonders = getWonderBonuses(state);
+  const campDef = CAMP_MODES[state.campMode] || CAMP_MODES.normal;
+  const campMode = campDef.id;
+  const campProdMult = campDef.prod;
+  const campConsumeMult = campDef.consume;
+  const prodAll = (1 + globalAdd) * (1 + 0.25 * arkLv) * campProdMult;
 
   const squadAll = (1 + 0.08 * tacticalLv) * (1 + 0.25 * arkLv) * (1 + 0.08 * talentResonance) * (1 + dustBonus);
   const veteranMult = 1 + 0.15 * (T.veterans || 0);
 
   const resMult = {
-    food: 1 + prodTech.food,
-    water: 1 + prodTech.water,
-    scrap: 1 + prodTech.scrap,
-    power: (1 + prodTech.power) * (1 + gear.power),
-    parts: 1 + prodTech.parts,
-    data: 1 + prodTech.data,
+    food: (1 + prodTech.food) * wonders.foodMult,
+    water: (1 + prodTech.water) * wonders.waterMult,
+    scrap: (1 + prodTech.scrap) * wonders.scrapMult,
+    power: (1 + prodTech.power) * (1 + gear.power) * wonders.powerMult,
+    parts: (1 + prodTech.parts) * wonders.partsMult,
+    data: (1 + prodTech.data) * wonders.dataMult,
     chips: 1,
     dust: 1,
   };
@@ -162,11 +191,12 @@ export function getMods(state) {
     water: Math.max(0.2, 1 + consumeTech.water),
   };
 
-  const offlineEff = Math.min(1, Math.max(0.5, BASE_OFFLINE_EFFICIENCY + 0.125 * (T.sleep || 0) + gear.offline));
+  const offlineEff = Math.min(1, Math.max(0.5, BASE_OFFLINE_EFFICIENCY + 0.125 * (T.sleep || 0) + gear.offline + wonders.offlineEffAdd));
   const pioneer = (T.pioneer || 0) > 0;
 
   return {
     arkLv, tacticalLv, dustBonus, achCount, enhancePowerMult, gear, buff,
+    wonders, campMode, campProdMult, campConsumeMult,
     prodAll, squadAll, veteranMult,
     resMult, bldMult, jobMult, consumeMult,
     discardMult: 1 - Math.min(0.6, 0.06 * (T.discount || 0)),
@@ -179,13 +209,13 @@ export function getMods(state) {
     radioAI: techs.includes('radio_ai'),
     dismantleYieldMult: 1 + (hasAutoDismantle ? 0.5 : 0),
     enhanceCostMult: 1 - 0.15 * (hasMasterwork ? 1 : 0),
-    squadAtkMult: (1 + squadAtkTech) * squadAll * veteranMult,
+    squadAtkMult: (1 + squadAtkTech) * squadAll * veteranMult * wonders.squadAtkMult,
     squadHpMult: (1 + squadHpTech) * squadAll * veteranMult,
     squadCritAdd: squadCritTech + buff.crit,
     healMult: 1 + healTech,
     restMult: Math.max(0.3, (1 + restTech) * buff.rest),
     lootQtyMult: (1 + 0.15 * (T.haul || 0)) * buff.loot,
-    dropChanceMult: buff.drop,
+    dropChanceMult: buff.drop * wonders.dropChanceMult,
     lootLuck: 0.25 * (T.luck || 0),
     squadSlotsBonus: (hasSquad2 ? 1 : 0) + (hasSquad4 ? 1 : 0),
   };
@@ -271,6 +301,9 @@ export function computeBaseRates(state, mods = getMods(state)) {
   }
   cons.food += state.survivors * FOOD_PER_SURVIVOR * mods.consumeMult.food;
   cons.water += state.survivors * WATER_PER_SURVIVOR * mods.consumeMult.water;
+  // 营地运转策略（标准 ×1 严格零漂移 / 超频 ×1.25 / 节能 ×0.7）作用于全部消耗
+  const modeCons = mods.campConsumeMult || 1;
+  for (const k of Object.keys(cons)) cons[k] *= modeCons;
   return { prod, cons };
 }
 
@@ -490,8 +523,8 @@ export function computeBalancedJobs(state) {
   // 以 100% 效率下的每工人产出计算需求
   const farmerRaw = getJobRawOutput(state, 'farmer', mods, phase).food * mods.prodAll * mods.resMult.food;
   const waterRaw = getJobRawOutput(state, 'water', mods, phase).water * mods.prodAll * mods.resMult.water;
-  const foodCons = surv * FOOD_PER_SURVIVOR * mods.consumeMult.food;
-  const waterCons = surv * WATER_PER_SURVIVOR * mods.consumeMult.water;
+  const foodCons = surv * FOOD_PER_SURVIVOR * mods.consumeMult.food * (mods.campConsumeMult || 1);
+  const waterCons = surv * WATER_PER_SURVIVOR * mods.consumeMult.water * (mods.campConsumeMult || 1);
   // 建筑自身已在产出，可由岗位补足差额（留 10% 余量）
   const bGreen = (getBuildingRawOutput(state, BUILDING_MAP.greenhouse, state.buildings.greenhouse || 0, mods).food || 0) * mods.prodAll * mods.resMult.food;
   const bWell = (getBuildingRawOutput(state, BUILDING_MAP.well, state.buildings.well || 0, mods).water || 0) * mods.prodAll * mods.resMult.water;
@@ -546,5 +579,83 @@ export function manualBoost(state, id) {
   return { ok: true, gain: gained, res: Object.keys(raw)[0], amount: gained };
 }
 
+// ===== v3.3 营地「协议」：广播招募 + 运转策略 =====
+export function getRecruitCost(state) {
+  return recruitCost(state?.survivors ?? 4);
+}
+
+export function canRecruitSurvivor(state) {
+  if ((state.survivors || 0) >= MAX_SURVIVORS) return false;
+  return (state.resources?.food || 0) + 1e-9 >= getRecruitCost(state);
+}
+
+// 广播招募：消耗食物立即 +1 幸存者；不足/满员安全拦截，绝不折损现有人口
+export function recruitSurvivor(state) {
+  if ((state.survivors || 0) >= MAX_SURVIVORS) return { ok: false, reason: '营地人口已满（10 人）' };
+  const cost = getRecruitCost(state);
+  if ((state.resources.food || 0) + 1e-9 < cost) return { ok: false, reason: `食物不足（需要 ${cost}）`, cost };
+  state.resources.food = Math.max(0, (state.resources.food || 0) - cost);
+  state.survivors += 1;
+  pushLog(state, `📻 广播招募：1 名幸存者加入营地（人口 ${state.survivors}，消耗食物 ${cost}）`, 'good');
+  return { ok: true, cost, survivors: state.survivors };
+}
+
+export function setCampMode(state, mode) {
+  if (!CAMP_MODE_IDS.includes(mode)) return { ok: false, reason: '未知营地运转策略' };
+  const unchanged = state.campMode === mode;
+  state.campMode = mode;
+  if (!unchanged) {
+    const def = CAMP_MODES[mode];
+    pushLog(state, `⚙️ 营地运转策略切换为「${def.name}」：${def.desc}`, '');
+  }
+  return { ok: true, mode, name: CAMP_MODES[mode].name, unchanged };
+}
+
+// ===== v3.3 大型奇观工程 =====
+export function isWonderAvailable(state, def) {
+  if (!def) return false;
+  return getPhase(state) >= def.phase;
+}
+
+export function quoteWonder(state, id) {
+  const def = WONDER_MAP[id];
+  if (!def) return null;
+  const available = isWonderAvailable(state, def);
+  const lv = getWonderLevel(state, id);
+  const maxed = lv >= def.maxLv;
+  const cost = maxed ? {} : wonderCost(def, lv);
+  return {
+    def, id, lv, maxLv: def.maxLv, available, maxed, cost,
+    affordable: !maxed && available && canAfford(state, cost),
+  };
+}
+
+export function buyWonder(state, id) {
+  const def = WONDER_MAP[id];
+  if (!def) return { ok: false, reason: '未知奇观' };
+  if (!isWonderAvailable(state, def)) return { ok: false, reason: `Phase ${def.phase} 解锁` };
+  if (!state.wonders || typeof state.wonders !== 'object') state.wonders = {};
+  const lv = getWonderLevel(state, id);
+  if (lv >= def.maxLv) return { ok: false, reason: '已达最高阶' };
+  const cost = wonderCost(def, lv);
+  if (!canAfford(state, cost)) return { ok: false, reason: '资源不足' };
+  payCost(state, cost);
+  state.wonders[id] = lv + 1;
+  if (!state.meta) state.meta = {};
+  if (!state.meta.wondersBest || typeof state.meta.wondersBest !== 'object') state.meta.wondersBest = {};
+  state.meta.wondersBest[id] = Math.max(state.meta.wondersBest[id] || 0, lv + 1);
+  state.meta.wondersUnlocked = true;
+  pushLog(state, `${lv === 0 ? '🏛️ 奇观建成' : '🏛️ 奇观升级'}：${def.name} ${lv + 1}/${def.maxLv} 阶`, 'gold');
+  return { ok: true, id, level: lv + 1, lv: lv + 1, cost, maxed: lv + 1 >= def.maxLv, name: def.name };
+}
+
+export function getWonderStateList(state) {
+  return WONDERS.map(def => {
+    const q = quoteWonder(state, def.id);
+    const text = describeWonder(def.id, q.lv);
+    return { ...q, currentText: text.current, nextText: q.maxed ? '已满阶' : text.next };
+  });
+}
+
 // 建筑/岗位说明用的资源速率（供 UI 工具与测试复用）
-export { BUILDINGS, BUILDING_MAP };
+export { BUILDINGS, BUILDING_MAP, WONDERS, WONDER_MAP, CAMP_MODES, RECRUIT_BASE_COST };
