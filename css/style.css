@@ -2100,3 +2100,24 @@ button.bld-boost:disabled, .goal-btn.go:disabled {
 @media (prefers-reduced-motion: reduce) {
   .camp-mode-btn, .wonder-progress > i { transition: none !important; }
 }
+
+/* ============================================================
+   v3.3 Phase 2 返修（目检后）：速率永不折行 + 三列网格资源卡改垂直双行
+   ① .res-rate 全局 nowrap，杜绝「+0.142/」换行「s」
+   ② 3 / 6 / 9 格（3 列网格）数值与速率改为垂直双行，与 4/5 格一致
+   ============================================================ */
+.res .res-rate { white-space: nowrap; }
+@container resbar (inline-size >= 320px) {
+  .resources[data-count="3"] .res,
+  .resources[data-count="6"] .res,
+  .resources[data-count="9"] .res { display: block; }
+  .resources[data-count="3"] .res .res-val,
+  .resources[data-count="6"] .res .res-val,
+  .resources[data-count="9"] .res .res-val { font-size: var(--fs-hero); }
+  .resources[data-count="3"] .res .res-rate,
+  .resources[data-count="6"] .res .res-rate,
+  .resources[data-count="9"] .res .res-rate {
+    min-height: 12px; text-align: left;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+}
