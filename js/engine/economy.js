@@ -7,7 +7,7 @@ import {
 } from '../config/buildings.js';
 import { SUPPLY_TIGHT_SECONDS, SUPPLY_TIERS } from '../config/resources.js';
 import { BASE_OFFLINE_CAP_HOURS, BASE_OFFLINE_EFFICIENCY, TECHS, TECH_MAP } from '../config/tech.js';
-import { dustBonusFromTotal } from '../config/prestige.js';
+import { dustBonusFromTotal, ARK_CORE_STEP } from '../config/prestige.js';
 import { ACHIEVEMENT_BONUS_PER_ACH } from '../config/achievements.js';
 import { SLOTS, getItemStats } from '../config/gear.js';
 import {
@@ -170,8 +170,8 @@ export function getMods(state) {
   const core = state.arkCore && typeof state.arkCore === 'object' ? state.arkCore : {};
   const coreEcoLv = Math.max(0, Math.floor(Number(core.economy) || 0));
   const coreCombatLv = Math.max(0, Math.floor(Number(core.combat) || 0));
-  const coreEcoMult = 1 + 0.06 * coreEcoLv;
-  const coreCombatMult = 1 + 0.06 * coreCombatLv;
+  const coreEcoMult = 1 + ARK_CORE_STEP * coreEcoLv;
+  const coreCombatMult = 1 + ARK_CORE_STEP * coreCombatLv;
   const wonders = getWonderBonuses(state);
   const campDef = CAMP_MODES[state.campMode] || CAMP_MODES.normal;
   const campMode = campDef.id;
@@ -406,6 +406,11 @@ export function tickEconomy(state, dt) {
     if (p > 0) addResource(state, k, p * dt);
     const c = (base.cons[k] || 0) * dt;
     if (c > 0) stock[k] = Math.max(0, stock[k] - c);
+  }
+  // v4.3 新手前 12h 补给保底：应急储备兜底不低于 1（在线/离线 tick 通用，消耗后不跌破 1；12h 到期/二周目自动失效）
+  if (isNewbieShieldActive(state)) {
+    if (stock.food < 1) stock.food = 1;
+    if (stock.water < 1) stock.water = 1;
   }
 
   // 手工加速冷却 / 自动托管动画计时

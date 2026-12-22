@@ -1055,9 +1055,9 @@ test('大迁徙重置本轮进度，保留成就/图鉴/辐尘/天赋，发放�
   assert.equal(n.meta.talents.prodMaster, 1);
   assert.equal(n.log.length >= 1, true);
   assertFiniteState(n, '迁徙后新档');
-  // v4.3 辐尘平滑曲线：前 50 尘每点 +2.5% → 14 点历史辐尘 +35%
+  // v4.3 辐尘平滑曲线：前 50 尘每点 +2% → 14 点历史辐尘 +28%
   const mods = getMods(n);
-  assert.ok(mods.prodAll >= 1 + 0.025 * 14 - 1e-9, `14 点历史辐尘应至少 +35% 全局产出，实际 ${mods.prodAll}`);
+  assert.ok(mods.prodAll >= 1 + 0.02 * 14 - 1e-9, `14 点历史辐尘应至少 +28% 全局产出，实际 ${mods.prodAll}`);
 });
 test('车队天赋：10 个天赋、消耗辐尘升级、上限与余额校验、效果真实生效', () => {
   assert.ok(TALENTS.length >= 8 && TALENTS.length <= 10);
@@ -1065,14 +1065,14 @@ test('车队天赋：10 个天赋、消耗辐尘升级、上限与余额校验�
   give(s, { dust: 0 });
   assert.equal(buyTalent(s, 'prodMaster').ok, false, '辐尘不足');
   give(s, { dust: 50 });
-  s.meta.dustEarned = 1; // 历史累计 1 点辐尘 → 全局 +2.5%（v4.3 曲线）
+  s.meta.dustEarned = 1; // 历史累计 1 点辐尘 → 全局 +2%（v4.3 曲线）
   const base = getMods(s).prodAll;
-  assert.ok(base >= 1.025 - 1e-9);
+  assert.ok(base >= 1.02 - 1e-9);
   const r = buyTalent(s, 'prodMaster');
   assert.equal(r.ok, true);
   assert.equal(s.meta.talents.prodMaster, 1);
   assert.equal(s.resources.dust, 48, '拾荒教条 1 级花费 2 辐尘');
-  approx(getMods(s).prodAll, base + 0.12, 1e-9, '天赋 +12% 与历史辐尘 +2.5% 叠加');
+  approx(getMods(s).prodAll, base + 0.12, 1e-9, '天赋 +12% 与历史辐尘 +2% 叠加');
   assert.equal(buyTalent(s, 'prodMaster').ok, true);
   assert.equal(buyTalent(s, 'prodMaster').ok, true);
   assert.equal(s.resources.dust, 48 - 4 - 6);

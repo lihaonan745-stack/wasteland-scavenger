@@ -3,8 +3,8 @@
 // 运行：node tests/qa-v43-longterm.mjs
 //       V43_SHOTS=1 node tests/qa-v43-longterm.mjs  （生成 docs/v4.3-longterm/ 4 张 390×844 @2x 实机截图）
 // 覆盖：
-//   A. 辐尘平滑递减曲线（前 50 尘 +2.5%/尘，之后 +0.18×√超出值）、周目递增迁徙门槛、首次突破 T4/T5/T6 一次性奖励、
-//      方舟核心强化（核心产能 / 小队战备，费用 10+Lv×5 辐尘，永久无上限）
+//   A. 辐尘对数平滑曲线（前 50 尘 +2%/尘，之后 0.45×log2(1+超出/50)，硬封顶 +300% / ×4.0）、周目递增迁徙门槛（第 4 轮起方舟 Lv.2→5 + 废料 60k→1M）、
+//      首次突破 T4/T5/T6 一次性奖励、方舟核心强化（核心产能 / 小队战备，费用 round(15×1.45^Lv) 辐尘，每级 +4%，永久无上限）
 //   B. 动态人口上限 getMaxSurvivors（10→24）、10→24 招募费用曲线、招募文案净化与扩编条件提示
 //   C. 第 1 周目前 12h 补给保底（在线 + 离线）、协议页物资精炼转化（手动 ×1/×10 + 自动开关 + 离线生效）
 //   D. 原生 <dialog> 玩法指南（ESC / 遮罩 / 关闭按钮、375/390/430 零溢出、字号 ≥10.5px、锁背景滚动）、
@@ -32,7 +32,7 @@ import {
 import {
   tick, checkPrestige, prestige, calcDustGain, researchTech, buyArkCore, getArkCoreStateList,
 } from '../js/engine/game.js';
-import { syncSquad, ensureHp } from '../js/engine/combat.js';
+import { syncSquad, ensureHp, selectZone, selectFloor } from '../js/engine/combat.js';
 import { simulateOffline } from '../js/engine/offline.js';
 import { equipBest } from '../js/engine/loot.js';
 import {
@@ -40,7 +40,7 @@ import {
 } from '../js/config/tech.js';
 import {
   PRESTIGE_REQ, PRESTIGE_ROUND_REQS, getPrestigeReq, FRONTIER_BONUS,
-  dustBonusFromTotal, arkCoreCost, DUST_EARLY_CAP, DUST_EARLY_PER_POINT, DUST_LATE_SQRT_COEF,
+  dustBonusFromTotal, arkCoreCost, DUST_EARLY_CAP, DUST_EARLY_PER_POINT, DUST_LATE_LOG_COEF, DUST_BONUS_CAP,
 } from '../js/config/prestige.js';
 import { recruitCost, RECRUIT_POST10_STEP } from '../js/config/wonders.js';
 import { ZONES } from '../js/config/zones.js';
@@ -117,19 +117,21 @@ function killBoss(state, zoneIdx) {
 function runModuleA() {
   section('A. 辐尘平滑曲线 / 周目递进迁徙门槛 / 首通奖励 / 方舟核心强化');
 
-  check('辐尘曲线：前 50 尘 +2.5%/尘（50 尘 bonus=1.25 → ×2.25），超过 50 尘按 +0.18×√超出值',
-    approx(dustBonusFromTotal(0), 0) && approx(dustBonusFromTotal(1), 0.025)
-    && approx(dustBonusFromTotal(50), 1.25)
-    && approx(dustBonusFromTotal(50 + 100), 1.25 + DUST_LATE_SQRT_COEF * 10)
-    && DUST_EARLY_PER_POINT === 0.025 && DUST_EARLY_CAP === 50 && DUST_LATE_SQRT_COEF === 0.18,
-    `50→${dustBonusFromTotal(50)}, 88→${dustBonusFromTotal(88).toFixed(4)}, 150→${dustBonusFromTotal(150).toFixed(4)}`);
+  check('辐尘曲线：前 50 尘 +2%/尘（50 尘 bonus=1.0 → ×2.0），超过 50 尘按 0.45×log2(1+超出/50) 平滑，硬封顶 +300%（总倍率 ×4.0）',
+    approx(dustBonusFromTotal(0), 0) && approx(dustBonusFromTotal(1), 0.02)
+    && approx(dustBonusFromTotal(50), 1.0)
+    && approx(dustBonusFromTotal(50 + 100), 1.0 + DUST_LATE_LOG_COEF * Math.log2(1 + 100 / 50))
+    && approx(dustBonusFromTotal(1e6), 3.0)
+    && DUST_EARLY_PER_POINT === 0.02 && DUST_EARLY_CAP === 50 && DUST_LATE_LOG_COEF === 0.45 && DUST_BONUS_CAP === 3.0,
+    `50→${dustBonusFromTotal(50)}, 88→${dustBonusFromTotal(88).toFixed(4)}, 150→${dustBonusFromTotal(150).toFixed(4)}, 1e6→${dustBonusFromTotal(1e6)}`);
 
   {
     const s = fresh(4301);
     s.meta.dustEarned = 50;
     const m50 = getMods(s);
-    assert.ok(approx(m50.prodAll, 2.25, 1e-9), `50 尘 prodAll 应为 2.25，实际 ${m50.prodAll}`);
-    assert.ok(approx(m50.dustBonus, 1.25, 1e-9));
+    assert.ok(approx(m50.prodAll, 2.0, 1e-9), `50 尘 prodAll 应为 2.0，实际 ${m50.prodAll}`);
+    assert.ok(approx(m50.dustBonus, 1.0, 1e-9));
+    assert.ok(approx(m50.squadAll, 2.0, 1e-9), '50 尘小队倍率应同为 ×2.0');
     s.meta.dustEarned = 88;
     const m88 = getMods(s);
     const expected88 = 1 + dustBonusFromTotal(88);
@@ -138,52 +140,62 @@ function runModuleA() {
     s.meta.dustEarned = 200;
     const m200 = getMods(s);
     assert.ok(m200.dustBonus < 0.03 * 200 * 0.75, '200 尘时应显著低于旧线性曲线');
+    s.meta.dustEarned = 1e6;
+    const mCap = getMods(s);
+    assert.ok(approx(mCap.dustBonus, 3.0, 1e-9) && approx(mCap.prodAll, 4.0, 1e-9), `硬封顶 +300% / ×4.0，实际 ${mCap.prodAll}`);
     // 递增但边际递减
     const d1 = dustBonusFromTotal(60) - dustBonusFromTotal(50);
     const d2 = dustBonusFromTotal(100) - dustBonusFromTotal(90);
     assert.ok(d1 > 0 && d2 > 0 && d2 < d1, '曲线应保持递增且边际递减');
-    check('getMods 接入新辐尘曲线：50 尘 ×2.25、88 尘受抑制且单调递增、边际递减',
+    check('getMods 接入新辐尘曲线：50 尘 ×2.0、88 尘受抑制且单调递增、边际递减、硬封顶 ×4.0',
       true, `88尘 bonus=${(m88.dustBonus * 100).toFixed(1)}% (旧线性 264%)`);
   }
 
   {
     const s = fresh(4302);
     const expectations = [
-      { prestigeCount: 0, zones: 3, techs: 12 },
-      { prestigeCount: 1, zones: 4, techs: 15 },
-      { prestigeCount: 2, zones: 5, techs: 17 },
-      { prestigeCount: 3, zones: 6, techs: 18 },
-      { prestigeCount: 7, zones: 6, techs: 18 },
+      { prestigeCount: 0, zones: 3, techs: 12, ark: 1, scrap: 30000 },
+      { prestigeCount: 1, zones: 4, techs: 15, ark: 1, scrap: 30000 },
+      { prestigeCount: 2, zones: 5, techs: 17, ark: 1, scrap: 30000 },
+      { prestigeCount: 3, zones: 6, techs: 18, ark: 2, scrap: 60000 },
+      { prestigeCount: 4, zones: 6, techs: 18, ark: 3, scrap: 120000 },
+      { prestigeCount: 5, zones: 6, techs: 18, ark: 4, scrap: 240000 },
+      { prestigeCount: 6, zones: 6, techs: 18, ark: 5, scrap: 480000 },
+      { prestigeCount: 7, zones: 6, techs: 18, ark: 5, scrap: 960000 },
+      { prestigeCount: 8, zones: 6, techs: 18, ark: 5, scrap: 1000000 },
+      { prestigeCount: 9, zones: 6, techs: 18, ark: 5, scrap: 1000000 },
     ];
     let ok = true;
     for (const e of expectations) {
       const x = cloneState(s);
       x.prestigeCount = e.prestigeCount;
       const req = getPrestigeReq(x);
-      if (req.zonesCleared !== e.zones || req.techsResearched !== e.techs || req.arkLevel !== 1 || req.scrapEarned !== 30000) ok = false;
+      if (req.zonesCleared !== e.zones || req.techsResearched !== e.techs || req.arkLevel !== e.ark || req.scrapEarned !== e.scrap) ok = false;
       x.progress.bossCleared = [0, 1, 2, 3, 4, 5].map(i => i < e.zones);
       x.progress.zonesCleared = e.zones;
-      x.buildings.ark = 1;
+      x.progress.unlockedZones = Math.min(6, e.zones + 1);
+      x.buildings.ark = e.ark;
       x.techs = TECHS.filter(t => !t.permanentAcrossRuns).slice(0, e.techs).map(t => t.id);
       x.runStats.techsResearched = e.techs;
-      x.runStats.scrapEarned = 30000;
+      x.runStats.scrapEarned = e.scrap;
       const chk = checkPrestige(x);
       if (!chk.eligible) ok = false;
       const zname = ZONES[e.zones - 1].name;
       if (chk.targetLabel !== `T${e.zones} ${zname}`) ok = false;
       if (!chk.items[0].label.includes(zname) || !chk.items[0].label.includes(`第 ${e.zones} 区`)) ok = false;
       if (chk.round !== e.prestigeCount + 1) ok = false;
-      // 逐项临界：zones/techs/scrap 任一少 1 均不达标
-      for (const key of ['zones', 'techs', 'scrap']) {
+      // 逐项临界：zones/ark/techs/scrap 任一少 1 均不达标
+      for (const key of ['zones', 'ark', 'techs', 'scrap']) {
         const y = cloneState(x);
         if (key === 'zones') y.progress.zonesCleared = e.zones - 1;
+        if (key === 'ark') y.buildings.ark = e.ark - 1;
         if (key === 'techs') { y.techs = y.techs.slice(0, e.techs - 1); y.runStats.techsResearched = e.techs - 1; }
-        if (key === 'scrap') y.runStats.scrapEarned = 29999;
+        if (key === 'scrap') y.runStats.scrapEarned = e.scrap - 1;
         if (checkPrestige(y).eligible) ok = false;
         if (checkPrestige(y).items.find(i => i.key === key).ok) ok = false;
       }
     }
-    check('周目递增门槛：T3+12 → T4+15 → T5+17 → T6+18（第 4 轮起固定 T6+18），方舟 Lv1 + 废料 30,000 不变量保留',
+    check('周目递增门槛：第 1~3 轮 T3+12/T4+15/T5+17（方舟 Lv1 + 废料 30,000）；第 4 轮起 T6+18，方舟 Lv.2→5，废料 60k→120k→240k→480k→960k→1M 封顶',
       ok && PRESTIGE_ROUND_REQS.length === 4 && PRESTIGE_REQ.zonesCleared === 3, '临界值逐项校验通过');
   }
 
@@ -197,12 +209,12 @@ function runModuleA() {
     const rest17 = nonPermIds.slice(3); // 其余 17 项本轮新研究
     const ordered = [...permIds, ...rest17, ...retained]; // 4 永久 + 17 新研究 + 3 残卷保留 = 24，最后 3 项为残卷保留
     const s4 = fresh(4309);
-    s4.prestigeCount = 3; // 第 4 轮
+    s4.prestigeCount = 3; // 第 4 轮（方舟 Lv.2 + 本轮累计废料 60,000）
     s4.progress.bossCleared = [true, true, true, true, true, true];
     s4.progress.zonesCleared = 6;
     s4.progress.unlockedZones = 6;
-    s4.buildings.ark = 1;
-    s4.runStats.scrapEarned = 30000;
+    s4.buildings.ark = 2;
+    s4.runStats.scrapEarned = 60000;
     s4.techs = ordered;
     s4.runStats.techsResearched = 17;
     s4.meta.talents.memory = 1;
@@ -225,8 +237,8 @@ function runModuleA() {
     s4b.prestigeCount = 3;
     s4b.progress.bossCleared = [true, true, true, true, true, true];
     s4b.progress.zonesCleared = 6;
-    s4b.buildings.ark = 1;
-    s4b.runStats.scrapEarned = 30000;
+    s4b.buildings.ark = 2;
+    s4b.runStats.scrapEarned = 60000;
     s4b.techs = nonPermIds.slice(0, 17);
     s4b.runStats.techsResearched = 17;
     const c4b = checkPrestige(s4b);
@@ -236,7 +248,12 @@ function runModuleA() {
     assert.equal(prestige(s4b, NOW + 4000).ok, false);
     s4b.techs = nonPermIds.slice(0, 18);
     assert.equal(checkPrestige(s4b).eligible, true, '补到 18 项后达标');
-    check('回归：第 4 轮 4 项永久 + 3 项残卷保留 + 17 项新研究（techs.length=24，techsResearched=17）checkPrestige 通过且 prestige 成功，不再死锁；无保留科技时仍须 18 项',
+    // 第 4 轮门槛提高后：方舟 Lv.1 / 废料 59,999 均不达标
+    const lowArk = cloneState(s4); lowArk.buildings.ark = 1;
+    const lowScrap = cloneState(s4); lowScrap.runStats.scrapEarned = 59999;
+    assert.equal(checkPrestige(lowArk).eligible, false, '第 4 轮方舟 Lv.1 应不达标');
+    assert.equal(checkPrestige(lowScrap).eligible, false, '第 4 轮废料 59,999 应不达标');
+    check('回归：第 4 轮 4 项永久 + 3 项残卷保留 + 17 项新研究（techs.length=24，techsResearched=17）在方舟 Lv.2 + 废料 60k 下 checkPrestige 通过且 prestige 成功，不再死锁；无保留科技时仍须 18 项',
       true, `techs item: ${techItem.have}/${techItem.need}（${techItem.label}）`);
   }
 
@@ -288,44 +305,47 @@ function runModuleA() {
     // 方舟核心强化
     const s = fresh(4305);
     assert.deepEqual(s.arkCore, { economy: 0, combat: 0 });
-    assert.equal(arkCoreCost(0), 10);
-    assert.equal(arkCoreCost(1), 15);
-    assert.equal(arkCoreCost(2), 20);
-    assert.equal(arkCoreCost(10), 60);
+    assert.equal(arkCoreCost(0), 15);
+    assert.equal(arkCoreCost(1), 22);
+    assert.equal(arkCoreCost(2), 32);
+    assert.equal(arkCoreCost(10), 616);
+    for (let lv = 0; lv <= 12; lv++) {
+      assert.equal(arkCoreCost(lv), Math.round(15 * Math.pow(1.45, lv)), `指数费用 Lv${lv}`);
+    }
     const base = getMods(s);
     s.resources.dust = 100;
     const r1 = buyArkCore(s, 'economy');
     assert.equal(r1.ok, true);
-    assert.equal(r1.cost, 10);
+    assert.equal(r1.cost, 15);
     assert.equal(r1.lv, 1);
-    assert.equal(s.resources.dust, 90);
+    assert.equal(s.resources.dust, 85);
     const m1 = getMods(s);
-    assert.ok(approx(m1.prodAll, base.prodAll * 1.06, 1e-9), '核心产能 Lv1 全局营地/小队产出 ×1.06');
-    assert.ok(approx(m1.squadAll, base.squadAll * 1.06, 1e-9));
+    assert.ok(approx(m1.prodAll, base.prodAll * 1.04, 1e-9), '核心产能 Lv1 全局营地/小队产出 ×1.04');
+    assert.ok(approx(m1.squadAll, base.squadAll * 1.04, 1e-9));
     const r2 = buyArkCore(s, 'economy');
     assert.equal(r2.ok, true);
-    assert.equal(r2.cost, 15);
-    assert.equal(s.resources.dust, 75);
-    assert.ok(approx(getMods(s).prodAll, base.prodAll * 1.12, 1e-9), '核心产能 Lv2 ×1.12');
+    assert.equal(r2.cost, 22);
+    assert.equal(s.resources.dust, 63);
+    assert.ok(approx(getMods(s).prodAll, base.prodAll * 1.08, 1e-9), '核心产能 Lv2 ×1.08');
     const beforeCombat = getMods(s);
     const r3 = buyArkCore(s, 'combat');
     assert.equal(r3.ok, true);
-    assert.equal(r3.cost, 10);
-    assert.equal(s.resources.dust, 65);
+    assert.equal(r3.cost, 15);
+    assert.equal(s.resources.dust, 48);
     const afterCombat = getMods(s);
-    assert.ok(approx(afterCombat.squadAtkMult, beforeCombat.squadAtkMult * 1.06, 1e-9), '小队战备每级 ATK +6%');
-    assert.ok(approx(afterCombat.squadHpMult, beforeCombat.squadHpMult * 1.06, 1e-9), '小队战备每级 HP +6%');
+    assert.ok(approx(afterCombat.squadAtkMult, beforeCombat.squadAtkMult * 1.04, 1e-9), '小队战备每级 ATK +4%');
+    assert.ok(approx(afterCombat.squadHpMult, beforeCombat.squadHpMult * 1.04, 1e-9), '小队战备每级 HP +4%');
     assert.ok(approx(afterCombat.prodAll, beforeCombat.prodAll, 1e-9), '小队战备不应改变营地产出');
     s.resources.dust = 0;
     assert.equal(buyArkCore(s, 'economy').ok, false, '辐尘不足应拦截');
     assert.equal(s.arkCore.economy, 2);
-    // 无上限：连升 20 级 & 费用逐级 +5
+    // 无上限：连升 20 级 & 费用按 round(15×1.45^Lv) 指数递增
     const u = fresh(4306);
     u.resources.dust = 1e6;
     let totalCost = 0;
     for (let i = 0; i < 20; i++) {
       const c = arkCoreCost(u.arkCore.economy);
-      assert.equal(c, 10 + i * 5);
+      assert.equal(c, Math.round(15 * Math.pow(1.45, i)));
       const rr = buyArkCore(u, 'economy');
       assert.equal(rr.ok, true);
       totalCost += c;
@@ -351,16 +371,16 @@ function runModuleA() {
     assert.equal(list.length, 2);
     assert.equal(list[0].key, 'economy');
     assert.equal(list[0].lv, 3);
-    assert.equal(list[0].cost, 25);
+    assert.equal(list[0].cost, 46);
     assert.equal(list[1].key, 'combat');
-    assert.equal(list[1].cost, 20);
+    assert.equal(list[1].cost, 32);
     // 旧档兼容补 0
     const oldRaw = JSON.parse(JSON.stringify(fresh(4308)));
     delete oldRaw.arkCore;
     delete oldRaw.converter;
     const oldNorm = normalizeState(oldRaw, NOW);
     assert.deepEqual(oldNorm.arkCore, { economy: 0, combat: 0 });
-    check('方舟核心强化：费用 10+Lv×5、每级 +6%（核心产能营地/小队产出、小队战备 ATK/HP）、无上限、跨迁徙保留、旧档补 0',
+    check('方舟核心强化：费用 round(15×1.45^Lv)、每级 +4%（核心产能营地/小队产出、小队战备 ATK/HP）、无上限、跨迁徙保留、旧档补 0',
       true, `20 级连升共耗 ${totalCost} 辐尘`);
   }
 }
@@ -483,14 +503,18 @@ function runModuleC() {
     assert.equal(r.tiers.newbieShield, true);
     const scrap0 = s.resources.scrap;
     for (let i = 0; i < 3600; i++) tickEconomy(s, 1);
-    assert.ok(s.resources.food >= 0 && s.resources.water >= 0, '库存不为负');
+    assert.ok(s.resources.food >= 1 - 1e-9 && s.resources.water >= 1 - 1e-9, `保底期应急储备不低于 1（实际 food=${s.resources.food}, water=${s.resources.water}）`);
+    assert.ok(s.resources.food <= 1 + 1e-9 && s.resources.water <= 1 + 1e-9, '持续消耗下应急储备钳制在 1，不显示吓人的 0');
     roughCheckScrap(s.resources.scrap - scrap0, 4 * 0.045 * 0.75 * 3600, '保底 75% 结算');
     assert.equal(s.runStats.playSec, 0, 'tickEconomy 不推进 playSec');
-    // 手动推进到 12h → 自动失效
+    // 手动推进到 12h → 自动失效（恢复到旧规则：库存可正常耗尽为 0 → 枯竭 25%）
     s.runStats.playSec = 12 * 3600;
     assert.equal(isNewbieShieldActive(s), false, '满 12h 自动失效');
+    tickEconomy(s, 3600);
+    assert.equal(s.resources.food, 0, '非保底状态库存可正常耗尽为 0（旧规则不变）');
+    assert.equal(s.resources.water, 0);
     const r2 = getRates(s);
-    assert.equal(r2.tiers.food, 0.25, '失效后恢复枯竭 25%');
+    assert.equal(r2.tiers.food, 0.25, '失效且库存耗尽后恢复枯竭 25%');
     assert.equal(r2.eff, 0.25);
     // 非首轮不生效
     const p2 = fresh(4321);
@@ -508,7 +532,7 @@ function runModuleC() {
     assert.equal(re.tiers.water, 0.75);
     assert.equal(re.tiers.power, 0.25, '电力不足仍按实际 25%');
     assert.equal(re.eff, 0.25);
-    check('新手前 12h 补给保底：食物/净水档位保底 75%（在线 tick 生效）、12h 过期/二周目失效、电力仍按实际',
+    check('新手前 12h 补给保底：食物/净水档位保底 75% + 应急储备 ≥1（在线 tick 生效）、12h 过期/二周目失效恢复 25% 与零库存、电力仍按实际',
       true, `保底 scrap +${(s.resources.scrap - scrap0).toFixed(1)}`);
   }
   function roughCheckScrap(actual, expected, label) {
@@ -527,8 +551,8 @@ function runModuleC() {
     // 离线效率默认 0.75 × 保底 0.75；若无保底应为 0.25
     const dryExpect = 4 * 0.045 * 0.25 * 3600 * 0.75;
     assert.ok(gainShield > dryExpect * 2.5, `离线保底产出应明显高于枯竭档，实际 ${gainShield} vs 枯竭 ${dryExpect}`);
-    assert.equal(s.resources.food, 0);
-    assert.equal(s.resources.water, 0);
+    assert.ok(s.resources.food >= 1 - 1e-9 && s.resources.water >= 1 - 1e-9, `离线保底期应急储备不低于 1（实际 ${s.resources.food}/${s.resources.water}）`);
+    assert.ok(s.resources.food <= 1 + 1e-9 && s.resources.water <= 1 + 1e-9, '离线持续消耗后仍钳制在 1');
     assert.ok(isNewbieShieldActive(s), '离线 1h 后仍在 12h 保底期');
     assert.ok(rep.simulatedSec === 3600);
     // 离线跨过 12h 后失效
@@ -538,8 +562,60 @@ function runModuleC() {
     assert.equal(isNewbieShieldActive(s2), true);
     simulateOffline(s2, 3600, { capSec: 86400 });
     assert.equal(isNewbieShieldActive(s2), false, '离线推进跨过 12h 后保底自动失效');
-    check('离线模拟同样生效：前 12h 补给保底提升离线废料产出、不扣穿库存，跨过 12h 自动失效',
-      true, `离线 1h 废料 ${gainShield.toFixed(1)}（枯竭基线 ${dryExpect.toFixed(1)}）`);
+    check('离线模拟同样生效：前 12h 补给保底提升离线废料产出、食物/净水兜底 ≥1 不显示 0，跨过 12h 自动失效',
+      true, `离线 1h 废料 ${gainShield.toFixed(1)}（枯竭基线 ${dryExpect.toFixed(1)}），食水 ${s.resources.food}/${s.resources.water}`);
+  }
+
+  {
+    // 离线自动退层：低战力挂高层（无自动推进科技），6h 连续团灭应自动退到能稳过的低位
+    const s = fresh(4325);
+    s.runStats.playSec = 5000;
+    s.progress = {
+      zone: 4, floor: 8, maxFloorByZone: [10, 10, 10, 10, 10, 0], unlockedZones: 5,
+      bossCleared: [true, true, true, true, false, false], zonesCleared: 4, blocked: null,
+    };
+    const snapMax = JSON.parse(JSON.stringify(s.progress.maxFloorByZone));
+    const snapUnlocked = s.progress.unlockedZones;
+    const snapBoss = JSON.parse(JSON.stringify(s.progress.bossCleared));
+    const kills0 = s.runStats.kills;
+    const rep = simulateOffline(s, 6 * 3600, { capSec: 86400 });
+    assert.ok(rep.retreatedTo, '离线战报应含 retreatedTo');
+    assert.ok(rep.retreatedTo.tier >= 1 && rep.retreatedTo.tier <= 5);
+    assert.ok(rep.retreatedTo.zone < 4 || (rep.retreatedTo.zone === 4 && rep.retreatedTo.floor < 8), '应退守到更低层');
+    assert.ok(rep.wipes <= 20, `6h 离线团灭次数应大幅降低（实际 ${rep.wipes}）`);
+    assert.ok(s.runStats.kills > kills0, '退守到稳过的层后应继续击杀推进');
+    assert.equal(s.progress.zone, rep.retreatedTo.zone);
+    assert.equal(s.progress.floor, rep.retreatedTo.floor);
+    assert.deepEqual(s.progress.maxFloorByZone, snapMax, 'maxFloorByZone 不被修改');
+    assert.equal(s.progress.unlockedZones, snapUnlocked, 'unlockedZones 不被修改');
+    assert.deepEqual(s.progress.bossCleared, snapBoss, 'bossCleared 不被修改');
+    assert.ok(s.log.some(l => l.text.includes('离线自动退守至 T')), '日志应提示离线自动退守');
+    // 醒来后仍可手动选择高层（不被锁）
+    assert.equal(selectZone(s, 4).ok, true);
+    assert.equal(selectFloor(s, 8).ok, true);
+    assert.equal(s.progress.zone, 4);
+    assert.equal(s.progress.floor, 8);
+    check('离线自动退层：低战力挂 T5-8 层 6h 自动退守至可稳过低位、团灭次数大幅减少、maxFloorByZone/unlockedZones 不变、醒来仍可手动选高层',
+      true, `退守 T${rep.retreatedTo.tier}-${rep.retreatedTo.floor}（${rep.retreatedTo.zoneName}），wipes=${rep.wipes}，kills=${s.runStats.kills - kills0}`);
+  }
+  {
+    // 在线/手动不强制退层；能稳过的层离线不误退
+    const s = fresh(4326);
+    s.progress = {
+      zone: 4, floor: 8, maxFloorByZone: [10, 10, 10, 10, 10, 0], unlockedZones: 5,
+      bossCleared: [true, true, true, true, false, false], zonesCleared: 4, blocked: null,
+    };
+    tick(s, 60);
+    assert.equal(s.progress.zone, 4);
+    assert.equal(s.progress.floor, 8, '在线 tick 不强制退层');
+    const st = fresh(4327);
+    st.runStats.playSec = 5000;
+    const rep = simulateOffline(st, 600);
+    assert.equal(rep.retreatedTo, null, '能稳过的层不触发退守');
+    assert.equal(st.progress.zone, 0);
+    assert.equal(st.progress.floor, 1);
+    assert.ok(rep.kills > 0);
+    check('在线 tick 不强制退层；能稳过的层离线模拟不误触发退守（retreatedTo=null）', true, `kills=${rep.kills}, wipes=${rep.wipes}`);
   }
 
   {
@@ -968,6 +1044,30 @@ async function runBrowserChecks() {
       guideBtn.exists && guideBtn.aria === '玩法指南' && guideBtn.text.includes('？') && guideBtn.visible && guideBtn.right <= 390 && guideBtn.ox <= 1,
       `text=${guideBtn.text} right=${Math.round(guideBtn.right)} ox=${guideBtn.ox}`);
 
+    const topClockSizes = [];
+    for (const [w, h] of [[375, 812], [390, 844], [430, 932]]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true });
+      await sleep(200);
+      const m = await cdp.eval(`(() => {
+        const el = document.getElementById('clock-line');
+        if (!el) return { w: innerWidth, missing: true };
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return {
+          w: innerWidth, text: el.textContent, sw: el.scrollWidth, cw: el.clientWidth,
+          to: cs.textOverflow, ov: cs.overflow, visible: el.getClientRects().length > 0,
+          right: r.right, left: r.left, ox: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      })()`);
+      topClockSizes.push(m);
+    }
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await sleep(180);
+    check('顶部栏 375 / 390 / 430px 下「第1天·迁徙0」完整显示零截断（scrollWidth≤clientWidth、无 ellipsis、无横向溢出）',
+      topClockSizes.every(m => !m.missing && m.visible && m.text === '第1天·迁徙0' && m.sw <= m.cw + 1
+        && m.to !== 'ellipsis' && m.ox <= 1 && m.left >= -1 && m.right <= m.w + 1),
+      topClockSizes.map(m => `${m.w}:${m.text} ${m.sw}/${m.cw}`).join(' | '));
+
     await openGuide();
     const guideOpen = await cdp.eval(`(() => {
       const d = document.getElementById('guide-dialog');
@@ -1195,6 +1295,7 @@ async function runBrowserChecks() {
         target: target?.textContent || '', round: target?.dataset.round, label: target?.dataset.target,
         reqs, rows, dust: window.__WASTELAND__.getState().resources.dust,
         bonus: document.getElementById('prestige-bonus').textContent,
+        arkHint: document.getElementById('ark-core-hint').textContent,
         ox: document.documentElement.scrollWidth - window.innerWidth,
         minFont: Math.min(window.__v43MinFont('#prestige-target'), window.__v43MinFont('#panel-ark-core')),
       };
@@ -1204,14 +1305,17 @@ async function runBrowserChecks() {
       && prest0.target.includes('15 项科技') && prest0.label === 'T4 锈蚀工业区' && prest0.round === '2'
       && prest0.reqs.some(t => t.includes('锈蚀工业区')) && prest0.reqs.some(t => t.includes('15')),
       prest0.target);
-    check('迁徙页新增「方舟核心强化」两项升级（核心产能 / 小队战备），显示等级、加成与 10+Lv×5 费用',
+    check('迁徙页新增「方舟核心强化」两项升级（核心产能 / 小队战备），显示等级、+4%/级加成与 round(15×1.45^Lv) 费用',
       prest0.rows.length === 2 && prest0.rows[0].name === '核心产能' && prest0.rows[1].name === '小队战备'
-      && prest0.rows[0].lv === 'Lv 2' && prest0.rows[0].btn.includes('☢️20')
-      && prest0.rows[1].lv === 'Lv 1' && prest0.rows[1].btn.includes('☢️15')
-      && prest0.rows[0].desc.includes('+12%') && prest0.rows[1].desc.includes('+6%')
+      && prest0.rows[0].lv === 'Lv 2' && prest0.rows[0].btn.includes('☢️32')
+      && prest0.rows[1].lv === 'Lv 1' && prest0.rows[1].btn.includes('☢️22')
+      && prest0.rows[0].desc.includes('+8%') && prest0.rows[1].desc.includes('+4%')
       && !prest0.rows[0].disabled && !prest0.rows[1].disabled
-      && prest0.bonus.includes('2.5%') && prest0.bonus.includes('√') && prest0.minFont >= 10.5 && prest0.ox <= 1,
-      `${prest0.rows.map(r => `${r.name}${r.lv}/${r.btn}`).join(' | ')}`);
+      && prest0.bonus.includes('50 尘内大幅加成') && prest0.bonus.includes('最高 +300%')
+      && !prest0.bonus.includes('2.5%') && !prest0.bonus.includes('√') && !prest0.bonus.includes('0.18')
+      && prest0.arkHint === '跨大迁徙永久生效 · 无等级上限 · 随等级逐步提价'
+      && prest0.minFont >= 10.5 && prest0.ox <= 1,
+      `${prest0.rows.map(r => `${r.name}${r.lv}/${r.btn}`).join(' | ')} | bonus=${prest0.bonus}`);
 
     const arcBuy = await cdp.eval(`(() => {
       const st = window.__WASTELAND__.getState();
@@ -1221,8 +1325,8 @@ async function runBrowserChecks() {
       st.resources.dust = 0; window.__WASTELAND__.refresh();
       return { dust0, after, disabled0: document.querySelector('#ark-core-list .core-item button[data-key="economy"]').disabled, disabled1: document.querySelector('#ark-core-list .core-item button[data-key="combat"]').disabled };
     })()`);
-    check('方舟核心强化点击购买：扣 20 辐尘升级核心产能 Lv2→3、下一级费用变 25；辐尘不足按钮禁用',
-      arcBuy.after.dust === arcBuy.dust0 - 20 && arcBuy.after.lv === 3 && arcBuy.after.btn.includes('☢️25')
+    check('方舟核心强化点击购买：扣 32 辐尘升级核心产能 Lv2→3、下一级费用变 46；辐尘不足按钮禁用',
+      arcBuy.after.dust === arcBuy.dust0 - 32 && arcBuy.after.lv === 3 && arcBuy.after.btn.includes('☢️46')
       && arcBuy.disabled0 && arcBuy.disabled1,
       `dust ${arcBuy.dust0}→${arcBuy.after.dust}, btn=${arcBuy.after.btn}`);
 

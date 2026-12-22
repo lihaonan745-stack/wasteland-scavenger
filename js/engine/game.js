@@ -225,7 +225,7 @@ export function getTalentStateList(state) {
   });
 }
 
-// ===== v4.3 方舟核心强化（跨迁徙永久、无上限；每级费用 10 + Lv×5 辐尘）=====
+// ===== v4.3 方舟核心强化（跨迁徙永久、无上限；费用 round(15×1.45^Lv) 辐尘，每级 +4%）=====
 export function getArkCoreStateList(state) {
   const core = state.arkCore && typeof state.arkCore === 'object' ? state.arkCore : {};
   return ARK_CORE_KEYS.map(key => {
