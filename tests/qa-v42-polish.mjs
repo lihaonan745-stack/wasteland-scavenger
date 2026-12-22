@@ -570,19 +570,20 @@ async function runBrowserChecks() {
         lvCls: row.querySelector('.bld-level')?.className || '',
         btn: row.querySelector('.bld-buy')?.textContent || '',
         cur: row.querySelector('.bld-out-cur')?.textContent || '',
+        arrow: row.querySelector('.bld-out-arrow')?.textContent || '',
         gain: row.querySelector('.bld-gain')?.textContent || '',
         mile: row.querySelector('.bld-mile-txt')?.textContent || '',
         mileW: row.querySelector('.bld-mile-bar > i')?.style.width || '',
         gainColor: row.querySelector('.bld-gain') ? getComputedStyle(row.querySelector('.bld-gain')).color : '',
       });
       window.__bldInit = { gh: read(gh), well: read(bd('well')), scrap: read(bd('scrapyard')) };
-      // 切 ×10 读取实时增量
+      // 切 ×10 读取实时新总产出预览
       document.querySelector('#buy-switch button[data-buy="x10"]').click();
-      const gh10 = read(gh);
+      const gh10 = read(gh), well10 = read(bd('well')), scrap10 = read(bd('scrapyard'));
       document.querySelector('#buy-switch button[data-buy="max"]').click();
-      const ghMax = read(gh);
+      const ghMax = read(gh), wellMax = read(bd('well')), scrapMax = read(bd('scrapyard'));
       document.querySelector('#buy-switch button[data-buy="x1"]').click();
-      return { ...window.__bldInit, gh10, ghMax, bldDesc: document.querySelectorAll('.bld-desc').length };
+      return { ...window.__bldInit, gh10, well10, scrap10, ghMax, wellMax, scrapMax, bldDesc: document.querySelectorAll('.bld-desc').length };
     })()`);
     const gainNum = (s) => { const m = /([+-]?\d+(?:\.\d+)?)/.exec(s || ''); return m ? Number(m[1]) : 0; };
     check('未建造建筑：等级徽标显示「未建造」、主按钮显示「建造 ×1」（不再出现 Lv 0 + 升级 ×1）',
@@ -592,11 +593,16 @@ async function runBrowserChecks() {
       bldInit.well.lv === 'Lv 1' && bldInit.well.btn === '升级 ×1'
       && bldInit.gh10.btn.includes('建造 ×10') && bldInit.ghMax.btn.includes('建造') && bldInit.ghMax.btn.includes('MAX'),
       `well=${bldInit.well.lv}/${bldInit.well.btn} x10=${bldInit.gh10.btn} max=${bldInit.ghMax.btn}`);
-    check('实时升级收益预览：翠绿增量随 ×1 / ×10 / MAX 实时计算（×10 增量约为 ×1 的 10 倍）',
-      /\+\d/.test(bldInit.gh.gain) && bldInit.gh.cur.includes('食物')
-      && gainNum(bldInit.gh10.gain) > gainNum(bldInit.gh.gain) * 5
-      && gainNum(bldInit.ghMax.gain) > 0 && bldInit.gh.gainColor.includes('126, 224, 129'),
-      `x1="${bldInit.gh.gain}" x10="${bldInit.gh10.gain}" max="${bldInit.ghMax.gain}" color=${bldInit.gh.gainColor}`);
+    check('实时升级收益预览：箭头右侧显示升级后新总产出（当前产出 + 增量），随 ×1 / ×10 / MAX 同步',
+      bldInit.gh.cur === '食物 0/s' && bldInit.gh.gain === '+0.03/s'
+      && bldInit.well.cur === '净水 +0.03/s' && bldInit.well.gain === '+0.06/s'
+      && bldInit.scrap.cur === '废料 +0.08/s' && bldInit.scrap.gain === '+0.12/s'
+      && bldInit.gh10.gain === '+0.3/s' && bldInit.well10.gain === '+0.33/s' && bldInit.scrap10.gain === '+0.48/s'
+      && gainNum(bldInit.ghMax.gain) > 0 && gainNum(bldInit.wellMax.gain) > 0 && gainNum(bldInit.scrapMax.gain) > 0
+      && bldInit.gh.gainColor.includes('126, 224, 129')
+      && [bldInit.gh, bldInit.well, bldInit.scrap, bldInit.gh10, bldInit.well10, bldInit.scrap10, bldInit.ghMax, bldInit.wellMax, bldInit.scrapMax]
+        .every(r => /^\s→\s$/.test(r.arrow)),
+      `gh="${bldInit.gh.cur}${bldInit.gh.arrow}${bldInit.gh.gain}" well="${bldInit.well.cur}${bldInit.well.arrow}${bldInit.well.gain}" scrap="${bldInit.scrap.cur}${bldInit.scrap.arrow}${bldInit.scrap.gain}" x10="${bldInit.gh10.gain}/${bldInit.well10.gain}/${bldInit.scrap10.gain}" max="${bldInit.ghMax.gain}/${bldInit.wellMax.gain}/${bldInit.scrapMax.gain}" color=${bldInit.gh.gainColor}`);
     check('里程碑微标 + 3px 暗金进度条：未建造/已建均显示「距 … 还差 N 级」，拆解场 Lv2 显示 66% 进度与机炮塔节点',
       /还差 \d+ 级/.test(bldInit.gh.mile) && /探照灯|医护|自动机炮塔/.test(bldInit.gh.mile)
       && bldInit.scrap.mile.includes('自动机炮塔') && bldInit.scrap.mile.includes('还差 1 级')

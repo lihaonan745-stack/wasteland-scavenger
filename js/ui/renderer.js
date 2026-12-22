@@ -411,7 +411,7 @@ function buildCamp() {
     name.appendChild(make('span', '', def.name));
     const lv = make('span', 'bld-level', '未建造');
     name.appendChild(lv);
-    // v4.2：当前产出 → 本次升级增量预览（翠绿高亮，随 ×1/×10/MAX 实时计算）
+    // v4.2：当前产出 → 升级后新总产出预览（当前产出 + 本次点击增量；翠绿高亮，随 ×1/×10/MAX 实时计算）
     const out = make('div', 'bld-out');
     const outCur = make('span', 'bld-out-cur', '');
     const outArrow = make('span', 'bld-out-arrow', '');
@@ -547,7 +547,7 @@ function renderCamp(state, mods, rates) {
     const q = quoteBuilding(state, def.id, mode);
     setClass(ref.lv, lv <= 0 ? 'bld-level unbuilt' : 'bld-level');
     setText(ref.lv, lv <= 0 ? '未建造' : `Lv ${lv}`);
-    // 实时产出 + 本次点击增量预览（公式驱动；×1 / ×10 / MAX 实时计算）
+    // 实时产出 → 升级后新总产出预览（当前产出 + 本次点击增量；公式驱动，×1 / ×10 / MAX 实时计算）
     const steps = mode === 'x10' ? 10 : mode === 'max' ? Math.max(1, q.count) : 1;
     const out = lv > 0 ? getBuildingDisplayOutput(state, def, lv, { mods, eff: rates.eff }) : {};
     const nextOut = getBuildingDisplayOutput(state, def, lv + steps, { mods, eff: rates.eff });
@@ -556,15 +556,17 @@ function renderCamp(state, mods, rates) {
     const outParts = [];
     const gainParts = [];
     for (const k of prodKeys) {
-      const cur = out[k] || 0;
-      const nxt = nextOut[k] || 0;
+      const powerOff = k === 'power' && !rates.tiers.powerActive;
+      const cur = powerOff ? 0 : (out[k] || 0);
+      const nxt = powerOff ? 0 : (nextOut[k] || 0);
       const d = nxt - cur;
       outParts.push(`${RESOURCES[k]?.name || k} ${cur > 1e-9 ? fmtRate(cur) : '0/s'}`);
-      if (d > 1e-9) gainParts.push(fmtRate(d));
+      // v4.2：箭头右侧显示升级后的新总产出（仅在实际有增量时展示，增量 0 / 未启用电力自动隐藏）
+      if (d > 1e-9) gainParts.push(fmtRate(nxt));
     }
     if (def.id === 'ark') {
       outParts.push(`全局 +${Math.round(25 * lv)}% · 辐尘 +${Math.round(15 * lv)}%`);
-      gainParts.push(`全局 +${Math.round(25 * steps)}%`);
+      gainParts.push(`全局 +${Math.round(25 * (lv + steps))}%`);
     }
     if (consumeKeys.length) {
       const lvMul = lv > 0 ? lv : 0;
@@ -572,12 +574,12 @@ function renderCamp(state, mods, rates) {
     }
     if (def.squadBonusPerLv) {
       outParts.push(`整备 +${Math.round(def.squadBonusPerLv * lv * 100)}%`);
-      gainParts.push(`整备 +${Math.round(def.squadBonusPerLv * steps * 100)}%`);
+      gainParts.push(`整备 +${Math.round(def.squadBonusPerLv * (lv + steps) * 100)}%`);
     }
     if (mods.autoFarm && def.manualBoost) outParts.push('托管 ×1.5');
     setText(ref.outCur, outParts.join(' · ') || '—');
     if (gainParts.length) {
-      setText(ref.outArrow, ' → ');
+      setText(ref.outArrow, '\u00a0→\u00a0');
       setText(ref.outGain, gainParts.join(' · '));
     } else {
       setText(ref.outArrow, '');
