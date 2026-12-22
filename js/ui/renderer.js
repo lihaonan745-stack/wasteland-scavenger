@@ -1730,7 +1730,7 @@ function renderPrestige(state) {
   const bonusPct = (getMods(state).dustBonus * 100).toFixed(0);
   setText(els.prestigeBonus, `历史 ${fmtStock(state.meta.dustEarned)} 辐尘 → 全局 +${bonusPct}%（前 50 尘每点 +2.5%，之后 +0.18×√超出值）`);
   if (els.prestigeTarget) {
-    setText(els.prestigeTarget, `第 ${chk.round} 轮目标：通关 ${chk.targetLabel} · 研究 ${chk.req.techsResearched} 项科技 · 方舟 Lv.${chk.req.arkLevel} · 累计废料 ${fmtNumPlain(chk.req.scrapEarned)}`);
+    setText(els.prestigeTarget, `第 ${chk.round} 轮目标：通关 ${chk.targetLabel} · 掌握 ${chk.req.techsResearched} 项科技（含跨轮保留） · 方舟 Lv.${chk.req.arkLevel} · 累计废料 ${fmtNumPlain(chk.req.scrapEarned)}`);
     setDataset(els.prestigeTarget, 'round', String(chk.round));
     setDataset(els.prestigeTarget, 'target', chk.targetLabel);
   }

@@ -993,7 +993,7 @@ function makePrestigeReady(seed = 500) {
   s.progress.zone = 3; s.progress.floor = 1;
   s.runStats.scrapEarned = 40000;
   s.runStats.techsResearched = 16;
-  s.techs = ['crop_rotation', 'water_filter', 'auto_farm', 'scrap_sorting', 'squad_doctrine'];
+  s.techs = TECHS.filter(t => !t.permanentAcrossRuns).slice(0, 16).map(t => t.id);
   Object.assign(s.buildings, { greenhouse: 8, well: 8, scrapyard: 7, wind: 4, partsFactory: 3, research: 2, tactical: 2, ark: 1 });
   give(s, { scrap: 5000, food: 3000, water: 3000, parts: 500, data: 400, chips: 120 });
   s.meta.achievements = { scrap_100: true, zone_1: true };
@@ -1111,7 +1111,7 @@ test('余烬火种与文明残卷：迁徙后赠送开局建筑与保留最近 3
   p.meta.talents.ember = 2;
   p.meta.talents.memory = 1;
   p.meta.talents.pioneer = 1;
-  p.techs = ['crop_rotation', 'water_filter', 'auto_farm', 'scrap_sorting', 'squad_doctrine'];
+  p.techs = ['crop_rotation', 'water_filter', 'rationing', 'greenhouse_study', 'water_cycle', 'wind_grid', 'precision_machining', 'data_compression', 'squad_expand_2', 'auto_farm', 'scrap_sorting', 'squad_doctrine'];
   const res = prestige(p, 1800000000000);
   assert.equal(res.ok, true);
   const n = res.state;

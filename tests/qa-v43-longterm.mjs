@@ -164,6 +164,7 @@ function runModuleA() {
       x.progress.bossCleared = [0, 1, 2, 3, 4, 5].map(i => i < e.zones);
       x.progress.zonesCleared = e.zones;
       x.buildings.ark = 1;
+      x.techs = TECHS.filter(t => !t.permanentAcrossRuns).slice(0, e.techs).map(t => t.id);
       x.runStats.techsResearched = e.techs;
       x.runStats.scrapEarned = 30000;
       const chk = checkPrestige(x);
@@ -176,7 +177,7 @@ function runModuleA() {
       for (const key of ['zones', 'techs', 'scrap']) {
         const y = cloneState(x);
         if (key === 'zones') y.progress.zonesCleared = e.zones - 1;
-        if (key === 'techs') y.runStats.techsResearched = e.techs - 1;
+        if (key === 'techs') { y.techs = y.techs.slice(0, e.techs - 1); y.runStats.techsResearched = e.techs - 1; }
         if (key === 'scrap') y.runStats.scrapEarned = 29999;
         if (checkPrestige(y).eligible) ok = false;
         if (checkPrestige(y).items.find(i => i.key === key).ok) ok = false;
@@ -184,6 +185,59 @@ function runModuleA() {
     }
     check('周目递增门槛：T3+12 → T4+15 → T5+17 → T6+18（第 4 轮起固定 T6+18），方舟 Lv1 + 废料 30,000 不变量保留',
       ok && PRESTIGE_ROUND_REQS.length === 4 && PRESTIGE_REQ.zonesCleared === 3, '临界值逐项校验通过');
+  }
+
+  {
+    // 回归：第 4 轮科技门槛按「已掌握科技总数」（含跨轮永久 + 文明残卷保留）统计，不再死锁
+    const permIds = TECHS.filter(t => t.permanentAcrossRuns).map(t => t.id);
+    const nonPermIds = TECHS.filter(t => !t.permanentAcrossRuns).map(t => t.id);
+    assert.equal(permIds.length, 4);
+    assert.equal(nonPermIds.length, 20);
+    const retained = nonPermIds.slice(0, 3);
+    const rest17 = nonPermIds.slice(3); // 其余 17 项本轮新研究
+    const ordered = [...permIds, ...rest17, ...retained]; // 4 永久 + 17 新研究 + 3 残卷保留 = 24，最后 3 项为残卷保留
+    const s4 = fresh(4309);
+    s4.prestigeCount = 3; // 第 4 轮
+    s4.progress.bossCleared = [true, true, true, true, true, true];
+    s4.progress.zonesCleared = 6;
+    s4.progress.unlockedZones = 6;
+    s4.buildings.ark = 1;
+    s4.runStats.scrapEarned = 30000;
+    s4.techs = ordered;
+    s4.runStats.techsResearched = 17;
+    s4.meta.talents.memory = 1;
+    assert.equal(s4.techs.length, 24);
+    const c4 = checkPrestige(s4);
+    const techItem = c4.items.find(i => i.key === 'techs');
+    assert.equal(techItem.have, 24, 'techs 项应统计已掌握科技总数（含跨轮保留）');
+    assert.equal(techItem.need, 18);
+    assert.equal(techItem.ok, true);
+    assert.ok(techItem.label.includes('已掌握科技') && techItem.label.includes('跨轮保留'));
+    assert.equal(c4.eligible, true, '第 4 轮 techs.length=24 / 本轮新研究 17 应可迁徙');
+    const pr4 = prestige(s4, NOW + 3000);
+    assert.equal(pr4.ok, true, 'prestige() 第 4 轮不再死锁');
+    assert.equal(pr4.state.prestigeCount, 4);
+    assert.equal(pr4.state.runStats.techsResearched, 0);
+    assert.deepEqual(pr4.state.techs.slice().sort(), [...permIds, ...retained].sort(), '新轮保留 4 永久 + 最近 3 项去重');
+    assert.equal(pr4.state.keptTechs.length, 3);
+    // 无保留科技时第 4 轮仍需 18 项（不弱化门槛）
+    const s4b = fresh(4319);
+    s4b.prestigeCount = 3;
+    s4b.progress.bossCleared = [true, true, true, true, true, true];
+    s4b.progress.zonesCleared = 6;
+    s4b.buildings.ark = 1;
+    s4b.runStats.scrapEarned = 30000;
+    s4b.techs = nonPermIds.slice(0, 17);
+    s4b.runStats.techsResearched = 17;
+    const c4b = checkPrestige(s4b);
+    assert.equal(c4b.items.find(i => i.key === 'techs').have, 17);
+    assert.equal(c4b.items.find(i => i.key === 'techs').ok, false);
+    assert.equal(c4b.eligible, false, '无保留科技 17 项仍不满足第 4 轮 18 项门槛');
+    assert.equal(prestige(s4b, NOW + 4000).ok, false);
+    s4b.techs = nonPermIds.slice(0, 18);
+    assert.equal(checkPrestige(s4b).eligible, true, '补到 18 项后达标');
+    check('回归：第 4 轮 4 项永久 + 3 项残卷保留 + 17 项新研究（techs.length=24，techsResearched=17）checkPrestige 通过且 prestige 成功，不再死锁；无保留科技时仍须 18 项',
+      true, `techs item: ${techItem.have}/${techItem.need}（${techItem.label}）`);
   }
 
   {
@@ -284,6 +338,7 @@ function runModuleA() {
     p.progress.bossCleared = [true, true, true, false, false, false];
     p.progress.zonesCleared = 3;
     p.buildings.ark = 1;
+    p.techs = TECHS.filter(t => !t.permanentAcrossRuns).slice(0, 12).map(t => t.id);
     p.runStats.techsResearched = 12;
     p.runStats.scrapEarned = 30000;
     p.arkCore = { economy: 3, combat: 2 };
@@ -617,7 +672,7 @@ function runModuleD() {
     prev.buildings.ark = 1;
     prev.runStats.techsResearched = 12;
     prev.runStats.scrapEarned = 30000;
-    prev.techs = ['crop_rotation', 'auto_farm', 'data_compression', 'offline_1', 'masterwork', 'radio_ai', 'offline_2', 'offline_3'];
+    prev.techs = ['crop_rotation', 'water_filter', 'rationing', 'auto_farm', 'data_compression', 'offline_1', 'scrap_sorting', 'squad_doctrine', 'masterwork', 'radio_ai', 'offline_2', 'offline_3']; // 12 项，含 4 永久
     prev.resources.dust = 15;
     const pr = prestige(prev, NOW + 1000);
     assert.equal(pr.ok, true);
@@ -636,7 +691,7 @@ function runModuleD() {
     // 内存天赋保留最近 3 项普通科技并与永久科技去重
     const prev2 = cloneState(prev);
     prev2.meta.talents.memory = 1;
-    prev2.techs = ['crop_rotation', 'water_filter', 'auto_farm', 'masterwork', 'offline_2'];
+    prev2.techs = ['crop_rotation', 'water_filter', 'rationing', 'greenhouse_study', 'water_cycle', 'wind_grid', 'precision_machining', 'data_compression', 'squad_doctrine', 'auto_farm', 'masterwork', 'offline_2']; // 12 项，最后 3 项为残卷保留
     const pr2 = prestige(prev2, NOW + 2000);
     assert.equal(pr2.ok, true);
     const expectKept = ['auto_farm', 'masterwork', 'offline_2'];
@@ -820,6 +875,7 @@ const STATE_BUILDERS = {
     s.survivors = 18;
     s.jobs = { farmer: 6, water: 5, scavenger: 4, technician: 3 };
     s.progress = { zone: 4, floor: 1, maxFloorByZone: [10,10,10,10,1,0], unlockedZones: 5, bossCleared: [true,true,true,true,false,false], zonesCleared: 4, blocked: null };
+    s.techs = ['crop_rotation','water_filter','rationing','greenhouse_study','water_cycle','scrap_sorting','wind_grid','precision_machining','data_compression','squad_doctrine','ballistic_plates','weakpoint','field_medicine','squad_expand_2','squad_expand_4','auto_farm'];
     s.runStats.techsResearched = 16;
     s.runStats.scrapEarned = 42000;
     s.arkCore = { economy: 2, combat: 1 };

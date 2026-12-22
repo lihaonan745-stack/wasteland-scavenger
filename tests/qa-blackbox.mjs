@@ -484,7 +484,7 @@ test('大迁徙门槛：4 项里程碑逐项临界校验，任一不达标即不
   const below = [
     { key: 'zones', apply: (x) => { x.progress.zonesCleared = PRESTIGE_REQ.zonesCleared - 1; } },
     { key: 'ark', apply: (x) => { x.buildings.ark = PRESTIGE_REQ.arkLevel - 1; } },
-    { key: 'techs', apply: (x) => { x.runStats.techsResearched = PRESTIGE_REQ.techsResearched - 1; } },
+    { key: 'techs', apply: (x) => { x.techs = x.techs.slice(0, PRESTIGE_REQ.techsResearched - 1); x.runStats.techsResearched = PRESTIGE_REQ.techsResearched - 1; } },
     { key: 'scrap', apply: (x) => { x.runStats.scrapEarned = PRESTIGE_REQ.scrapEarned - 1; } },
   ];
   for (const b of below) {
@@ -620,6 +620,7 @@ test('多周目不变量：连续两次迁徙后成就/图鉴/天赋持续保留
     bossCleared: [true, true, true, true, false, false], zonesCleared: 4, blocked: null,
   };
   s2.runStats.techsResearched = 15;
+  s2.techs = TECHS.filter(t => !t.permanentAcrossRuns && !t.id.startsWith('squad_expand')).slice(0, 15).map(t => t.id);
   s2.runStats.scrapEarned = 35000;
   s2.meta.achievements.zone_2 = true;
   s2.meta.codex.zones.hospital = true;

@@ -147,9 +147,10 @@ export function checkPrestige(state) {
       ok: ark >= req.arkLevel,
     },
     {
-      key: 'techs', label: '本轮研究科技',
-      have: state.runStats.techsResearched, need: req.techsResearched,
-      ok: state.runStats.techsResearched >= req.techsResearched,
+      // v4.3 修复：按「已掌握科技总数（含跨轮永久 + 文明残卷保留）」统计，避免第 4+ 轮最多新研究 17 项导致死锁
+      key: 'techs', label: '已掌握科技（含跨轮保留）',
+      have: state.techs.length, need: req.techsResearched,
+      ok: state.techs.length >= req.techsResearched,
     },
     {
       key: 'scrap', label: '本轮累计获得废料',

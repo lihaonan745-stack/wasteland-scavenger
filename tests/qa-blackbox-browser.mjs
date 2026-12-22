@@ -272,6 +272,9 @@ async function main() {
       const st = window.__WASTELAND__.getState();
       st.buildings.ark = 1;
       st.progress = { zone: 3, floor: 2, maxFloorByZone: [10, 10, 10, 2, 0, 0], unlockedZones: 4, bossCleared: [true, true, true, false, false, false], zonesCleared: 3, blocked: null };
+      for (const id of ['crop_rotation','water_filter','rationing','greenhouse_study','water_cycle','scrap_sorting','wind_grid','precision_machining','data_compression','squad_doctrine','ballistic_plates','weakpoint']) {
+        if (!st.techs.includes(id)) st.techs.push(id);
+      }
       st.runStats.techsResearched = 12;
       st.runStats.scrapEarned = 30000;
       st.meta.dustEarned = 0; st.resources.dust = 0; st.prestigeCount = 0;

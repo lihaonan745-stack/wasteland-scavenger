@@ -282,6 +282,9 @@ async function runViewport(cdp, vp, errors) {
     const talents = [...document.querySelectorAll('#talents-list .talent .btn')].map(b => b.textContent);
     const allDust = talents.length === 10 && talents.every(t => t.includes('☢️') && !t.includes('💠'));
     st.buildings.ark = 1; st.runStats.techsResearched = 12; st.runStats.scrapEarned = 30000;
+    for (const id of ['crop_rotation','water_filter','rationing','greenhouse_study','water_cycle','scrap_sorting','wind_grid','precision_machining','data_compression','squad_doctrine','ballistic_plates','weakpoint']) {
+      if (!st.techs.includes(id)) st.techs.push(id);
+    }
     st.progress.bossCleared = [true, true, true, false, false, false]; st.progress.zonesCleared = 3;
     st.progress.unlockedZones = 4; st.progress.maxFloorByZone = [10, 10, 10, 1, 0, 0];
     window.__WASTELAND__.refresh();

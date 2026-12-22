@@ -626,6 +626,9 @@ async function main() {
       p.progress.bossCleared = [true, true, true, false, false, false];
       p.progress.zonesCleared = 3; p.progress.unlockedZones = 4; p.progress.maxFloorByZone = [10, 10, 10, 1, 0, 0];
       p.runStats.scrapEarned = 40000; p.runStats.techsResearched = 16; p.buildings.ark = 1;
+      for (const id of ['crop_rotation','water_filter','rationing','greenhouse_study','water_cycle','scrap_sorting','wind_grid','precision_machining','data_compression','squad_doctrine','ballistic_plates','weakpoint']) {
+        if (!p.techs.includes(id)) p.techs.push(id);
+      }
       p.wonders.orbital_beacon = 0; const dust0 = game.calcDustGain(p);
       p.wonders.orbital_beacon = 5; const dust5 = game.calcDustGain(p);
       out.dust = { base: dust0, withWonder: dust5 };
