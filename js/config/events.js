@@ -79,7 +79,7 @@ export const EVENTS = [
   },
   {
     id: 'vending_machine', title: '便利店售货机', icon: '🥤',
-    text: '便利店废墟里一台外壳锈穿的自动售货机居然还亮着待机灯。投币口被泥沙堵住了，但里面似乎还卡着几罐没掉下来的存货，一旁倒着具店员尸。',
+    text: '便利店废墟里一台外壳锈穿的自动售货机居然还亮着待机灯。投币口被泥沙堵住了，但里面似乎还卡着几罐没掉下来的存货，一旁倒着具疯咬丧尸。',
     choices: [
       { tag: 'safe', label: '投币试运气', preview: '支付 10 废料 → 食物 +40、净水 +40', cost: { scrap: 10 }, effects: { res: { food: 40, water: 40 } } },
       { tag: 'balanced', label: '拆下压缩机', preview: '废料 +30，掉落 +15%（150 秒）', effects: { res: { scrap: 30 }, buffs: [{ stat: 'loot', mult: 1.15, sec: 150 }] } },
@@ -114,8 +114,8 @@ export const EVENTS = [
     ],
   },
   {
-    id: 'rogue_cleaner', title: '防暴警尸遗留弹药', icon: '🔫',
-    text: '一具倒在警车旁的防暴警尸腰间还挂着没开封的弹药包，车厢后备箱里似乎也锁着东西。得赶在别的拾荒者或尸群围上来之前动手。',
+    id: 'rogue_cleaner', title: '防暴盾尸遗留弹药', icon: '🔫',
+    text: '一具倒在警车旁的防暴盾尸腰间还挂着没开封的弹药包，车厢后备箱里似乎也锁着东西。得赶在别的拾荒者或尸群围上来之前动手。',
     choices: [
       { tag: 'safe', label: '绕道而行', preview: '废料 +20', effects: { res: { scrap: 20 } } },
       { tag: 'balanced', label: '设陷阱拆解', preview: '支付 25 废料 → 废料 +80，掉落 +12%（150 秒）', cost: { scrap: 25 }, effects: { res: { scrap: 80 }, buffs: [{ stat: 'loot', mult: 1.12, sec: 150 }] } },

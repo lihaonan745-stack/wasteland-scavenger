@@ -66,7 +66,7 @@ function makeFightState(seed = 6101) {
   const s = makeFresh(seed);
   s.progress.zone = 0; s.progress.floor = 1; s.progress.maxFloorByZone[0] = 1;
   s.combat.mode = 'fight'; s.combat.boss = false; s.combat.round = 1; s.combat.timer = 10;
-  s.combat.enemies = [{ name: '游荡行尸', icon: '🧟', hp: 9999, maxHp: 9999, atk: 1, boss: false }];
+  s.combat.enemies = [{ name: '行尸', icon: '🧟', hp: 9999, maxHp: 9999, atk: 1, boss: false }];
   ensureHp(s, true);
   return s;
 }
@@ -84,12 +84,12 @@ function runEngineChecks() {
     '避难所守卫机', '低温实验体', '量子猎犬', '核心防火墙', '避难所主脑', '方舟之影',
   ];
   const EXPECT = [
-    { id: 'store', names: ['游荡行尸', '腐朽店员尸', '饥饿流浪尸'], boss: '铁皮暴走尸', baseHp: 46, baseAtk: 2.3, bossHpMult: 5.0, bossAtkMult: 1.7, dropChance: 0.10, tier: 1 },
-    { id: 'subway', names: ['隧道爬行尸', '地铁巡检尸', '盲眼听声尸'], boss: '列车重装尸', baseHp: 320, baseAtk: 6.5, bossHpMult: 5.0, bossAtkMult: 1.75, dropChance: 0.11, tier: 2 },
-    { id: 'hospital', names: ['病号服感染者', '防化服行尸', '焦躁狂奔尸'], boss: '畸变医护暴君', baseHp: 2000, baseAtk: 10, bossHpMult: 5.5, bossAtkMult: 1.8, dropChance: 0.12, tier: 3 },
-    { id: 'industrial', names: ['焊工铁盔尸', '酸液工装尸', '重型搬运尸'], boss: '熔炉巨尸', baseHp: 8200, baseAtk: 38, bossHpMult: 5.5, bossAtkMult: 1.85, dropChance: 0.13, tier: 4 },
-    { id: 'military', names: ['防暴警丧尸', '战术防弹尸', '辐射猎杀尸'], boss: '装甲尸王', baseHp: 28000, baseAtk: 100, bossHpMult: 6.0, bossAtkMult: 1.9, dropChance: 0.14, tier: 5 },
-    { id: 'vault', names: ['变异潜行尸', '深层狂暴尸', '重甲禁卫尸'], boss: '零号母体暴君', baseHp: 125000, baseAtk: 520, bossHpMult: 6.5, bossAtkMult: 2.0, dropChance: 0.15, tier: 6 },
+    { id: 'store', names: ['行尸', '疯咬丧尸', '疾跑丧尸'], boss: '巨力暴走尸', baseHp: 46, baseAtk: 2.3, bossHpMult: 5.0, bossAtkMult: 1.7, dropChance: 0.10, tier: 1 },
+    { id: 'subway', names: ['爬行丧尸', '听声猎尸', '尖叫丧尸'], boss: '重装碾压尸', baseHp: 320, baseAtk: 6.5, bossHpMult: 5.0, bossAtkMult: 1.75, dropChance: 0.11, tier: 2 },
+    { id: 'hospital', names: ['白骨瘦尸', '毒雾丧尸', '利爪丧尸'], boss: '缝合巨尸', baseHp: 2000, baseAtk: 10, bossHpMult: 5.5, bossAtkMult: 1.8, dropChance: 0.12, tier: 3 },
+    { id: 'industrial', names: ['焦黑焚尸', '强酸丧尸', '铁甲巨汉尸'], boss: '熔炉巨兽', baseHp: 8200, baseAtk: 38, bossHpMult: 5.5, bossAtkMult: 1.85, dropChance: 0.13, tier: 4 },
+    { id: 'military', names: ['防暴盾尸', '防弹武装尸', '辐射猎杀尸'], boss: '装甲尸王', baseHp: 28000, baseAtk: 100, bossHpMult: 6.0, bossAtkMult: 1.9, dropChance: 0.14, tier: 5 },
+    { id: 'vault', names: ['暗影夜魔', '血红狂暴尸', '黑甲禁卫尸'], boss: '零号尸王', baseHp: 125000, baseAtk: 520, bossHpMult: 6.5, bossAtkMult: 2.0, dropChance: 0.15, tier: 6 },
   ];
   const allNames = [];
   for (const z of ZONES) { for (const e of z.enemies) allNames.push(e.name); allNames.push(z.boss.name); }
@@ -104,7 +104,7 @@ function runEngineChecks() {
       && z.bossHpMult === exp.bossHpMult && z.bossAtkMult === exp.bossAtkMult
       && z.dropChance === exp.dropChance && z.tier === exp.tier
       && z.floorHpGrowth === 0.20 && z.floorAtkGrowth === 0.16 && z.bossLootMult === 5 && z.bossDropChance === 1.0;
-    const zombieish = names.every(n => /尸|感染者|丧尸/.test(n)) && /尸|暴君/.test(z.boss.name);
+    const zombieish = names.every(n => /尸|感染者|丧尸|夜魔|原体/.test(n)) && /尸|暴君|巨兽/.test(z.boss.name);
     return hasAll && bossOk && numsOk && zombieish;
   });
   check('6 大区域全部普通怪与 BOSS 已升级为丧尸阵营（指定丧尸名全部在场），且基础数值/成长/掉落配置零改动', zoneOk, ZONES.map(z => `${z.id}:${z.boss.name}`).join(' / '));
@@ -130,7 +130,7 @@ function runEngineChecks() {
   const eventsOk = EVENTS.length === 12 && eventIds.every(id => EVENT_MAP[id])
     && EVENTS.every(e => e.choices.length === 3 && e.choices.map(c => c.tag).sort().join(',') === 'balanced,bold,safe' && e.choices.some(c => !c.cost));
   const eventTitles = EVENTS.map(e => e.title);
-  const zombieEventTitles = ['尸潮过境警报', '屋顶求救信号', '防暴警尸遗留弹药', '安全屋篝火集会', '铁皮房车商队'];
+  const zombieEventTitles = ['尸潮过境警报', '屋顶求救信号', '防暴盾尸遗留弹药', '安全屋篝火集会', '铁皮房车商队'];
   const eventFlavorOk = zombieEventTitles.every(t => eventTitles.includes(t))
     && EVENTS.every(e => /尸|丧尸|安全屋|幸存者|废土/.test(e.text))
     && EVENT_MAP.caravan.choices[0].preview === '净水 +25'
@@ -140,9 +140,9 @@ function runEngineChecks() {
 
   const goalTitles = GOALS.map(g => g.title);
   const goalsOk = GOALS.length === 18
-    && goalTitles.includes('击败铁皮暴走尸 BOSS')
-    && goalTitles.includes('击败列车重装尸 BOSS')
-    && goalTitles.includes('击败畸变医护暴君 BOSS')
+    && goalTitles.includes('击败巨力暴走尸 BOSS')
+    && goalTitles.includes('击败重装碾压尸 BOSS')
+    && goalTitles.includes('击败缝合巨尸 BOSS')
     && goalTitles.includes('赢下便利店首战') && goalTitles.includes('收集废料或抢收一次');
   check('目标引导链 18 条保留，BOSS 目标文案同步为丧尸阵营（既有 UI 断言目标文案不变）', goalsOk);
 
@@ -172,7 +172,7 @@ function runEngineChecks() {
   sBoss.combat.mode = 'search'; sBoss.combat.timer = 0.05;
   tick(sBoss, 0.1);
   const bossEvt = getStageEvents().find(e => e.type === 'bossSpawn');
-  check('BOSS 登场推送 bossSpawn 事件（含丧尸 BOSS 名与血量）', !!bossEvt && bossEvt.name === '铁皮暴走尸' && bossEvt.hp > 0, bossEvt ? bossEvt.name : 'none');
+  check('BOSS 登场推送 bossSpawn 事件（含丧尸 BOSS 名与血量）', !!bossEvt && bossEvt.name === '巨力暴走尸' && bossEvt.hp > 0, bossEvt ? bossEvt.name : 'none');
 
   clearStageEvents();
   const sHeal = makeFresh(6203);
@@ -180,7 +180,7 @@ function runEngineChecks() {
   sHeal.squad.nextId = 3;
   sHeal.progress.zone = 0; sHeal.progress.floor = 1; sHeal.progress.maxFloorByZone[0] = 1;
   sHeal.combat.mode = 'fight'; sHeal.combat.round = 1; sHeal.combat.timer = 1;
-  sHeal.combat.enemies = [{ name: '铁皮暴走尸', icon: '👹', hp: 999999, maxHp: 999999, atk: 1, boss: false }];
+  sHeal.combat.enemies = [{ name: '巨力暴走尸', icon: '👹', hp: 999999, maxHp: 999999, atk: 1, boss: false }];
   ensureHp(sHeal, true);
   sHeal.combat.hp.m1 = 5;
   tick(sHeal, 1.05);
@@ -222,7 +222,7 @@ function runEngineChecks() {
     `atk=${atkSum} dmg=${t1.dmg} hp=${sTap.combat.enemies[0].hp}`);
 
   const tapEvt = getStageEvents().find(e => e.type === 'playerTap');
-  check('补刀推送 playerTap 视觉事件（含伤害与目标）', !!tapEvt && tapEvt.dmg === expectDmg && tapEvt.target === 0 && tapEvt.name === '游荡行尸', tapEvt ? `${tapEvt.name} -${tapEvt.dmg}` : 'none');
+  check('补刀推送 playerTap 视觉事件（含伤害与目标）', !!tapEvt && tapEvt.dmg === expectDmg && tapEvt.target === 0 && tapEvt.name === '行尸', tapEvt ? `${tapEvt.name} -${tapEvt.dmg}` : 'none');
 
   const hp1 = sTap.combat.enemies[0].hp;
   const t2 = tapZombie(sTap, 1000 + STAGE_TAP_COOLDOWN * 1000 - 100); // 200ms 后
@@ -549,9 +549,9 @@ async function runBrowserChecks() {
       st.progress.zone = 0; st.progress.floor = 1; st.progress.maxFloorByZone[0] = 1;
       st.combat.mode = 'fight'; st.combat.boss = false; st.combat.round = 0; st.combat.timer = 30;
       st.combat.enemies = [
-        { name: '游荡行尸', icon: '🧟', hp: 99999, maxHp: 99999, atk: 1, boss: false },
-        { name: '腐朽店员尸', icon: '🧟‍♂️', hp: 99999, maxHp: 99999, atk: 1, boss: false },
-        { name: '饥饿流浪尸', icon: '🧟‍♀️', hp: 99999, maxHp: 99999, atk: 1, boss: false },
+        { name: '行尸', icon: '🧟', hp: 99999, maxHp: 99999, atk: 1, boss: false },
+        { name: '疯咬丧尸', icon: '🧟‍♂️', hp: 99999, maxHp: 99999, atk: 1, boss: false },
+        { name: '疾跑丧尸', icon: '🧟‍♀️', hp: 99999, maxHp: 99999, atk: 1, boss: false },
       ];
       window.__WASTELAND__.refresh();
     })()`);
@@ -634,9 +634,9 @@ async function runBrowserChecks() {
           st.progress.zone = 0; st.progress.floor = 1;
           st.combat.mode = 'fight'; st.combat.timer = 30; st.combat.boss = false;
           st.combat.enemies = [
-            { name: '游荡行尸', icon: '🧟', hp: 46, maxHp: 46, atk: 2, boss: false },
-            { name: '腐朽店员尸', icon: '🧟‍♂️', hp: 46, maxHp: 46, atk: 2, boss: false },
-            { name: '饥饿流浪尸', icon: '🧟‍♀️', hp: 46, maxHp: 46, atk: 2, boss: false },
+            { name: '行尸', icon: '🧟', hp: 46, maxHp: 46, atk: 2, boss: false },
+            { name: '疯咬丧尸', icon: '🧟‍♂️', hp: 46, maxHp: 46, atk: 2, boss: false },
+            { name: '疾跑丧尸', icon: '🧟‍♀️', hp: 46, maxHp: 46, atk: 2, boss: false },
           ];
           window.__WASTELAND__.refresh();
           window.__WASTELAND__.spawnAirdrop();

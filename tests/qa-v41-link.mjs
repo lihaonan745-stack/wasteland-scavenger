@@ -61,7 +61,7 @@ function makeFightState(seed = 7201, count = 3) {
   const s = makeFresh(seed);
   s.progress.zone = 0; s.progress.floor = 1; s.progress.maxFloorByZone[0] = 10;
   s.combat.mode = 'fight'; s.combat.boss = false; s.combat.round = 1; s.combat.timer = 9999;
-  const names = ['游荡行尸', '腐朽店员尸', '饥饿流浪尸', '冷柜腐尸'];
+  const names = ['行尸', '疯咬丧尸', '疾跑丧尸', '腐烂胖尸'];
   s.combat.enemies = [];
   for (let i = 0; i < count; i++) {
     s.combat.enemies.push({ name: names[i % names.length], icon: '🧟', hp: 999, maxHp: 999, atk: 1, boss: false });
@@ -383,12 +383,12 @@ async function runBrowserChecks() {
       st.progress.zone = 0; st.progress.floor = 1; st.progress.maxFloorByZone[0] = 3;
       st.combat.mode = 'fight'; st.combat.boss = false; st.combat.round = 3; st.combat.timer = 9999;
       st.combat.enemies = [
-        { name: '游荡行尸', icon: '🧟', hp: 92, maxHp: 120, atk: 1, boss: false },
-        { name: '腐朽店员尸', icon: '🧟‍♂️', hp: 54, maxHp: 120, atk: 1, boss: false },
-        { name: '饥饿流浪尸', icon: '🧟‍♀️', hp: 110, maxHp: 120, atk: 1, boss: false },
+        { name: '行尸', icon: '🧟', hp: 92, maxHp: 120, atk: 1, boss: false },
+        { name: '疯咬丧尸', icon: '🧟‍♂️', hp: 54, maxHp: 120, atk: 1, boss: false },
+        { name: '疾跑丧尸', icon: '🧟‍♀️', hp: 110, maxHp: 120, atk: 1, boss: false },
       ];
       st.log = [
-        { t: 100, text: '击杀 腐朽店员尸 · 战利品已入账', cls: 'good' },
+        { t: 100, text: '击杀 疯咬丧尸 · 战利品已入账', cls: 'good' },
         { t: 101, text: '医官苏禾为护卫石垒恢复 14 HP', cls: '' },
         { t: 102, text: '小队推进至第 2 层', cls: 'gold' },
       ];
@@ -580,9 +580,9 @@ async function runBrowserChecks() {
       st.progress.zone = 0; st.progress.floor = 1;
       st.combat.mode = 'fight'; st.combat.boss = false; st.combat.round = 2; st.combat.timer = 9999;
       st.combat.enemies = [
-        { name: '游荡行尸', icon: '🧟', hp: 999, maxHp: 999, atk: 1, boss: false },
-        { name: '腐朽店员尸', icon: '🧟‍♂️', hp: 999, maxHp: 999, atk: 1, boss: false },
-        { name: '饥饿流浪尸', icon: '🧟‍♀️', hp: 999, maxHp: 999, atk: 1, boss: false },
+        { name: '行尸', icon: '🧟', hp: 999, maxHp: 999, atk: 1, boss: false },
+        { name: '疯咬丧尸', icon: '🧟‍♂️', hp: 999, maxHp: 999, atk: 1, boss: false },
+        { name: '疾跑丧尸', icon: '🧟‍♀️', hp: 999, maxHp: 999, atk: 1, boss: false },
       ];
       window.__WASTELAND__.zoneSelectReset = true;
       window.__WASTELAND__.refresh();
@@ -685,8 +685,8 @@ async function runBrowserChecks() {
       st.progress.zone = 0; st.progress.floor = 1;
       st.combat.mode = 'fight'; st.combat.boss = false; st.combat.round = 1; st.combat.timer = 9999;
       st.combat.enemies = [
-        { name: '游荡行尸', icon: '🧟', hp: 50000, maxHp: 50000, atk: 1, boss: false },
-        { name: '腐朽店员尸', icon: '🧟‍♂️', hp: 50000, maxHp: 50000, atk: 1, boss: false },
+        { name: '行尸', icon: '🧟', hp: 50000, maxHp: 50000, atk: 1, boss: false },
+        { name: '疯咬丧尸', icon: '🧟‍♂️', hp: 50000, maxHp: 50000, atk: 1, boss: false },
       ];
       window.__WASTELAND__.refresh();
     })()`);
@@ -717,12 +717,12 @@ async function runBrowserChecks() {
           st.progress.zone = 0; st.progress.floor = 1; st.progress.maxFloorByZone[0] = 3;
           st.combat.mode = 'fight'; st.combat.boss = false; st.combat.round = 3; st.combat.timer = 9999;
           st.combat.enemies = [
-            { name: '游荡行尸', icon: '🧟', hp: 82, maxHp: 120, atk: 1, boss: false },
-            { name: '腐朽店员尸', icon: '🧟‍♂️', hp: 48, maxHp: 120, atk: 1, boss: false },
+            { name: '行尸', icon: '🧟', hp: 82, maxHp: 120, atk: 1, boss: false },
+            { name: '疯咬丧尸', icon: '🧟‍♂️', hp: 48, maxHp: 120, atk: 1, boss: false },
           ];
           st.combat.hp = { m1: 62, m2: 118, m3: 55, m4: 71 };
           st.log = [
-            { t: 100, text: '击杀 腐朽店员尸 · 战利品已入账', cls: 'good' },
+            { t: 100, text: '击杀 疯咬丧尸 · 战利品已入账', cls: 'good' },
             { t: 101, text: '医官苏禾为护卫石垒恢复 14 HP', cls: '' },
             { t: 102, text: '小队推进至第 2 层', cls: 'gold' },
           ];
@@ -737,7 +737,7 @@ async function runBrowserChecks() {
           const st = window.__WASTELAND__.getState();
           st.progress.zone = 0; st.progress.floor = 1; st.progress.maxFloorByZone[0] = 10;
           st.combat.mode = 'fight'; st.combat.boss = false; st.combat.round = 1; st.combat.timer = 9999;
-          st.combat.enemies = [{ name: '游荡行尸', icon: '🧟', hp: 120, maxHp: 120, atk: 1, boss: false }];
+          st.combat.enemies = [{ name: '行尸', icon: '🧟', hp: 120, maxHp: 120, atk: 1, boss: false }];
           window.__WASTELAND__.refresh();
         })()`);
         await sleep(300);
@@ -778,9 +778,9 @@ async function runBrowserChecks() {
           st.progress.zone = 0; st.progress.floor = 1; st.progress.maxFloorByZone[0] = 3;
           st.combat.mode = 'fight'; st.combat.boss = false; st.combat.round = 2; st.combat.timer = 9999;
           st.combat.enemies = [
-            { name: '游荡行尸', icon: '🧟', hp: 96, maxHp: 140, atk: 1, boss: false },
-            { name: '腐朽店员尸', icon: '🧟‍♂️', hp: 70, maxHp: 140, atk: 1, boss: false },
-            { name: '饥饿流浪尸', icon: '🧟‍♀️', hp: 118, maxHp: 140, atk: 1, boss: false },
+            { name: '行尸', icon: '🧟', hp: 96, maxHp: 140, atk: 1, boss: false },
+            { name: '疯咬丧尸', icon: '🧟‍♂️', hp: 70, maxHp: 140, atk: 1, boss: false },
+            { name: '疾跑丧尸', icon: '🧟‍♀️', hp: 118, maxHp: 140, atk: 1, boss: false },
           ];
           window.__WASTELAND__.refresh();
         })()`);
