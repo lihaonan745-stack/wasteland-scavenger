@@ -6,10 +6,10 @@ import {
 } from './engine/state.js';
 import {
   getMods, buyBuilding, manualBoost, addJobCount, autoBalanceJobs, hasAuto, getRates, addResource,
-  recruitSurvivor, setCampMode, buyWonder,
+  recruitSurvivor, setCampMode, buyWonder, refineScrap, convertSupplyToChips, setConverterAuto,
 } from './engine/economy.js';
 import {
-  tick, advanceState, researchTech, checkPrestige, calcDustGain, prestige, buyTalent, setRadioProtocol,
+  tick, advanceState, researchTech, checkPrestige, calcDustGain, prestige, buyTalent, buyArkCore, setRadioProtocol,
 } from './engine/game.js';
 import {
   selectZone, selectFloor, changeClass, syncSquad, ensureHp, estimateSquadHourly,
@@ -38,7 +38,7 @@ import { initStageCanvas, getStageDebug } from './ui/stage-canvas.js';
 import { initIcons } from './ui/icons.js';
 import { initRenderer, render as renderUI, invalidateEstimate } from './ui/renderer.js';
 import {
-  initModals, showOfflineReport, showInbox, showEventModal, showSettings, showWelcome, showConfirm, closeModal, isModalOpen,
+  initModals, showOfflineReport, showInbox, showEventModal, showSettings, showWelcome, showConfirm, showGuide, closeModal, isModalOpen,
 } from './ui/modals.js';
 import {
   initAudio, setSoundEnabled, suspendAudio, resumeAudio, sfx, getAudioDebug,
@@ -400,6 +400,41 @@ function handleAction(action, payload = {}) {
       }
       res = r; break;
     }
+    case 'refineScrap': {
+      const r = refineScrap(state, payload.times || 1);
+      if (r.ok) {
+        sfx('good');
+        toast(`⚙️ 废料精炼 ×${r.times}：废料 -${r.scrapSpent} → 零件 +${r.partsGained}`, 'ok');
+        invalidateEstimate();
+      } else { toast(r.reason || '废料精炼失败', 'bad'); sfx('error'); }
+      res = r; break;
+    }
+    case 'convertChips': {
+      const r = convertSupplyToChips(state, payload.times || 1);
+      if (r.ok) {
+        sfx('good');
+        toast(`💠 补给换芯片 ×${r.times}：食物/净水 -${r.foodSpent} → 芯片 +${r.chipsGained}`, 'ok');
+        invalidateEstimate();
+      } else { toast(r.reason || '补给换芯片失败', 'bad'); sfx('error'); }
+      res = r; break;
+    }
+    case 'setConverterAuto': {
+      const r = setConverterAuto(state, payload.key, payload.enabled);
+      if (r.ok) {
+        sfx('click');
+        toast(`自动转化已${r.enabled ? '开启' : '关闭'}：${r.key === 'autoScrap' ? '废料精炼' : '补给换芯片'}`, 'ok');
+      } else { toast(r.reason || '切换失败', 'bad'); sfx('error'); }
+      res = r; break;
+    }
+    case 'buyArkCore': {
+      const r = buyArkCore(state, payload.key);
+      if (r.ok) {
+        sfx('good');
+        toast(`☄️ 方舟核心强化：${r.name} Lv.${r.lv}（消耗 ${r.cost} 辐尘）`, 'gold');
+        invalidateEstimate();
+      } else { toast(r.reason || '强化失败', 'bad'); sfx('error'); }
+      res = r; break;
+    }
     case 'tapZombie': {
       const r = tapZombie(state);
       if (r.ok) { sfx('tap'); invalidateEstimate(); }
@@ -549,6 +584,7 @@ function boot() {
     onViewChange: () => { if (state) updateScene(state); },
     openInbox: () => { if (state.events.inbox.length === 0) { sfx('click'); toast('📭 收件箱暂时没有未读电报', ''); } showInbox(); },
     openSettings: () => { sfx('click'); showSettings(); },
+    openGuide: () => { sfx('click'); showGuide(); },
     toggleSound: () => {
       const r = toggleSound();
       toast(r.sound ? '声音已开启' : '声音已关闭', '');
@@ -641,7 +677,7 @@ function boot() {
   // 调试 / 烟雾测试句柄（只读状态获取 + 主动存盘，不暴露任何危险能力）
   try {
     window.__WASTELAND__ = {
-      version: '4.2.0',
+      version: '4.3.0',
       getState: () => state,
       saveNow,
       tapZombie: () => handleAction('tapZombie'),
@@ -649,6 +685,7 @@ function boot() {
       startHorde: () => handleAction('startHorde'),
       useMolotov: () => handleAction('useMolotov'),
       useFlare: () => handleAction('useFlare'),
+      openGuide: () => showGuide(),
       getHorde: () => getHordeView(state),
       getHeroics: () => getHeroicsView(state),
       triggerUltimate: (target) => handleAction('triggerUltimate', { target }),

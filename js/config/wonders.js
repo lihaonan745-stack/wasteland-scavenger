@@ -43,12 +43,16 @@ export const CAMP_MODES = {
 };
 export const CAMP_MODE_IDS = Object.keys(CAMP_MODES);
 
-// 广播招募幸存者：消耗食物，费用随当前人口温和增长 base * rate^(pop-4)
+// 广播招募幸存者：消耗食物，费用随当前人口温和增长
+// 10 人前保持原曲线 ceil(30 × 1.55^(pop-4))；10 人后每 +1 人固定 +120 食物（24 人约 2,097 食物）
 export const RECRUIT_BASE_COST = 30;
 export const RECRUIT_COST_RATE = 1.55;
+export const RECRUIT_POST10_STEP = 120;
 export function recruitCost(survivors) {
   const pop = Number.isFinite(Number(survivors)) ? Math.max(4, Math.floor(Number(survivors))) : 4;
-  return Math.ceil(RECRUIT_BASE_COST * Math.pow(RECRUIT_COST_RATE, pop - 4));
+  if (pop <= 10) return Math.ceil(RECRUIT_BASE_COST * Math.pow(RECRUIT_COST_RATE, pop - 4));
+  const atTen = Math.ceil(RECRUIT_BASE_COST * Math.pow(RECRUIT_COST_RATE, 6));
+  return atTen + (pop - 10) * RECRUIT_POST10_STEP;
 }
 
 export function getWonderLevel(state, id) {

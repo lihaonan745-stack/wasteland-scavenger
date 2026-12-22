@@ -3,6 +3,8 @@
 
 import { GOALS, advanceOldSaveGoals } from '../config/goals.js';
 import { WONDER_IDS, WONDER_MAP, CAMP_MODE_IDS } from '../config/wonders.js';
+import { computePhase } from '../config/buildings.js';
+import { TECH_MAP } from '../config/tech.js';
 
 export const GAME_VERSION = 3;
 export const ALL_TABS = ['camp', 'squad', 'gear', 'tech', 'prestige'];
@@ -10,7 +12,22 @@ export const SAVE_KEY = 'wasteland_scavenger_v3_idle';
 export const LEGACY_KEYS = ['wasteland_scavenger_v3', 'wasteland_scavenger_v2'];
 export const BASE_SURVIVORS = 4;
 export const START_RESOURCES = { food: 60, water: 60, scrap: 45, power: 0, parts: 0, data: 0, chips: 0, dust: 0 };
-export const MAX_SURVIVORS = 10;
+export const MAX_SURVIVORS = 24;
+export const BASE_MAX_SURVIVORS = 10;
+export const POP_CAP_PHASE_STEP = 4;
+// 动态人口上限：基础 10 + Phase2/3/4 各 +4 + 建成巨型净水循环塔 +1 + 建成聚变能源矩阵 +1（满编 24）
+export function getMaxSurvivors(state) {
+  const base = BASE_MAX_SURVIVORS;
+  const phase = computePhase(state && state.buildings ? state.buildings : {});
+  let max = base;
+  if (phase >= 2) max += POP_CAP_PHASE_STEP;
+  if (phase >= 3) max += POP_CAP_PHASE_STEP;
+  if (phase >= 4) max += POP_CAP_PHASE_STEP;
+  const w = (state && state.wonders) || {};
+  if ((Number(w.water_tower) || 0) >= 1) max += 1;
+  if ((Number(w.fusion_grid) || 0) >= 1) max += 1;
+  return Math.min(MAX_SURVIVORS, max);
+}
 export const INVENTORY_CAP = 60;
 export const LOG_MAX = 40;
 export const JOBS = ['farmer', 'water', 'scavenger', 'technician'];
@@ -37,6 +54,9 @@ function defaultState(now) {
     buildings: { greenhouse: 0, well: 0, scrapyard: 0, wind: 0, partsFactory: 0, research: 0, tactical: 0, ark: 0 },
     // v3.3 大型奇观工程（本轮生效，迁徙重置）与营地运转策略
     wonders: { water_tower: 0, fusion_grid: 0, orbital_beacon: 0 },
+    // v4.3：方舟核心强化（跨迁徙永久保留，无上限）与物资精炼转化开关（本轮，默认关闭）
+    arkCore: { economy: 0, combat: 0 },
+    converter: { autoScrap: false, autoChips: false },
     campMode: 'normal',
     techs: [],
     boostCd: { greenhouse: 0, well: 0 },
@@ -79,6 +99,8 @@ function defaultState(now) {
       // v3.3：奇观历史最高阶里程碑与奇观子标签解锁标记（跨迁徙保留）
       wondersBest: { water_tower: 0, fusion_grid: 0, orbital_beacon: 0 },
       wondersUnlocked: false,
+      // v4.3：首次突破 T4/T5/T6 的一次性辐尘奖励领取标记（跨迁徙永久）
+      frontierBonus: { 4: false, 5: false, 6: false },
     },
     prestigeCount: 0,
     runStartedAt: now,
@@ -130,6 +152,14 @@ export function createRunState(prev, now = Date.now()) {
   fresh.stats = JSON.parse(JSON.stringify(prev.stats || fresh.stats));
   fresh.prestigeCount = (prev.prestigeCount || 0) + 1;
   fresh.resources.dust = prev.resources?.dust || 0;
+  // v4.3：方舟核心强化跨迁徙永久保留；「跨轮永久」科技研究一次后带入新轮（不计入本轮 techsResearched）
+  const prevCore = prev.arkCore && typeof prev.arkCore === 'object' ? prev.arkCore : {};
+  fresh.arkCore = {
+    economy: Math.max(0, Math.floor(Number(prevCore.economy) || 0)),
+    combat: Math.max(0, Math.floor(Number(prevCore.combat) || 0)),
+  };
+  fresh.techs = [...new Set((prev.techs || []).filter(id => TECH_MAP[id] && TECH_MAP[id].permanentAcrossRuns))];
+  if (!fresh.meta.frontierBonus || typeof fresh.meta.frontierBonus !== 'object') fresh.meta.frontierBonus = { 4: false, 5: false, 6: false };
   fresh.goals = JSON.parse(JSON.stringify(prev.goals || fresh.goals));
   fresh.unlockedTabs = ALL_TABS.filter(t => t === 'camp' || t === 'squad' || (prev.unlockedTabs || []).includes(t));
   fresh.runStartedAt = now;
@@ -218,6 +248,21 @@ export function normalizeState(raw, now = Date.now()) {
 
   s.survivors = int(raw.survivors, BASE_SURVIVORS, 1, MAX_SURVIVORS);
 
+  const rb = raw.buildings || {};
+  for (const k of Object.keys(s.buildings)) s.buildings[k] = int(rb[k], 0, 0, 100000);
+
+  // v3.3 老档缺少 wonders / campMode 时平滑补齐默认值（0 阶 / 标准）
+  const rw = raw.wonders && typeof raw.wonders === 'object' ? raw.wonders : {};
+  for (const id of WONDER_IDS) {
+    const maxLv = WONDER_MAP[id]?.maxLv || 5;
+    s.wonders[id] = int(rw[id], 0, 0, maxLv);
+  }
+  s.campMode = CAMP_MODE_IDS.includes(raw.campMode) ? raw.campMode : 'normal';
+
+  // v4.3：按动态人口上限钳制（旧档正常 ≤10 人全部保留）
+  const maxSurv = getMaxSurvivors(s);
+  s.survivors = Math.max(1, Math.min(maxSurv, s.survivors));
+
   const rj = raw.jobs || {};
   let sum = 0;
   for (const j of JOBS) {
@@ -230,17 +275,6 @@ export function normalizeState(raw, now = Date.now()) {
   }
   // 全新存档（无任何岗位数据）时给默认分配
   if (raw.jobs === undefined) s.jobs = { farmer: 2, water: 1, scavenger: 1, technician: 0 };
-
-  const rb = raw.buildings || {};
-  for (const k of Object.keys(s.buildings)) s.buildings[k] = int(rb[k], 0, 0, 100000);
-
-  // v3.3 老档缺少 wonders / campMode 时平滑补齐默认值（0 阶 / 标准）
-  const rw = raw.wonders && typeof raw.wonders === 'object' ? raw.wonders : {};
-  for (const id of WONDER_IDS) {
-    const maxLv = WONDER_MAP[id]?.maxLv || 5;
-    s.wonders[id] = int(rw[id], 0, 0, maxLv);
-  }
-  s.campMode = CAMP_MODE_IDS.includes(raw.campMode) ? raw.campMode : 'normal';
 
   const techs = Array.isArray(raw.techs) ? raw.techs.filter(x => typeof x === 'string') : [];
   s.techs = [...new Set(techs)];
@@ -366,6 +400,21 @@ export function normalizeState(raw, now = Date.now()) {
   const rwb = rm.wondersBest && typeof rm.wondersBest === 'object' ? rm.wondersBest : {};
   for (const id of WONDER_IDS) s.meta.wondersBest[id] = int(rwb[id], 0, 0, WONDER_MAP[id]?.maxLv || 5);
   s.meta.wondersUnlocked = !!rm.wondersUnlocked;
+  // v4.3：首次突破 T4/T5/T6 奖励领取标记（旧档缺省 false）
+  const rfb = rm.frontierBonus && typeof rm.frontierBonus === 'object' ? rm.frontierBonus : {};
+  s.meta.frontierBonus = { 4: !!rfb[4], 5: !!rfb[5], 6: !!rfb[6] };
+
+  // v4.3：方舟核心强化与物资精炼转化（旧档补默认 0 / 关闭）
+  const rcore = raw.arkCore && typeof raw.arkCore === 'object' ? raw.arkCore : {};
+  s.arkCore = {
+    economy: int(rcore.economy, 0, 0, 1e6),
+    combat: int(rcore.combat, 0, 0, 1e6),
+  };
+  const rconv = raw.converter && typeof raw.converter === 'object' ? raw.converter : {};
+  s.converter = {
+    autoScrap: !!rconv.autoScrap,
+    autoChips: !!rconv.autoChips,
+  };
 
   s.prestigeCount = int(raw.prestigeCount, 0, 0, 1e6);
   s.runStartedAt = num(raw.runStartedAt, s.createdAt, 0, now + 86400000 * 3650);

@@ -1,11 +1,40 @@
 // 大迁徙（Prestige）与车队天赋树配置
 
-export const PRESTIGE_REQ = {
-  zonesCleared: 3, // 击败静默中心医院（T3）BOSS
-  scrapEarned: 30000, // 本轮累计获得废料
-  techsResearched: 12, // 本轮已研究科技数
-  arkLevel: 1, // 方舟奇观工程 Lv1（Phase 4 末日方舟建成）
-};
+// 周目递增的迁徙门槛（prestigeCount 为 0 基轮次：第 1 轮 0 / 第 2 轮 1 / 第 3 轮 2 / 第 4 轮起 3+）
+// 保留「本轮累计获得废料 ≥ 30,000」不变量；第 4 轮及以上均为 T6 + 18 科技 + 方舟 Lv1
+export const PRESTIGE_SCRAP_REQ = 30000;
+export const PRESTIGE_ROUND_REQS = [
+  { zonesCleared: 3, scrapEarned: PRESTIGE_SCRAP_REQ, techsResearched: 12, arkLevel: 1 }, // 第 1 轮：通关 T3 静默中心医院
+  { zonesCleared: 4, scrapEarned: PRESTIGE_SCRAP_REQ, techsResearched: 15, arkLevel: 1 }, // 第 2 轮：通关 T4 锈蚀工业区
+  { zonesCleared: 5, scrapEarned: PRESTIGE_SCRAP_REQ, techsResearched: 17, arkLevel: 1 }, // 第 3 轮：通关 T5 辐射军事基地
+  { zonesCleared: 6, scrapEarned: PRESTIGE_SCRAP_REQ, techsResearched: 18, arkLevel: 1 }, // 第 4 轮起：通关 T6 0 号避难所深层
+];
+
+// 兼容旧引用：PRESTIGE_REQ 指向第 1 轮门槛
+export const PRESTIGE_REQ = PRESTIGE_ROUND_REQS[0];
+
+// 按当前周目返回本轮大迁徙门槛（纯函数）
+export function getPrestigeReq(state) {
+  const roundIdx = Math.max(0, Math.floor(Number(state && state.prestigeCount) || 0));
+  return PRESTIGE_ROUND_REQS[Math.min(PRESTIGE_ROUND_REQS.length - 1, roundIdx)];
+}
+
+// 首次突破 T4 / T5 / T6（一次性、跨存档永久只发一次）奖励辐尘
+export const FRONTIER_BONUS = { 4: 6, 5: 10, 6: 16 };
+
+// v4.3 辐尘全局平滑递减曲线：
+// 前 50 尘每点 +2.5%（50 尘 bonus=1.25，总倍率 ×2.25）；超过 50 尘部分改为 +0.18 × sqrt(超出值)
+// 抑制 7 天高周目滚崩，同时保留前 3 轮强烈变强感。
+export const DUST_EARLY_PER_POINT = 0.025;
+export const DUST_EARLY_CAP = 50;
+export const DUST_LATE_SQRT_COEF = 0.18;
+export function dustBonusFromTotal(totalDust) {
+  const d = Math.max(0, Number(totalDust) || 0);
+  const early = Math.min(d, DUST_EARLY_CAP) * DUST_EARLY_PER_POINT;
+  const over = Math.max(0, d - DUST_EARLY_CAP);
+  return early + DUST_LATE_SQRT_COEF * Math.sqrt(over);
+}
+export const DUST_FORMULA_TEXT = '全局加成 = min(历史辐尘,50)×2.5% + 0.18×√(max(0,历史辐尘-50))';
 
 export const DUST_BASE = 3;
 export const DUST_PER_ZONE = 1.5;
@@ -13,9 +42,8 @@ export const DUST_PER_ARK = 1.5;
 export const DUST_TECH_DIVISOR = 4; // 每 4 项已研究科技 +1 辐尘
 export const DUST_MAX_TECH_BONUS = 6;
 export const DUST_ARK_MULT = 0.15;
-export const DUST_GLOBAL_BONUS = 0.03; // 每点历史辐尘：全局营地/小队 +3%
 
-export const DUST_FORMULA_TEXT = '辐尘 = floor((3 + 1.5×已通关区域数 + 1.5×方舟等级 + min(6, floor(已研究科技/4))) × (1 + 15%×方舟等级))';
+export const DUST_FORMULA_TEXT_LEGACY = '辐尘 = floor((3 + 1.5×已通关区域数 + 1.5×方舟等级 + min(6, floor(已研究科技/4))) × (1 + 15%×方舟等级))';
 
 // 车队天赋树（10 个），消耗辐尘解锁 / 升级，永久保留
 export const TALENTS = [
@@ -62,3 +90,15 @@ export const TALENTS = [
 ];
 
 export const TALENT_MAP = Object.fromEntries(TALENTS.map(t => [t.id, t]));
+
+// v4.3 方舟核心强化：跨迁徙永久保留、无上限；每级费用 10 + Lv×5 辐尘；每级 +6%
+export const ARK_CORE_META = {
+  economy: { id: 'economy', name: '核心产能', icon: '⚙️', desc: (lv) => `全局营地与小队产出 +${6 * lv}%（每级 +6%）` },
+  combat: { id: 'combat', name: '小队战备', icon: '🛡️', desc: (lv) => `小队全员 ATK / HP +${6 * lv}%（每级 +6%）` },
+};
+export const ARK_CORE_KEYS = ['economy', 'combat'];
+export const ARK_CORE_STEP = 0.06;
+export function arkCoreCost(lv) {
+  const n = Math.max(0, Math.floor(Number(lv) || 0));
+  return 10 + n * 5;
+}

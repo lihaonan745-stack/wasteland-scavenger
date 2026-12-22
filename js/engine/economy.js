@@ -7,14 +7,14 @@ import {
 } from '../config/buildings.js';
 import { SUPPLY_TIGHT_SECONDS, SUPPLY_TIERS } from '../config/resources.js';
 import { BASE_OFFLINE_CAP_HOURS, BASE_OFFLINE_EFFICIENCY, TECHS, TECH_MAP } from '../config/tech.js';
-import { DUST_GLOBAL_BONUS } from '../config/prestige.js';
+import { dustBonusFromTotal } from '../config/prestige.js';
 import { ACHIEVEMENT_BONUS_PER_ACH } from '../config/achievements.js';
 import { SLOTS, getItemStats } from '../config/gear.js';
 import {
   WONDERS, WONDER_MAP, CAMP_MODES, CAMP_MODE_IDS, RECRUIT_BASE_COST,
   getWonderLevel, wonderCost, describeWonder, recruitCost,
 } from '../config/wonders.js';
-import { JOBS, MAX_SURVIVORS, pushLog } from './state.js';
+import { JOBS, MAX_SURVIVORS, getMaxSurvivors, pushLog } from './state.js';
 import { pushStageEvent } from './stage.js';
 
 export const FOOD_PER_SURVIVOR = 0.016;
@@ -160,20 +160,26 @@ export function getMods(state) {
   const gear = getGearCampBonuses(state, enhancePowerMult);
   const buff = getBuffTotals(state);
 
-  const dustBonus = DUST_GLOBAL_BONUS * dustEarned;
+  const dustBonus = dustBonusFromTotal(dustEarned);
   const talentProdMaster = T.prodMaster || 0;
   const talentResonance = T.resonance || 0;
   const talentGlobal = 0.12 * talentProdMaster + 0.08 * talentResonance;
   const achBonus = ACHIEVEMENT_BONUS_PER_ACH * achCount;
   const globalAdd = talentGlobal + dustBonus + achBonus + gear.campProd + buff.prod;
+  // v4.3 方舟核心强化（永久、无上限）：核心产能作用于营地/小队产出，小队战备作用于全队 ATK/HP
+  const core = state.arkCore && typeof state.arkCore === 'object' ? state.arkCore : {};
+  const coreEcoLv = Math.max(0, Math.floor(Number(core.economy) || 0));
+  const coreCombatLv = Math.max(0, Math.floor(Number(core.combat) || 0));
+  const coreEcoMult = 1 + 0.06 * coreEcoLv;
+  const coreCombatMult = 1 + 0.06 * coreCombatLv;
   const wonders = getWonderBonuses(state);
   const campDef = CAMP_MODES[state.campMode] || CAMP_MODES.normal;
   const campMode = campDef.id;
   const campProdMult = campDef.prod;
   const campConsumeMult = campDef.consume;
-  const prodAll = (1 + globalAdd) * (1 + 0.25 * arkLv) * campProdMult;
+  const prodAll = (1 + globalAdd) * (1 + 0.25 * arkLv) * campProdMult * coreEcoMult;
 
-  const squadAll = (1 + 0.08 * tacticalLv) * (1 + 0.25 * arkLv) * (1 + 0.08 * talentResonance) * (1 + dustBonus);
+  const squadAll = (1 + 0.08 * tacticalLv) * (1 + 0.25 * arkLv) * (1 + 0.08 * talentResonance) * (1 + dustBonus) * coreEcoMult;
   const veteranMult = 1 + 0.15 * (T.veterans || 0);
 
   const resMult = {
@@ -197,6 +203,7 @@ export function getMods(state) {
 
   return {
     arkLv, tacticalLv, dustBonus, achCount, enhancePowerMult, gear, buff,
+    coreEcoLv, coreCombatLv, coreEcoMult, coreCombatMult,
     wonders, campMode, campProdMult, campConsumeMult,
     prodAll, squadAll, veteranMult,
     resMult, bldMult, jobMult, consumeMult,
@@ -210,8 +217,8 @@ export function getMods(state) {
     radioAI: techs.includes('radio_ai'),
     dismantleYieldMult: 1 + (hasAutoDismantle ? 0.5 : 0),
     enhanceCostMult: 1 - 0.15 * (hasMasterwork ? 1 : 0),
-    squadAtkMult: (1 + squadAtkTech) * squadAll * veteranMult * wonders.squadAtkMult,
-    squadHpMult: (1 + squadHpTech) * squadAll * veteranMult,
+    squadAtkMult: (1 + squadAtkTech) * squadAll * veteranMult * wonders.squadAtkMult * coreCombatMult,
+    squadHpMult: (1 + squadHpTech) * squadAll * veteranMult * coreCombatMult,
     squadCritAdd: squadCritTech + buff.crit,
     healMult: 1 + healTech,
     restMult: Math.max(0.3, (1 + restTech) * buff.rest),
@@ -231,6 +238,26 @@ export function supplyTier(stock, prodBase, consBase) {
   const t = stock / -net;
   if (t < SUPPLY_TIGHT_SECONDS) return SUPPLY_TIERS.TIGHT;
   return SUPPLY_TIERS.FULL;
+}
+
+// v4.3 新手前 12h 补给保底：第 1 周目且本轮 playSec < 12h 时，食物/净水档位不低于 0.75
+// （在线与离线 tick 共用，12h 到期自动失效；电力不足仍按实际档位）
+export const NEWBIE_SHIELD_HOURS = 12;
+export const NEWBIE_SHIELD_FLOOR = 0.75;
+export function isNewbieShieldActive(state) {
+  if (!state) return false;
+  return (state.prestigeCount || 0) === 0 && (state.runStats?.playSec ?? 0) < NEWBIE_SHIELD_HOURS * 3600;
+}
+function computeSupplyTiers(state, base, phase, stock) {
+  const shield = isNewbieShieldActive(state);
+  let tierFood = supplyTier(stock.food, base.prod.food, base.cons.food);
+  let tierWater = supplyTier(stock.water, base.prod.water, base.cons.water);
+  if (shield) {
+    tierFood = Math.max(tierFood, NEWBIE_SHIELD_FLOOR);
+    tierWater = Math.max(tierWater, NEWBIE_SHIELD_FLOOR);
+  }
+  const tierPower = phase >= 2 ? supplyTier(stock.power, base.prod.power, base.cons.power) : 1;
+  return { tierFood, tierWater, tierPower, shield, eff: Math.min(tierFood, tierWater, tierPower) };
 }
 
 // 单个建筑的原始产出（已含建筑专属加成与自动托管，未乘全局/资源倍率/补给效率）
@@ -313,10 +340,7 @@ export function getRates(state, mods = getMods(state)) {
   const phase = getPhase(state);
   const base = computeBaseRates(state, mods);
   const stock = state.resources;
-  const tierFood = supplyTier(stock.food, base.prod.food, base.cons.food);
-  const tierWater = supplyTier(stock.water, base.prod.water, base.cons.water);
-  const tierPower = phase >= 2 ? supplyTier(stock.power, base.prod.power, base.cons.power) : 1;
-  const eff = Math.min(tierFood, tierWater, tierPower);
+  const { tierFood, tierWater, tierPower, shield, eff } = computeSupplyTiers(state, base, phase, stock);
   const prod = {};
   const net = {};
   for (const k of Object.keys(base.prod)) prod[k] = base.prod[k] * eff;
@@ -332,6 +356,7 @@ export function getRates(state, mods = getMods(state)) {
     tiers: {
       food: tierFood, water: tierWater,
       power: tierPower, powerActive: phase >= 2,
+      newbieShield: shield,
     },
   };
 }
@@ -374,10 +399,7 @@ export function tickEconomy(state, dt) {
   const phase = getPhase(state);
   const base = computeBaseRates(state, mods);
   const stock = state.resources;
-  const tierFood = supplyTier(stock.food, base.prod.food, base.cons.food);
-  const tierWater = supplyTier(stock.water, base.prod.water, base.cons.water);
-  const tierPower = phase >= 2 ? supplyTier(stock.power, base.prod.power, base.cons.power) : 1;
-  const eff = Math.min(tierFood, tierWater, tierPower);
+  const { eff } = computeSupplyTiers(state, base, phase, stock);
 
   for (const k of ['food', 'water', 'scrap', 'power', 'parts', 'data', 'chips']) {
     const p = (base.prod[k] || 0) * eff;
@@ -392,6 +414,9 @@ export function tickEconomy(state, dt) {
     if (state.boostCd[id] > 0) state.boostCd[id] = Math.max(0, state.boostCd[id] - dt);
     if (mods.autoFarm && lv > 0 && state.boostCd[id] <= 0) state.boostCd[id] = MANUAL_BOOST_COOLDOWN;
   }
+
+  // v4.3 物资精炼转化（自动开关开启时每 tick / 离线结算同样生效）
+  processAutoConverter(state);
 }
 
 // ===== 建筑费用与购买 =====
@@ -588,19 +613,20 @@ export function getRecruitCost(state) {
 }
 
 export function canRecruitSurvivor(state) {
-  if ((state.survivors || 0) >= MAX_SURVIVORS) return false;
+  if ((state.survivors || 0) >= getMaxSurvivors(state)) return false;
   return (state.resources?.food || 0) + 1e-9 >= getRecruitCost(state);
 }
 
 // 广播招募：消耗食物立即 +1 幸存者；不足/满员安全拦截，绝不折损现有人口
 export function recruitSurvivor(state) {
-  if ((state.survivors || 0) >= MAX_SURVIVORS) return { ok: false, reason: '营地人口已满（10 人）' };
+  const maxPop = getMaxSurvivors(state);
+  if ((state.survivors || 0) >= maxPop) return { ok: false, reason: `营地人口已满（${maxPop} 人）`, max: maxPop };
   const cost = getRecruitCost(state);
   if ((state.resources.food || 0) + 1e-9 < cost) return { ok: false, reason: `食物不足（需要 ${cost}）`, cost };
   state.resources.food = Math.max(0, (state.resources.food || 0) - cost);
   state.survivors += 1;
   pushLog(state, `📻 广播招募：1 名幸存者加入营地（人口 ${state.survivors}，消耗食物 ${cost}）`, 'good');
-  return { ok: true, cost, survivors: state.survivors };
+  return { ok: true, cost, survivors: state.survivors, max: maxPop };
 }
 
 export function setCampMode(state, mode) {
@@ -658,6 +684,89 @@ export function getWonderStateList(state) {
     const text = describeWonder(def.id, q.lv);
     return { ...q, currentText: text.current, nextText: q.maxed ? '已满阶' : text.next };
   });
+}
+
+// ===== v4.3 物资精炼转化（协议页，Phase 2 解锁）=====
+export const SCRAP_REFINE_COST = 500;
+export const SCRAP_REFINE_YIELD = 20;
+export const SCRAP_AUTO_KEEP = 20000;
+export const CHIP_CONVERT_FOOD = 2000;
+export const CHIP_CONVERT_WATER = 2000;
+export const CHIP_CONVERT_YIELD = 2;
+export const CHIP_AUTO_TRIGGER = 20000;
+export const CHIP_AUTO_RESERVE = 15000;
+
+function ensureConverter(state) {
+  if (!state.converter || typeof state.converter !== 'object') state.converter = { autoScrap: false, autoChips: false };
+  if (typeof state.converter.autoScrap !== 'boolean') state.converter.autoScrap = false;
+  if (typeof state.converter.autoChips !== 'boolean') state.converter.autoChips = false;
+  return state.converter;
+}
+
+// 手动废料精炼：每批 500 废料 → 20 零件（times = 1 / 10）
+export function refineScrap(state, times = 1) {
+  const n = Math.max(1, Math.floor(Number(times) || 1));
+  if (getPhase(state) < 2) return { ok: false, reason: 'Phase 2 解锁物资精炼转化' };
+  const need = SCRAP_REFINE_COST * n;
+  if ((state.resources.scrap || 0) + 1e-9 < need) return { ok: false, reason: `废料不足（需要 ${need}）` };
+  state.resources.scrap = Math.max(0, state.resources.scrap - need);
+  state.resources.parts = (state.resources.parts || 0) + SCRAP_REFINE_YIELD * n;
+  return { ok: true, times: n, scrapSpent: need, partsGained: SCRAP_REFINE_YIELD * n };
+}
+
+// 手动补给换芯片：每批 2,000 食物 + 2,000 净水 → 2 芯片
+export function convertSupplyToChips(state, times = 1) {
+  const n = Math.max(1, Math.floor(Number(times) || 1));
+  if (getPhase(state) < 2) return { ok: false, reason: 'Phase 2 解锁物资精炼转化' };
+  const need = CHIP_CONVERT_FOOD * n;
+  if ((state.resources.food || 0) + 1e-9 < need || (state.resources.water || 0) + 1e-9 < need) {
+    return { ok: false, reason: `食物/净水不足（每批需要食物 ${CHIP_CONVERT_FOOD} + 净水 ${CHIP_CONVERT_WATER}）` };
+  }
+  state.resources.food = Math.max(0, state.resources.food - need);
+  state.resources.water = Math.max(0, state.resources.water - need);
+  state.resources.chips = (state.resources.chips || 0) + CHIP_CONVERT_YIELD * n;
+  return { ok: true, times: n, foodSpent: need, waterSpent: need, chipsGained: CHIP_CONVERT_YIELD * n };
+}
+
+export function setConverterAuto(state, key, enabled) {
+  if (key !== 'autoScrap' && key !== 'autoChips') return { ok: false, reason: '未知自动转化项' };
+  const conv = ensureConverter(state);
+  conv[key] = !!enabled;
+  return { ok: true, key, enabled: conv[key] };
+}
+
+// 自动转化：每个 tick（含离线）调用；默认关闭，保留安全储备绝不扣穿
+export function processAutoConverter(state) {
+  const result = { scrapBatches: 0, chipBatches: 0 };
+  const conv = state.converter;
+  if (!conv || (!conv.autoScrap && !conv.autoChips)) return result;
+  if (getPhase(state) < 2) return result;
+  if (conv.autoScrap) {
+    const scrap = state.resources.scrap || 0;
+    const excess = scrap - SCRAP_AUTO_KEEP;
+    if (excess >= SCRAP_REFINE_COST) {
+      const batches = Math.floor(excess / SCRAP_REFINE_COST);
+      state.resources.scrap = scrap - batches * SCRAP_REFINE_COST;
+      state.resources.parts = (state.resources.parts || 0) + batches * SCRAP_REFINE_YIELD;
+      result.scrapBatches = batches;
+    }
+  }
+  if (conv.autoChips) {
+    const food = state.resources.food || 0;
+    const water = state.resources.water || 0;
+    if (food > CHIP_AUTO_TRIGGER && water > CHIP_AUTO_TRIGGER) {
+      const maxByFood = Math.floor((food - CHIP_AUTO_RESERVE) / CHIP_CONVERT_FOOD);
+      const maxByWater = Math.floor((water - CHIP_AUTO_RESERVE) / CHIP_CONVERT_WATER);
+      const batches = Math.max(0, Math.min(maxByFood, maxByWater));
+      if (batches > 0) {
+        state.resources.food = food - batches * CHIP_CONVERT_FOOD;
+        state.resources.water = water - batches * CHIP_CONVERT_WATER;
+        state.resources.chips = (state.resources.chips || 0) + batches * CHIP_CONVERT_YIELD;
+        result.chipBatches = batches;
+      }
+    }
+  }
+  return result;
 }
 
 // 建筑/岗位说明用的资源速率（供 UI 工具与测试复用）

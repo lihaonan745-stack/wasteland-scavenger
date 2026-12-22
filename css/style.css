@@ -2446,3 +2446,67 @@ button.bld-boost:disabled, .goal-btn.go:disabled {
 .bld-mile { gap: 4px; }
 .bld-mile-txt { flex: 0 1 auto; }
 .bld-mile-bar { flex: 1 1 20px; min-width: 14px; max-width: 64px; }
+
+/* ===== v4.3 长线耐玩度与新手引导 ===== */
+html.modal-scroll-lock, html.modal-scroll-lock body { overflow: hidden; overscroll-behavior: contain; }
+.guide-btn { font-family: var(--mono); font-size: 14px; font-weight: bold; color: var(--accent-soft); line-height: 1; }
+.supply-note-txt { display: inline; }
+.supply-shield-note {
+  display: block; margin-top: 2px; font-size: 10.5px; line-height: 1.4;
+  color: #9be08a; letter-spacing: .01em;
+}
+dialog.guide-dialog { width: calc(100% - 24px); max-width: 420px; max-height: 88vh; max-height: 88dvh; padding: 12px; }
+.guide-intro { font-size: 10.5px; color: var(--dim); margin-bottom: 7px; letter-spacing: .02em; }
+.guide-block {
+  background: var(--panel2); border: 1px solid var(--line-soft); border-left: 3px solid var(--accent-dim);
+  border-radius: 3px; padding: 7px 9px; margin-bottom: 6px;
+}
+.guide-block:last-of-type { margin-bottom: 0; }
+.guide-h {
+  display: flex; align-items: center; gap: 5px; margin-bottom: 3px;
+  font-size: 12px; font-weight: bold; color: var(--accent-soft); line-height: 1.35;
+}
+.guide-h-ico { display: inline-flex; flex: none; color: var(--accent); }
+.guide-h-ico .ico { width: 14px; height: 14px; }
+.guide-p { font-size: 11.5px; line-height: 1.55; color: var(--text-soft); margin: 0 0 2px; overflow-wrap: anywhere; }
+.guide-p:last-child { margin-bottom: 0; }
+.guide-dialog .modal-btns { margin-top: 8px; }
+.guide-dialog .modal-btns .btn { min-height: 40px; }
+
+/* 协议页：物资精炼转化 */
+#panel-converter .conv-row {
+  background: var(--panel2); border: 1px solid var(--line-soft); border-radius: 3px;
+  padding: 7px 8px; margin-top: 7px;
+}
+.conv-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; }
+.conv-name { font-size: 12px; font-weight: bold; color: var(--title); }
+.conv-rate { font-family: var(--mono); font-size: 10.5px; color: var(--accent); }
+.conv-desc { font-size: 10.5px; line-height: 1.45; color: var(--dim); margin-top: 2px; overflow-wrap: anywhere; }
+.conv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
+.conv-actions .btn { min-height: 30px; padding: 4px 8px; font-size: 10.5px; }
+.conv-auto { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--text-soft); white-space: nowrap; }
+
+/* 迁徙页：本轮目标区域 + 方舟核心强化 */
+.prestige-target {
+  font-size: 11px; line-height: 1.5; color: var(--accent-soft);
+  background: rgba(232, 163, 61, .08); border: 1px solid var(--accent-dim);
+  border-radius: 3px; padding: 6px 8px; margin-bottom: 7px; overflow-wrap: anywhere;
+}
+.ark-core-list { display: flex; flex-direction: column; gap: 6px; }
+
+/* 科技卡：跨轮永久金色微标 */
+.tech-card .tc-name { flex-wrap: wrap; row-gap: 2px; }
+.tech-card .tc-name-txt { min-width: 0; overflow-wrap: anywhere; }
+.tc-perm {
+  font-family: var(--mono); font-size: 10.5px; font-weight: normal; line-height: 1.5;
+  color: var(--gold); background: rgba(240, 185, 61, .1);
+  border: 1px solid rgba(240, 185, 61, .45); border-radius: 2px;
+  padding: 0 4px; white-space: nowrap;
+}
+
+/* v4.3：展开补给明细时吸顶，方便在其它页签查看时仍能看到保底提示（收起后恢复常规流） */
+.supply-details[open] {
+  position: sticky; top: 0; z-index: 30;
+  background: #1a1813;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .55);
+}

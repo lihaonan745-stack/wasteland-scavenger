@@ -5,7 +5,7 @@ import { ZONES, COMBAT_TIMING, getEnemyTemplate } from '../config/zones.js';
 import { CLASSES, CLASS_ORDER, SLOTS, getItemStats, itemName } from '../config/gear.js';
 import { TECH_MAP } from '../config/tech.js';
 import {
-  MEMBER_NAMES, MAX_SURVIVORS, nextRandom, randRange, randInt, pickRandom, pushLog, cloneState,
+  MEMBER_NAMES, getMaxSurvivors, nextRandom, randRange, randInt, pickRandom, pushLog, cloneState,
 } from './state.js';
 import { getMods, getRates, addResource, getTalent, hasAuto, getPhase } from './economy.js';
 import { generateItem, grantItem } from './loot.js';
@@ -307,7 +307,22 @@ function onVictory(state, mods) {
       state.stats.maxZoneThisRun = Math.max(state.stats.maxZoneThisRun || 0, cleared);
       state.meta.bestZoneCleared = Math.max(state.meta.bestZoneCleared || 0, cleared);
       state.meta.codex.zones[zone.id] = true;
-      if (state.survivors < MAX_SURVIVORS) {
+      // v4.3 首次突破 T4 / T5 / T6：一次性辐尘奖励 +6 / +10 / +16（跨存档永久只发一次）
+      const tierNo = zoneIdx + 1;
+      if (tierNo >= 4 && tierNo <= 6) {
+        if (!state.meta) state.meta = {};
+        if (!state.meta.frontierBonus || typeof state.meta.frontierBonus !== 'object') {
+          state.meta.frontierBonus = { 4: false, 5: false, 6: false };
+        }
+        if (!state.meta.frontierBonus[tierNo]) {
+          const bonus = tierNo === 4 ? 6 : tierNo === 5 ? 10 : 16;
+          state.meta.frontierBonus[tierNo] = true;
+          state.resources.dust = (state.resources.dust || 0) + bonus;
+          state.meta.dustEarned = (state.meta.dustEarned || 0) + bonus;
+          pushLog(state, `☢️ 首次突破 T${tierNo}「${zone.name}」：额外获得 +${bonus} 辐尘核心（已计入历史累计）`, 'gold');
+        }
+      }
+      if (state.survivors < getMaxSurvivors(state)) {
         state.survivors += 1;
         pushLog(state, `🧍 通关「${zone.name}」，1 名幸存者慕名加入营地（人口 ${state.survivors}）`, 'good');
       }

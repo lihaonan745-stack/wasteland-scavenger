@@ -59,8 +59,9 @@ export const TECHS = [
   },
   {
     id: 'masterwork', branch: 'industry', name: '强化工艺', icon: '🔨',
-    desc: '芯片强化属性效果 +25%，芯片强化费用 -15%。',
-    cost: { data: 2020, chips: 900 }, req: ['data_compression'], effects: { enhancePower: 0.25, enhanceCost: -0.15 },
+    desc: '芯片强化属性效果 +25%，芯片强化费用 -15%。研究 1 次后跨大迁徙永久保留。',
+    cost: { data: 1200, chips: 400 }, req: ['data_compression'], permanentAcrossRuns: true,
+    effects: { enhancePower: 0.25, enhanceCost: -0.15 },
   },
 
   // ===== 战术 (6) =====
@@ -118,8 +119,8 @@ export const TECHS = [
   },
   {
     id: 'radio_ai', branch: 'automation', name: '无线电自动协议', icon: '📡',
-    desc: '解锁电报 AI 托管：可选择 稳健 / 均衡 / 进取 协议，新到的电报自动处理。',
-    cost: { parts: 2920, data: 2470 }, req: [], effects: { unlock: ['radioAI'] },
+    desc: '解锁电报 AI 托管：可选择 稳健 / 均衡 / 进取 协议，新到的电报自动处理。研究 1 次后跨大迁徙永久保留。',
+    cost: { parts: 1400, data: 1200 }, req: [], permanentAcrossRuns: true, effects: { unlock: ['radioAI'] },
   },
   {
     id: 'offline_1', branch: 'automation', name: '离线扩容 I', icon: '🛌',
@@ -128,13 +129,15 @@ export const TECHS = [
   },
   {
     id: 'offline_2', branch: 'automation', name: '离线扩容 II', icon: '🛏️',
-    desc: '离线补产时长上限 12h → 18h。',
-    cost: { data: 10080, parts: 5380 }, req: ['offline_1'], effects: { offlineCapHours: 18 },
+    desc: '离线补产时长上限 12h → 18h。研究 1 次后跨大迁徙永久保留。',
+    cost: { data: 4200, parts: 2400 }, req: ['offline_1'], permanentAcrossRuns: true,
+    effects: { offlineCapHours: 18 },
   },
   {
     id: 'offline_3', branch: 'automation', name: '离线扩容 III', icon: '🌙',
-    desc: '离线补产时长上限 18h → 24h。',
-    cost: { data: 33600, parts: 16800 }, req: ['offline_2'], effects: { offlineCapHours: 24 },
+    desc: '离线补产时长上限 18h → 24h。研究 1 次后跨大迁徙永久保留。',
+    cost: { data: 11000, parts: 5600 }, req: ['offline_2'], permanentAcrossRuns: true,
+    effects: { offlineCapHours: 24 },
   },
 ];
 

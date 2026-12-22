@@ -247,12 +247,14 @@ async function main() {
       const note = document.querySelector('#supply-line .supply-note')?.textContent || '';
       const visibleCards = [...document.querySelectorAll('#supply-cards .supply-card')].filter(c => c.getClientRects().length > 0).length;
       const overflowX = document.documentElement.scrollWidth - window.innerWidth;
-      // 状态色点：断供 → dry
+      // 状态色点：断供 → dry（v4.3：首轮前 12h 有 75% 补给保底，此处切到非首轮验证原始干涸档位）
       const st = window.__WASTELAND__.getState();
-      const saved = { food: st.resources.food, water: st.resources.water };
+      const saved = { food: st.resources.food, water: st.resources.water, prestigeCount: st.prestigeCount };
+      st.prestigeCount = 1;
       st.resources.food = 0; st.resources.water = 0;
       window.__WASTELAND__.refresh();
       const dryDots = [...document.querySelectorAll('#resource-bar .res:not([hidden]) .res-dot')].map(d => d.className);
+      st.prestigeCount = saved.prestigeCount;
       st.resources.food = saved.food; st.resources.water = saved.water;
       window.__WASTELAND__.refresh();
       return { workforceVisible, buildHidden, sel, opened, cards, subs, note, visibleCards, overflowX, dryDots };

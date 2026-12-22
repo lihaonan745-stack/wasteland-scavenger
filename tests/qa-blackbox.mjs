@@ -18,7 +18,7 @@ import {
   loadGame, saveGame, exportSave, importSave, encodeBase64, createMemoryStorage, findLegacySave,
 } from '../js/engine/save.js';
 import { EVENTS, EVENT_MAP, EVENT_INBOX_MAX, EVENT_RETRY_SEC } from '../js/config/events.js';
-import { TECHS, BASE_OFFLINE_CAP_HOURS, BASE_OFFLINE_EFFICIENCY } from '../js/config/tech.js';
+import { TECHS, TECH_MAP, BASE_OFFLINE_CAP_HOURS, BASE_OFFLINE_EFFICIENCY } from '../js/config/tech.js';
 import {
   PRESTIGE_REQ, DUST_BASE, DUST_PER_ZONE, DUST_PER_ARK, DUST_TECH_DIVISOR,
   DUST_MAX_TECH_BONUS, DUST_ARK_MULT, TALENT_MAP, TALENTS,
@@ -243,8 +243,9 @@ test('离线 12h：小队自动刷图，白/绿自动分解不爆仓，蓝/紫/�
   const invQ = new Set(s.inventory.map(it => it.quality));
   assert.ok(invQ.has(4), '离线结束后背包应包含金色传说装备');
   for (const it of s.inventory) assert.ok(it.quality >= 2, `背包不应残留白/绿装，发现品质 ${it.quality}`);
-  // 生存与数值
-  assert.equal(s.survivors, 10, '离线 12h 后人口不应减少');
+  // 生存与数值（v4.3：动态人口上限随 Phase 提升，BOSS 首通可招募至新上限，但绝不会减少）
+  assert.ok(s.survivors >= 10, '离线 12h 后人口不应减少');
+  assert.ok(s.survivors <= MAX_SURVIVORS, '离线 12h 后人口不得超过硬上限 24');
   allFinite(rep, '离线 12h 战报');
   assertSafeState(s, '离线 12h 后');
 });
@@ -279,6 +280,7 @@ section('2. 零死人红线 & 无线电收件箱');
 // =========================================================================
 test('断供 1 小时（食物/净水/电力全为 0）：人口 100% 零减少，补给档位降为枯竭 25%，资源非负', () => {
   const s = fresh(201);
+  s.prestigeCount = 1; // v4.3：非首轮（关闭新手 12h 补给保底）以验证原始枯竭档位
   s.survivors = 6;
   s.jobs = { farmer: 2, water: 2, scavenger: 1, technician: 1 };
   s.buildings = { greenhouse: 0, well: 0, scrapyard: 4, wind: 0, partsFactory: 2, research: 0, tactical: 0, ark: 0 };
@@ -298,6 +300,7 @@ test('断供 1 小时（食物/净水/电力全为 0）：人口 100% 零减少�
   assertSafeState(s, '断供 1h 后');
   // 紧缺 50% 档位也存在：食物只够撑 30 秒，其余充足
   const t = fresh(202);
+  t.prestigeCount = 1; // v4.3：非首轮（关闭新手 12h 补给保底）
   t.resources.food = 2; t.resources.water = 1000;
   t.jobs = { farmer: 0, water: 1, scavenger: 2, technician: 1 };
   t.combat.mode = 'rest'; t.combat.timer = 1e9; // 冻结战斗，隔离经济断供测试
@@ -448,7 +451,8 @@ function makePrestigeReady(seed = 500, opts = {}) {
   s.survivors = 6;
   s.jobs = { farmer: 2, water: 1, scavenger: 2, technician: 1 };
   s.resources = { food: 5000, water: 5000, scrap: 40000, power: 2000, parts: 1000, data: 1000, chips: 500, dust: 7 };
-  const techIds = opts.techs || TECHS.slice(0, 14).map(t => t.id);
+  // v4.3：默认使用非跨轮永久科技，避免默认夹具带入永久科技影响旧用例
+  const techIds = opts.techs || TECHS.slice(0, 14).filter(t => !t.permanentAcrossRuns).map(t => t.id);
   s.techs = [...techIds];
   s.runStats.techsResearched = opts.techsResearched ?? 12;
   s.runStats.scrapEarned = 30000;
@@ -463,8 +467,8 @@ function makePrestigeReady(seed = 500, opts = {}) {
   s.meta.achievements = { scrap_100: true, zone_1: true, builder_10: true, zone_2: true };
   s.meta.codex = { zones: { store: true, subway: true }, items: { weapon_3: true, armor_4: true }, bestQuality: 4 };
   s.meta.dustEarned = 11;
-  s.stats.prestiges = 1;
-  s.prestigeCount = 1;
+  s.stats.prestiges = 0;
+  s.prestigeCount = 0; // v4.3：默认夹具为第 1 轮（T3 + 12 科技 + 方舟 1）
   syncSquad(s);
   ensureHp(s, true);
   return s;
@@ -525,7 +529,7 @@ test('大迁徙重置本轮进度并保留局外永久项（历史辐尘/天赋/
   assert.equal(r.dust, dustGain);
   const next = r.state;
   // 重置项
-  assert.equal(next.prestigeCount, 2, '迁徙次数 +1');
+  assert.equal(next.prestigeCount, 1, '迁徙次数 +1');
   assert.equal(next.progress.zonesCleared, 0);
   assert.equal(next.progress.zone, 0);
   assert.equal(next.progress.floor, 1);
@@ -543,7 +547,7 @@ test('大迁徙重置本轮进度并保留局外永久项（历史辐尘/天赋/
   assert.deepEqual(next.meta.talents, prevTalents, '车队天赋永久保留');
   assert.equal(next.meta.dustEarned, prevDustEarned + dustGain, '历史辐尘累计保留');
   assert.equal(next.resources.dust, 7 + dustGain, '持有辐尘 = 原有 + 本次获取');
-  assert.equal(next.stats.prestiges, 2);
+  assert.equal(next.stats.prestiges, 1);
   // 余烬火种 Lv1：温室菜棚 / 深井水站 / 废料拆解场 Lv1 + 资源赠送
   assert.equal(next.buildings.greenhouse, 1);
   assert.equal(next.buildings.well, 1);
@@ -553,9 +557,11 @@ test('大迁徙重置本轮进度并保留局外永久项（历史辐尘/天赋/
   assert.equal(next.resources.water, START_RESOURCES.water + 100);
   assert.equal(next.resources.scrap, START_RESOURCES.scrap + 60);
   for (const k of ['power', 'parts', 'data', 'chips']) assert.equal(next.resources[k], 0, `${k} 应重置为 0`);
-  // 文明残卷：保留最近 3 项科技（原 techs 最后 3 项），其余清空
+  // 文明残卷：保留最近 3 项科技（原 techs 最后 3 项），其余清空；跨轮永久科技同样保留并去重
   const expectedKept = prevTechs.slice(-3);
-  assert.deepEqual(next.techs.slice().sort(), expectedKept.slice().sort(), '应且仅应保留最近 3 项科技');
+  const expectedPermanent = prevTechs.filter(id => TECH_MAP[id]?.permanentAcrossRuns);
+  const expectedTechs = [...new Set([...expectedPermanent, ...expectedKept])];
+  assert.deepEqual(next.techs.slice().sort(), expectedTechs.slice().sort(), '应保留最近 3 项科技 + 跨轮永久科技');
   assert.deepEqual(next.keptTechs, expectedKept);
   // 新一周目尚未满足任何迁徙里程碑
   assert.equal(checkPrestige(next).eligible, false);
@@ -564,7 +570,7 @@ test('大迁徙重置本轮进度并保留局外永久项（历史辐尘/天赋/
 
 test('文明残卷 / 余烬火种 / 先驱视野：起始加成天赋各自生效且边界正确', () => {
   // 无记忆天赋：科技清空
-  const noMemory = makePrestigeReady(504, { talents: { ember: 0, pioneer: 0 }, techs: TECHS.slice(0, 14).map(t => t.id), techsResearched: 14 });
+  const noMemory = makePrestigeReady(504, { talents: { ember: 0, pioneer: 0 }, techs: TECHS.slice(0, 14).filter(t => !t.permanentAcrossRuns).map(t => t.id), techsResearched: 14 });
   const r1 = prestige(noMemory, NOW);
   assert.equal(r1.ok, true);
   assert.equal(r1.state.techs.length, 0, '未拥有文明残卷时科技应全部清空');
@@ -588,7 +594,7 @@ test('文明残卷 / 余烬火种 / 先驱视野：起始加成天赋各自生�
   assert.equal(r2.state.techs.length, 0, '无文明残卷时科技清空');
 
   // 先驱视野 Lv1：下一轮开局自动托管 农场/自动推进/自动均衡
-  const pioneer = makePrestigeReady(506, { talents: { pioneer: 1 }, techsResearched: 14, techs: TECHS.filter(t => t.branch !== 'automation').map(t => t.id) });
+  const pioneer = makePrestigeReady(506, { talents: { pioneer: 1 }, techsResearched: 14, techs: TECHS.filter(t => t.branch !== 'automation' && !t.permanentAcrossRuns).map(t => t.id) });
   const r3 = prestige(pioneer, NOW);
   assert.equal(r3.ok, true);
   const m3 = getMods(r3.state);
@@ -607,13 +613,13 @@ test('多周目不变量：连续两次迁徙后成就/图鉴/天赋持续保留
   const r1 = prestige(s1, NOW + 1000);
   assert.equal(r1.ok, true);
   const s2 = r1.state;
-  // 第二轮重新达成迁徙条件（保持永久项不变）
+  // 第二轮重新达成迁徙条件（v4.3 第 2 轮门槛：T4 锈蚀工业区 + 15 科技 + 方舟 1）
   s2.buildings = { greenhouse: 4, well: 3, scrapyard: 6, wind: 2, partsFactory: 2, research: 1, tactical: 1, ark: 1 };
   s2.progress = {
-    zone: 3, floor: 4, maxFloorByZone: [10, 10, 10, 4, 0, 0], unlockedZones: 4,
-    bossCleared: [true, true, true, false, false, false], zonesCleared: 3, blocked: null,
+    zone: 4, floor: 4, maxFloorByZone: [10, 10, 10, 10, 4, 0], unlockedZones: 5,
+    bossCleared: [true, true, true, true, false, false], zonesCleared: 4, blocked: null,
   };
-  s2.runStats.techsResearched = 13;
+  s2.runStats.techsResearched = 15;
   s2.runStats.scrapEarned = 35000;
   s2.meta.achievements.zone_2 = true;
   s2.meta.codex.zones.hospital = true;
@@ -626,7 +632,7 @@ test('多周目不变量：连续两次迁徙后成就/图鉴/天赋持续保留
   assert.equal(r2.ok, true);
   assert.equal(r2.dust, dust2);
   const s3 = r2.state;
-  assert.equal(s3.prestigeCount, 3);
+  assert.equal(s3.prestigeCount, 2);
   assert.deepEqual(s3.meta.achievements, achBefore);
   assert.deepEqual(s3.meta.codex, codexBefore);
   assert.deepEqual(s3.meta.talents, talentsBefore);

@@ -19,6 +19,7 @@
         <span class="brand-sub" id="clock-line">第 1 天</span>
       </div>
       <div class="top-actions">
+        <button id="btn-guide" class="icon-btn guide-btn" type="button" aria-label="玩法指南" title="玩法指南">？</button>
         <button id="btn-inbox" class="icon-btn" type="button" aria-label="无线电收件箱" title="无线电收件箱">
           <span class="ico-slot" data-icon="inbox" aria-hidden="true"></span>
           <span id="inbox-badge" class="badge" hidden>0</span>
@@ -107,7 +108,7 @@
         <div class="subpanel" data-subpanel="camp:protocol" role="tabpanel" hidden>
           <div class="panel" id="panel-recruit">
             <div class="panel-title"><span><span class="ico-slot" data-icon="inbox"></span>广播招募幸存者</span><span class="panel-sub" id="recruit-sub">人口 4/10</span></div>
-            <p class="hint" id="recruit-desc">消耗食物向废土广播招募 1 名幸存者，费用随当前人口温和增长（base × rate^(人口-4)），绝不折损现有人口。</p>
+            <p class="hint" id="recruit-desc">消耗食物广播招募 1 名幸存者，人数越多所需食物会小幅增加。</p>
             <div class="camp-actions">
               <button id="btn-recruit" class="btn primary small" type="button" data-action="recruitSurvivor">广播招募</button>
               <span class="hint" id="recruit-cost-hint"></span>
@@ -119,6 +120,34 @@
               <button type="button" class="camp-mode-btn on" role="radio" aria-checked="true" data-camp-mode="normal"><span class="cm-name">标准</span><span class="cm-sub">产出 100% · 消耗 100%</span></button>
               <button type="button" class="camp-mode-btn" role="radio" aria-checked="false" data-camp-mode="overdrive"><span class="cm-name">超频</span><span class="cm-sub">产出 +35% · 消耗 +25%</span></button>
               <button type="button" class="camp-mode-btn" role="radio" aria-checked="false" data-camp-mode="eco"><span class="cm-name">节能</span><span class="cm-sub">产出 -15% · 消耗 -30%</span></button>
+            </div>
+          </div>
+          <div class="panel" id="panel-converter" hidden>
+            <div class="panel-title"><span><span class="ico-slot" data-icon="recycle"></span>物资精炼转化</span><span class="panel-sub" id="converter-sub">Phase 2 解锁</span></div>
+            <p class="hint" id="converter-hint">把溢出的废料与余粮变成零件和芯片；自动转化默认关闭，离线期间同样生效。</p>
+            <div class="conv-row" id="converter-scrap">
+              <div class="conv-head">
+                <span class="conv-name">⚙️ 废料精炼</span>
+                <span class="conv-rate">500 废料 → 20 零件</span>
+              </div>
+              <div class="conv-desc" id="conv-scrap-desc"></div>
+              <div class="conv-actions">
+                <button id="btn-refine-scrap-1" class="btn small" type="button" data-action="refineScrap" data-times="1">精炼 ×1</button>
+                <button id="btn-refine-scrap-10" class="btn small" type="button" data-action="refineScrap" data-times="10">精炼 ×10</button>
+                <label class="toggle conv-auto"><input type="checkbox" id="chk-auto-scrap" data-converter-auto="autoScrap"><span>自动转化</span></label>
+              </div>
+            </div>
+            <div class="conv-row" id="converter-chips">
+              <div class="conv-head">
+                <span class="conv-name">💠 补给换芯片</span>
+                <span class="conv-rate">2,000 食物 + 2,000 净水 → 2 芯片</span>
+              </div>
+              <div class="conv-desc" id="conv-chips-desc"></div>
+              <div class="conv-actions">
+                <button id="btn-convert-chips-1" class="btn small" type="button" data-action="convertChips" data-times="1">转化 ×1</button>
+                <button id="btn-convert-chips-10" class="btn small" type="button" data-action="convertChips" data-times="10">转化 ×10</button>
+                <label class="toggle conv-auto"><input type="checkbox" id="chk-auto-chips" data-converter-auto="autoChips"><span>自动转化</span></label>
+              </div>
             </div>
           </div>
           <div class="panel" id="panel-auto">
@@ -206,7 +235,7 @@
       <section id="tab-tech" class="tab-panel" data-tab="tech" aria-label="科技" hidden>
         <div class="panel">
           <div class="panel-title"><span><span class="ico-slot" data-icon="tech"></span>科技树</span><span class="panel-sub" id="tech-sub"></span></div>
-          <div class="hint">本轮生效 · 迁徙重置</div>
+          <div class="hint">本轮生效 · 迁徙重置；带「✦ 跨轮永久」标记的科技研究 1 次跨大迁徙保留</div>
         </div>
         <div id="tech-branches" class="tech-branches"></div>
       </section>
@@ -215,12 +244,18 @@
         <div class="panel prestige-panel">
           <div class="panel-title"><span><span class="ico-slot" data-icon="prestige"></span>大迁徙</span><span class="panel-sub" id="prestige-sub"></span></div>
           <p class="flavor">重置本轮，换永久辐尘与天赋。</p>
+          <div id="prestige-target" class="prestige-target"></div>
           <div id="prestige-reqs" class="prestige-reqs"></div>
           <div class="prestige-reward">
             <div>迁徙可得：<strong id="prestige-dust">0</strong> 枚 ☢️ 辐尘核心</div>
             <div class="hint" id="prestige-bonus"></div>
           </div>
           <button id="btn-prestige" class="btn primary wide" type="button"><span class="ico-slot" data-icon="prestige"></span><span id="btn-prestige-txt">启动大迁徙</span></button>
+        </div>
+        <div class="panel" id="panel-ark-core">
+          <div class="panel-title"><span><span class="ico-slot" data-icon="dust"></span>方舟核心强化</span><span class="panel-sub" id="ark-core-sub">永久保留</span></div>
+          <p class="hint" id="ark-core-hint">跨大迁徙永久生效 · 无等级上限 · 每级费用 = 10 + 当前等级 × 5 辐尘</p>
+          <div id="ark-core-list" class="ark-core-list"></div>
         </div>
         <div class="panel">
           <div class="panel-title"><span><span class="ico-slot" data-icon="star"></span>车队天赋树</span><span class="panel-sub" id="talents-sub"></span></div>

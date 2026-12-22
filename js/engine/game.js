@@ -4,8 +4,9 @@
 import { ACHIEVEMENTS, ACHIEVEMENT_MAP } from '../config/achievements.js';
 import { TECHS, TECH_MAP, TECH_BRANCHES } from '../config/tech.js';
 import {
-  PRESTIGE_REQ, TALENTS, TALENT_MAP,
+  PRESTIGE_REQ, PRESTIGE_ROUND_REQS, getPrestigeReq, TALENTS, TALENT_MAP,
   DUST_BASE, DUST_PER_ZONE, DUST_PER_ARK, DUST_TECH_DIVISOR, DUST_MAX_TECH_BONUS, DUST_ARK_MULT,
+  ARK_CORE_META, ARK_CORE_KEYS, arkCoreCost,
 } from '../config/prestige.js';
 import { ZONES } from '../config/zones.js';
 import { CLASSES } from '../config/gear.js';
@@ -129,11 +130,14 @@ export function setRadioProtocol(state, protocol) {
 
 // ===== 大迁徙（Prestige） =====
 export function checkPrestige(state) {
-  const req = PRESTIGE_REQ;
+  const req = getPrestigeReq(state);
+  const round = Math.max(0, Math.floor(Number(state.prestigeCount) || 0)) + 1;
+  const targetIdx = Math.max(0, Math.min(ZONES.length - 1, req.zonesCleared - 1));
+  const targetZone = ZONES[targetIdx];
   const ark = state.buildings.ark || 0;
   const items = [
     {
-      key: 'zones', label: `通关「${ZONES[2].name}」（第 3 区 BOSS）`,
+      key: 'zones', label: `通关「${targetZone.name}」（第 ${req.zonesCleared} 区 BOSS）`,
       have: state.progress.zonesCleared, need: req.zonesCleared,
       ok: state.progress.zonesCleared >= req.zonesCleared,
     },
@@ -153,7 +157,11 @@ export function checkPrestige(state) {
       ok: state.runStats.scrapEarned >= req.scrapEarned,
     },
   ];
-  return { eligible: items.every(i => i.ok), items };
+  return {
+    eligible: items.every(i => i.ok), items, req, round,
+    targetZone: { index: targetIdx, tier: targetZone.tier, name: targetZone.name },
+    targetLabel: `T${req.zonesCleared} ${targetZone.name}`,
+  };
 }
 
 // 大迁徙可得辐尘：floor((3 + 1.5×已通关区域 + 1.5×方舟等级 + min(6, floor(科技/4))) × (1 + 0.15×方舟等级))
@@ -181,6 +189,8 @@ export function prestige(state, now = Date.now()) {
   syncSquad(next);
   ensureHp(next, true);
   pushLog(next, `☄️ 第 ${next.prestigeCount} 次大迁徙完成：获得 ${dust} 枚辐尘核心（历史累计 ${next.meta.dustEarned}）`, 'gold');
+  const permTechs = next.techs.filter(id => TECH_MAP[id]?.permanentAcrossRuns);
+  if (permTechs.length) pushLog(next, `✦ 跨轮永久科技保留：${permTechs.map(id => TECH_MAP[id]?.name || id).join('、')}`, 'gold');
   if (keepTechs.length) pushLog(next, `📖 文明残卷生效：保留科技 ${keepTechs.map(id => TECH_MAP[id]?.name || id).join('、')}`, 'good');
   if ((next.meta.talents.ember || 0) > 0) pushLog(next, `🔥 余烬火种生效：开局赠送温室菜棚 / 深井水站 / 废料拆解场 Lv${next.meta.talents.ember}`, 'good');
   return { ok: true, state: next, dust };
@@ -212,6 +222,36 @@ export function getTalentStateList(state) {
       nextDesc: maxed ? null : def.desc(lv + 1),
     };
   });
+}
+
+// ===== v4.3 方舟核心强化（跨迁徙永久、无上限；每级费用 10 + Lv×5 辐尘）=====
+export function getArkCoreStateList(state) {
+  const core = state.arkCore && typeof state.arkCore === 'object' ? state.arkCore : {};
+  return ARK_CORE_KEYS.map(key => {
+    const def = ARK_CORE_META[key];
+    const lv = Math.max(0, Math.floor(Number(core[key]) || 0));
+    const cost = arkCoreCost(lv);
+    return {
+      key, def, lv, cost,
+      affordable: (state.resources.dust || 0) + 1e-9 >= cost,
+      desc: def.desc(lv),
+      nextDesc: def.desc(lv + 1),
+    };
+  });
+}
+
+export function buyArkCore(state, key) {
+  if (!ARK_CORE_KEYS.includes(key)) return { ok: false, reason: '未知方舟核心强化' };
+  if (!state.arkCore || typeof state.arkCore !== 'object') state.arkCore = { economy: 0, combat: 0 };
+  const lv = Math.max(0, Math.floor(Number(state.arkCore[key]) || 0));
+  if (lv >= 1e6) return { ok: false, reason: '已达强化上限' };
+  const cost = arkCoreCost(lv);
+  if ((state.resources.dust || 0) + 1e-9 < cost) return { ok: false, reason: `辐尘不足（需要 ${cost}）` };
+  state.resources.dust = Math.max(0, state.resources.dust - cost);
+  state.arkCore[key] = lv + 1;
+  const def = ARK_CORE_META[key];
+  pushLog(state, `☄️ 方舟核心强化：${def.name} Lv.${lv + 1}（${def.desc(lv + 1)}）`, 'gold');
+  return { ok: true, key, lv: lv + 1, cost, name: def.name };
 }
 
 export {

@@ -23,6 +23,18 @@ export function closeModal() {
   const dlg = root.querySelector('dialog.modal-box');
   if (dlg && dlg.open) { try { dlg.close(); } catch (e) { /* 已关闭 */ } }
   root.textContent = '';
+  unlockPageScroll();
+}
+
+function lockPageScroll() {
+  if (typeof document === 'undefined') return;
+  document.documentElement.classList.add('modal-scroll-lock');
+}
+function unlockPageScroll() {
+  if (typeof document === 'undefined') return;
+  if (!root || !root.querySelector('dialog.modal-box')) {
+    document.documentElement.classList.remove('modal-scroll-lock');
+  }
 }
 
 function h(tag, attrs = {}, ...children) {
@@ -64,16 +76,26 @@ function openBox(title, bodyNodes, opts = {}) {
   const isFooter = (n) => n.classList && n.classList.contains('modal-btns');
   const footerNodes = flatNodes.filter(isFooter);
   const bodyEl = h('div', { class: 'modal-body' }, ...flatNodes.filter(n => !isFooter(n)));
-  const box = h('dialog', { class: 'modal-box', 'aria-labelledby': 'modal-title' }, titleEl, bodyEl, ...footerNodes);
-  // Esc / 返回手势由原生 dialog 处理；这里只补「点击外部关闭」（closedby 兼容回退）
+  const box = h('dialog', {
+    class: 'modal-box' + (opts.className ? ` ${opts.className}` : ''),
+    id: opts.id || null,
+    'aria-labelledby': 'modal-title',
+    closedby: opts.closable === false ? 'none' : 'any',
+  }, titleEl, bodyEl, ...footerNodes);
+  // Esc / 返回手势由原生 dialog 处理；closedby="any" 声明式遮罩关闭 + 旧浏览器 pointer 回退
   let pressedOutside = false;
   box.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, box); });
   box.addEventListener('pointerup', (e) => {
     if (pressedOutside && outside(e, box) && opts.closable !== false) closeModal();
     pressedOutside = false;
   });
-  box.addEventListener('close', () => { if (root && box.parentNode === root) root.textContent = ''; });
+  box.addEventListener('cancel', () => { setTimeout(unlockPageScroll, 0); });
+  box.addEventListener('close', () => {
+    if (root && box.parentNode === root) root.textContent = '';
+    unlockPageScroll();
+  });
   root.appendChild(box);
+  lockPageScroll();
   if (typeof box.showModal === 'function') {
     try { box.showModal(); } catch (e) { box.setAttribute('open', ''); }
   } else {
@@ -307,7 +329,7 @@ export function showSettings() {
     h('div', { class: 'sb-title' }, icon('crate'), '存档状态'),
     h('div', { class: 'kv-line' }, `存档键：${SAVE_KEY}`),
     h('div', { class: 'kv-line' }, `自动存盘：每 5 秒节流 + 切后台/关闭页面时立即保存（上次 ${saveTime}）`),
-    h('div', { class: 'kv-line' }, `版本：v3.1 · 第 ${state.prestigeCount} 次纪元 · 历史辐尘 ${state.meta.dustEarned}`),
+    h('div', { class: 'kv-line' }, `版本：v4.3 · 第 ${state.prestigeCount} 次纪元 · 历史辐尘 ${state.meta.dustEarned}`),
     h('div', { class: 'kv-line' }, `旧世界先驱礼包：${state.meta.veteranGift ? '已领取' : '未领取（检测到旧版存档时自动发放）'}`),
     h('div', { class: 'kv-line' }, `原生推送桥接：${bridgeOn ? '已检测到 AndroidBridge.schedule' : '未检测到（网页环境自动跳过）'}`),
     h('div', { class: 'settings-row' },
@@ -411,6 +433,39 @@ export function showWelcome() {
     h('button', { class: 'btn primary wide', type: 'button', onClick: closeModal }, '开始拾荒')
   ));
   openBox('欢迎来到废土', nodes, { icon: 'flame' });
+}
+
+// ===== v4.3 玩法指南（原生 <dialog>，ESC / 遮罩 / 关闭按钮均可关） =====
+export function showGuide() {
+  if (!root) return null;
+  const block = (title, iconName, lines) => h('section', { class: 'guide-block' },
+    h('div', { class: 'guide-h' }, h('span', { class: 'guide-h-ico', 'aria-hidden': 'true' }, icon(iconName)), h('span', '', title)),
+    ...lines.map(t => h('p', { class: 'guide-p' }, t))
+  );
+  const nodes = [
+    h('div', { class: 'guide-intro' }, '废土手台速查 · 4 块看懂怎么变强'),
+    block('① 核心循环', 'recycle', [
+      '营地造资源 / 点科技 → 小队自动推图刷装备 → 营地变强再去推更高区域。',
+      '离线也在挂机推进；食物 / 净水见底只会降效，绝不会饿死人。',
+    ]),
+    block('② 4 阶段与人口扩编', 'people', [
+      'Phase 1 荒野篝火 → Phase 2 铁皮前哨（废料拆解场 Lv.4）→ Phase 3 地下掩体（零件加工厂 Lv.2）→ Phase 4 末日方舟（方舟奇观工程 Lv.1）。',
+      '基础 10 人；Phase 2 / 3 / 4 各 +4，建成巨型净水循环塔 +1、聚变能源矩阵 +1，满编 24 人。',
+    ]),
+    block('③ 战场集火补刀 · 血月大招', 'crosshair', [
+      '点下方目标芯片集火、点舞台丧尸补刀、点降落空投箱领补给。',
+      '血月能量满后拉响 30 秒守城；燃烧瓶 / 照明弹 / 怒气大招随时救场。',
+    ]),
+    block('④ 大迁徙与资源转化', 'prestige', [
+      '周目门槛逐轮提高（第 1 轮 T3 → 第 2 轮 T4 → 第 3 轮 T5 → 第 4 轮起 T6），首次突破 T4 / T5 / T6 额外 +6 / +10 / +16 辐尘。',
+      '方舟核心强化（核心产能 / 小队战备）每级 +6%，跨迁徙永久保留；协议页可物资精炼、补给换芯片。',
+      '第 1 周目前 12h 食物 / 净水补给保底 75%；4 项末段科技带「✦ 跨轮永久」研究 1 次永久保留。',
+    ]),
+    h('div', { class: 'modal-btns' },
+      h('button', { class: 'btn primary wide', type: 'button', onClick: closeModal }, '知道了')
+    ),
+  ];
+  return openBox('玩法指南', nodes, { icon: 'book', id: 'guide-dialog', className: 'guide-dialog' });
 }
 
 // ===== 确认框 =====

@@ -13,15 +13,17 @@ import { TECH_BRANCHES, TECHS } from '../config/tech.js';
 import { RADIO_PROTOCOLS } from '../config/events.js';
 import { ACHIEVEMENTS } from '../config/achievements.js';
 import { WONDERS, WONDER_MAP, CAMP_MODES, isWonderTabUnlocked } from '../config/wonders.js';
-import { JOBS, JOB_META, INVENTORY_CAP, ALL_TABS, MAX_SURVIVORS, autoUnlockedTabs } from '../engine/state.js';
+import { JOBS, JOB_META, INVENTORY_CAP, ALL_TABS, getMaxSurvivors, autoUnlockedTabs } from '../engine/state.js';
 import { GOALS, goalProgress, goalDone, goalTitle, goalSelector, goalTab, goalSub } from '../config/goals.js';
 import {
   getMods, getRates, getPhase, getCampTier, getBuildingDisplayOutput, getJobDisplayOutput,
   quoteBuilding, hasAuto, idleSurvivors, totalAssigned, addResource,
   getRecruitCost, canRecruitSurvivor, getWonderStateList,
+  isNewbieShieldActive, SCRAP_REFINE_COST, SCRAP_REFINE_YIELD, SCRAP_AUTO_KEEP,
+  CHIP_CONVERT_FOOD, CHIP_CONVERT_WATER, CHIP_CONVERT_YIELD, CHIP_AUTO_TRIGGER, CHIP_AUTO_RESERVE,
 } from '../engine/economy.js';
 import { getMemberStats, getSquadStats, estimateSquadHourly, ensureHp, getFocusTargetIndex } from '../engine/combat.js';
-import { checkPrestige, calcDustGain, getTalentStateList, getTechTreeState } from '../engine/game.js';
+import { checkPrestige, calcDustGain, getTalentStateList, getTechTreeState, getArkCoreStateList } from '../engine/game.js';
 import { getHordeView } from '../engine/horde.js';
 import * as fmt from './format.js';
 import { icon as svgIcon, setIcon } from './icons.js';
@@ -31,7 +33,7 @@ const { fmt: fnum, fmtStock, fmtRate, fmtPct, fmtDuration, fmtCooldown, itemStat
 // 科技分支图标（配置里的 Emoji 统一替换为内联 SVG）
 const BRANCH_ICON = { logistics: 'crate', industry: 'parts', tactics: 'crosshair', automation: 'scan' };
 
-let handlers = { onAction: () => null, openInbox: () => {}, openSettings: () => {}, toggleSound: () => {}, onViewChange: () => {} };
+let handlers = { onAction: () => null, openInbox: () => {}, openSettings: () => {}, toggleSound: () => {}, openGuide: () => {}, onViewChange: () => {} };
 let activeTab = 'camp';
 let activeSub = { camp: 'camp:build', squad: 'squad:battle' };
 let lastState = null;
@@ -40,7 +42,7 @@ let els = {};
 let estCache = null;
 let estAt = 0;
 let estSig = '';
-const refs = { resources: {}, supplies: {}, cards: {}, jobs: {}, buildings: {}, squad: {}, zones: {}, floors: {}, enemies: [], partyHp: [], battleLog: [], hourly: [], tech: {}, prestigeReq: [], talents: [], achievements: [], autoRows: {}, wonders: {} };
+const refs = { resources: {}, supplies: {}, cards: {}, jobs: {}, buildings: {}, squad: {}, zones: {}, floors: {}, enemies: [], partyHp: [], battleLog: [], hourly: [], tech: {}, prestigeReq: [], talents: [], arkCore: [], achievements: [], autoRows: {}, wonders: {} };
 let logLastEntry = null;
 let invSig = '';
 let memberGearSig = '';
@@ -146,6 +148,7 @@ export function initRenderer(h) {
     clock: document.getElementById('clock-line'),
     btnInbox: document.getElementById('btn-inbox'),
     inboxBadge: document.getElementById('inbox-badge'),
+    btnGuide: document.getElementById('btn-guide'),
     btnSound: document.getElementById('btn-sound'),
     soundIco: document.getElementById('sound-ico'),
     btnSettings: document.getElementById('btn-settings'),
@@ -164,6 +167,16 @@ export function initRenderer(h) {
     recruitSub: document.getElementById('recruit-sub'),
     recruitBtn: document.getElementById('btn-recruit'),
     recruitHint: document.getElementById('recruit-cost-hint'),
+    panelConverter: document.getElementById('panel-converter'),
+    converterSub: document.getElementById('converter-sub'),
+    convScrapDesc: document.getElementById('conv-scrap-desc'),
+    convChipsDesc: document.getElementById('conv-chips-desc'),
+    btnRefineScrap1: document.getElementById('btn-refine-scrap-1'),
+    btnRefineScrap10: document.getElementById('btn-refine-scrap-10'),
+    btnConvertChips1: document.getElementById('btn-convert-chips-1'),
+    btnConvertChips10: document.getElementById('btn-convert-chips-10'),
+    chkAutoScrap: document.getElementById('chk-auto-scrap'),
+    chkAutoChips: document.getElementById('chk-auto-chips'),
     campModeSwitch: document.getElementById('camp-mode-switch'),
     campModeSub: document.getElementById('camp-mode-sub'),
     autoSwitchList: document.getElementById('auto-switch-list'),
@@ -203,6 +216,7 @@ export function initRenderer(h) {
     techSub: document.getElementById('tech-sub'),
     techBranches: document.getElementById('tech-branches'),
     prestigeSub: document.getElementById('prestige-sub'),
+    prestigeTarget: document.getElementById('prestige-target'),
     prestigeReqs: document.getElementById('prestige-reqs'),
     prestigeDust: document.getElementById('prestige-dust'),
     prestigeBonus: document.getElementById('prestige-bonus'),
@@ -211,6 +225,8 @@ export function initRenderer(h) {
     talentsSub: document.getElementById('talents-sub'),
     talentsDustHint: document.getElementById('talents-dust-hint'),
     talentsList: document.getElementById('talents-list'),
+    arkCoreList: document.getElementById('ark-core-list'),
+    arkCoreSub: document.getElementById('ark-core-sub'),
     achSub: document.getElementById('ach-sub'),
     achievementsList: document.getElementById('achievements-list'),
     tabbar: document.getElementById('tabbar'),
@@ -232,6 +248,7 @@ export function initRenderer(h) {
   buildGear();
   buildTech();
   buildPrestige();
+  buildArkCore();
   els.subtabs = [...document.querySelectorAll('.subtab-btn')];
   els.subpanels = [...document.querySelectorAll('.subpanel')];
   refs.dots = {};
@@ -267,8 +284,13 @@ function buildResourceBar() {
 
 function buildSupplyLine() {
   // v4.2：移除与卡片右上角重复的 3 枚绿色胶囊，仅保留 1 行简洁汇总
+  // v4.3：汇总行内嵌新手 12h 补给保底提示（增量显隐，不重建节点）
   refs.supplies = {};
   refs.supplyNote = make('span', 'supply-note', '');
+  refs.supplyNoteTxt = make('span', 'supply-note-txt', '');
+  refs.shieldNote = make('span', 'supply-shield-note', '🛡 新手前 12h 补给保底生效中');
+  refs.shieldNote.hidden = true;
+  refs.supplyNote.append(refs.supplyNoteTxt, refs.shieldNote);
   els.supplyLine.appendChild(refs.supplyNote);
 }
 
@@ -325,11 +347,12 @@ function renderResources(state, rates, mods) {
   if (rates.eff >= 1) {
     setClass(refs.supplyNote, 'supply-note');
     const restSec = Math.max(2, +(COMBAT_TIMING.restSec * mods.restMult).toFixed(2));
-    setText(refs.supplyNote, `营地补给充足 · 综合效率 ${effPct}% · 小队休整 ${restSec}s`);
+    setText(refs.supplyNoteTxt, `营地补给充足 · 综合效率 ${effPct}% · 小队休整 ${restSec}s`);
   } else {
     setClass(refs.supplyNote, `supply-note ${rates.eff <= 0.3 ? 'danger' : 'warn'}`);
-    setText(refs.supplyNote, `营地降效至 ${effPct}%（不会死人）· 小队休整时间翻倍`);
+    setText(refs.supplyNoteTxt, `营地降效至 ${effPct}%（不会死人）· 小队休整时间翻倍`);
   }
+  setHidden(refs.shieldNote, !isNewbieShieldActive(state));
 }
 function metaName(key) { return RESOURCES[key]?.name || key; }
 
@@ -698,17 +721,43 @@ function buildProtocol() {
   }
 }
 
+function popCapNextHint(state, maxPop) {
+  if (maxPop >= 24) return '';
+  if (maxPop <= 10) return '进入第 2 阶段（废料拆解场 Lv.4）可扩至 14 人';
+  if (maxPop <= 14) return '进入第 3 阶段（零件加工厂 Lv.2）可扩至 18 人';
+  if (maxPop <= 18) return '进入第 4 阶段（方舟奇观工程 Lv.1）可扩至 22 人';
+  const w = state.wonders || {};
+  const waterName = WONDER_MAP.water_tower.name;
+  const fusionName = WONDER_MAP.fusion_grid.name;
+  const lackWater = (Number(w.water_tower) || 0) < 1;
+  const lackFusion = (Number(w.fusion_grid) || 0) < 1;
+  if (lackWater && lackFusion) return `建成「${waterName}」或「${fusionName}」（各 +1）可扩至 24 人`;
+  if (lackWater) return `建成「${waterName}」+1 可扩至 24 人`;
+  if (lackFusion) return `建成「${fusionName}」+1 可扩至 24 人`;
+  return '';
+}
+
 function renderProtocol(state, mods) {
-  // 广播招募
+  // 广播招募（v4.3 动态人口上限 10 → 24）
   const cost = getRecruitCost(state);
-  const maxedPop = (state.survivors || 0) >= MAX_SURVIVORS;
+  const maxPop = getMaxSurvivors(state);
+  const pop = state.survivors || 0;
+  const maxedPop = pop >= maxPop;
   const affordable = canRecruitSurvivor(state);
-  setText(els.recruitSub, `人口 ${state.survivors}/${MAX_SURVIVORS}`);
-  setText(els.recruitHint, maxedPop ? '人口已达上限 10 人' : `消耗食物 ${cost} · 立即 +1 名幸存者（保底不死人）`);
+  setText(els.recruitSub, `人口 ${pop}/${maxPop}`);
+  if (maxedPop) {
+    const nextHint = popCapNextHint(state, maxPop);
+    setText(els.recruitHint, nextHint
+      ? `已达当前上限 ${maxPop} 人 · ${nextHint}`
+      : `人口 ${pop}/${maxPop} 已满 · 前往「人力」页调配岗位`);
+  } else {
+    setText(els.recruitHint, `消耗食物 ${cost} · 立即 +1 名幸存者（人数越多所需食物会小幅增加）`);
+  }
   setText(els.recruitBtn, maxedPop ? '人口已满' : `广播招募（食物 ${cost}）`);
   setDisabled(els.recruitBtn, !affordable);
   setDataset(els.recruitBtn, 'cost', String(cost));
   setClass(els.recruitBtn, `btn primary small${affordable ? '' : ' lack'}`);
+  renderConverter(state);
 
   // 运转策略（3 档单选）
   const mode = CAMP_MODES[state.campMode] ? state.campMode : 'normal';
@@ -752,6 +801,30 @@ function renderProtocol(state, mods) {
 
   // 营地日志增量追加（保持原 #log-list 容器）
   renderLog(state);
+}
+
+// v4.3 物资精炼转化卡片状态（Phase 2 解锁；结构静态，仅增量更新）
+function renderConverter(state) {
+  if (!els.panelConverter) return;
+  const phase = getPhase(state);
+  const visible = phase >= 2;
+  setHidden(els.panelConverter, !visible);
+  if (!visible) return;
+  const r = state.resources || {};
+  const conv = state.converter || {};
+  const scrap = Math.floor(r.scrap || 0);
+  const food = Math.floor(r.food || 0);
+  const water = Math.floor(r.water || 0);
+  const autoOn = !!conv.autoScrap || !!conv.autoChips;
+  setText(els.converterSub, `Phase ${phase} · 自动转化${autoOn ? '已开启' : '关闭'}`);
+  setText(els.convScrapDesc, `持有 ${fmtStock(r.scrap || 0, false)} 废料 · 自动时保留 ${SCRAP_AUTO_KEEP.toLocaleString('en-US')} 废料，仅转化超出部分`);
+  setText(els.convChipsDesc, `持有 ${fmtStock(r.food || 0, false)} 食物 / ${fmtStock(r.water || 0, false)} 净水 · 自动仅在食水均 > 20,000 时触发，并保留 15,000 安全储备`);
+  setDisabled(els.btnRefineScrap1, scrap < SCRAP_REFINE_COST);
+  setDisabled(els.btnRefineScrap10, scrap < SCRAP_REFINE_COST * 10);
+  setDisabled(els.btnConvertChips1, food < CHIP_CONVERT_FOOD || water < CHIP_CONVERT_FOOD);
+  setDisabled(els.btnConvertChips10, food < CHIP_CONVERT_FOOD * 10 || water < CHIP_CONVERT_FOOD * 10);
+  setChecked(els.chkAutoScrap, !!conv.autoScrap);
+  setChecked(els.chkAutoChips, !!conv.autoChips);
 }
 
 // ===== v3.3 营地「奇观」：3 座 5 阶大型长线工程 =====
@@ -1511,7 +1584,12 @@ function buildTech() {
       icon.appendChild(svgIcon(BRANCH_ICON[br.id] || 'tech'));
       const main = make('div', 'tc-main');
       const name = make('div', 'tc-name');
-      name.appendChild(make('span', '', t.name));
+      name.appendChild(make('span', 'tc-name-txt', t.name));
+      if (t.permanentAcrossRuns) {
+        const badge = make('span', 'tc-perm', '✦ 跨轮永久');
+        badge.title = '研究 1 次后跨大迁徙永久保留';
+        name.appendChild(badge);
+      }
       const desc = make('div', 'tc-desc', t.desc);
       card.title = `前置：${t.req.length ? t.req.map(r => TECHS.find(x => x.id === r)?.name || r).join('、') : '无'}`;
       const cost = make('div', 'tc-cost');
@@ -1621,13 +1699,41 @@ function buildPrestige() {
   refs.codexLine = codex;
 }
 
+function buildArkCore() {
+  if (!els.arkCoreList) return;
+  refs.arkCore = [];
+  for (let i = 0; i < 2; i++) {
+    const row = make('div', 'talent core-item');
+    const icon = make('div', 'tl-icon');
+    const main = make('div', 'tl-main');
+    const nameRow = make('div', 'tl-name');
+    const name = make('span', '', '');
+    const lv = make('span', 'tl-lv', '');
+    nameRow.append(name, lv);
+    const desc = make('div', 'tl-desc', '');
+    const next = make('div', 'tl-next', '');
+    main.append(nameRow, desc, next);
+    const btn = make('button', 'btn tl-btn', '');
+    btn.type = 'button';
+    btn.dataset.action = 'buyArkCore';
+    row.append(icon, main, btn);
+    els.arkCoreList.appendChild(row);
+    refs.arkCore.push({ row, icon, name, lv, desc, next, btn });
+  }
+}
+
 function renderPrestige(state) {
   const chk = checkPrestige(state);
   const dustGain = calcDustGain(state);
   setText(els.prestigeSub, `已迁徙 ${state.prestigeCount} 次 · 历史辐尘 ${fmtStock(state.meta.dustEarned)}`);
   setText(els.prestigeDust, String(dustGain));
   const bonusPct = (getMods(state).dustBonus * 100).toFixed(0);
-  setText(els.prestigeBonus, `历史 ${fmtStock(state.meta.dustEarned)} 辐尘 → 全局 +${bonusPct}%（每点 +3%）`);
+  setText(els.prestigeBonus, `历史 ${fmtStock(state.meta.dustEarned)} 辐尘 → 全局 +${bonusPct}%（前 50 尘每点 +2.5%，之后 +0.18×√超出值）`);
+  if (els.prestigeTarget) {
+    setText(els.prestigeTarget, `第 ${chk.round} 轮目标：通关 ${chk.targetLabel} · 研究 ${chk.req.techsResearched} 项科技 · 方舟 Lv.${chk.req.arkLevel} · 累计废料 ${fmtNumPlain(chk.req.scrapEarned)}`);
+    setDataset(els.prestigeTarget, 'round', String(chk.round));
+    setDataset(els.prestigeTarget, 'target', chk.targetLabel);
+  }
   // 需求行：结构变化才重建（预热后固定 4 行）
   if (refs.prestigeReq.length !== chk.items.length) {
     els.prestigeReqs.textContent = '';
@@ -1683,6 +1789,26 @@ function renderPrestige(state) {
   });
   setText(els.talentsSub, `${lvSum}/${lvMax} 级`);
   setText(els.talentsDustHint, `☢️ ${fmtStock(dust)} · ${modsDustHint(state)}`);
+  // v4.3 方舟核心强化（无上限、跨迁徙永久）
+  const coreList = getArkCoreStateList(state);
+  coreList.forEach((item, i) => {
+    const ref = refs.arkCore[i];
+    if (!ref) return;
+    setIcon(ref.icon, item.key === 'economy' ? 'chart' : 'medal');
+    setText(ref.name, item.def.name);
+    setText(ref.lv, `Lv ${item.lv}`);
+    setText(ref.desc, `当前：${item.desc}`);
+    setText(ref.next, `下一级 Lv.${item.lv + 1}（费用 ☢️${item.cost}）：${item.nextDesc}`);
+    setText(ref.btn, `强化 ☢️${item.cost}`);
+    setDisabled(ref.btn, !item.affordable);
+    setDataset(ref.btn, 'key', item.key);
+    setClass(ref.row, 'talent core-item');
+  });
+  if (els.arkCoreSub) {
+    const eco = coreList.find(x => x.key === 'economy');
+    const cmb = coreList.find(x => x.key === 'combat');
+    setText(els.arkCoreSub, `核心产能 Lv.${eco ? eco.lv : 0} · 小队战备 Lv.${cmb ? cmb.lv : 0}`);
+  }
   // 成就
   const ach = state.meta.achievements || {};
   let doneCount = 0;
@@ -2065,6 +2191,7 @@ function action(type, payload = {}) {
 function bindEvents() {
   els.panelHost = document.getElementById('panel-host');
   // 顶栏按钮
+  if (els.btnGuide) els.btnGuide.addEventListener('click', () => handlers.openGuide());
   els.btnInbox.addEventListener('click', () => handlers.openInbox());
   els.btnSettings.addEventListener('click', () => handlers.openSettings());
   els.btnSound.addEventListener('click', () => handlers.toggleSound());
@@ -2125,7 +2252,18 @@ function bindEvents() {
       if (recruitBtn) {
         if (recruitBtn.disabled) return;
         action('recruitSurvivor', {});
+        return;
       }
+      const convBtn = e.target.closest('button[data-action="refineScrap"], button[data-action="convertChips"]');
+      if (convBtn) {
+        if (convBtn.disabled) return;
+        action(convBtn.dataset.action, { times: Number(convBtn.dataset.times) || 1 });
+      }
+    });
+    els.campProtocolPanel.addEventListener('change', (e) => {
+      const cb = e.target.closest('input[data-converter-auto]');
+      if (!cb) return;
+      action('setConverterAuto', { key: cb.dataset.converterAuto, enabled: cb.checked });
     });
   }
   // 奇观面板：建造 / 升级（事件委托，卡片只创建一次）
@@ -2233,6 +2371,13 @@ function bindEvents() {
     if (!btn || btn.disabled) return;
     action('buyTalent', { id: btn.dataset.talentId });
   });
+  if (els.arkCoreList) {
+    els.arkCoreList.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-action="buyArkCore"]');
+      if (!btn || btn.disabled) return;
+      action('buyArkCore', { key: btn.dataset.key });
+    });
+  }
 }
 
 export function tabSwitchTo(t) { switchTab(t); }

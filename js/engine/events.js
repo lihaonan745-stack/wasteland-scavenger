@@ -5,7 +5,7 @@ import {
   EVENTS, EVENT_MAP, EVENT_INBOX_MAX, EVENT_MIN_GAP, EVENT_MAX_GAP, EVENT_RETRY_SEC,
   RADIO_PROTOCOLS,
 } from '../config/events.js';
-import { MAX_SURVIVORS, nextRandom, randInt, pickRandom, pushLog } from './state.js';
+import { getMaxSurvivors, nextRandom, randInt, pickRandom, pushLog } from './state.js';
 import { canAfford, payCost, addResource, getMods } from './economy.js';
 import { generateItem, grantItem } from './loot.js';
 import { itemName } from '../config/gear.js';
@@ -70,7 +70,7 @@ export function applyChoiceEffects(state, choice) {
     if (state.buffs.length > 20) state.buffs.splice(0, state.buffs.length - 20);
   }
   if (eff.survivor) {
-    state.survivors = Math.min(MAX_SURVIVORS, state.survivors + eff.survivor);
+    state.survivors = Math.min(getMaxSurvivors(state), state.survivors + eff.survivor);
   }
   if (eff.item) {
     const mods = getMods(state);

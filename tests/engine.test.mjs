@@ -203,6 +203,7 @@ section('2. 零焦虑生存：断供只降效，绝对不死人');
 // =========================================================================
 test('补给档位：充足 100% / 紧缺 50% / 枯竭 25%', () => {
   const s = fresh();
+  s.prestigeCount = 1; // v4.3：非首轮（关闭新手 12h 补给保底）以验证原始 100/50/25 档位
   // 初始：2 农夫 1 取水员，食物净产出为正 → 充足
   assert.equal(getRates(s).tiers.food, 1);
   // 断粮（库存 0）→ 枯竭 25%
@@ -219,6 +220,7 @@ test('补给档位：充足 100% / 紧缺 50% / 枯竭 25%', () => {
 });
 test('食物归零持续 1 小时：人口不减少、资源不为负、产出按 25% 结算', () => {
   const s = fresh(7);
+  s.prestigeCount = 1; // v4.3：非首轮（关闭新手 12h 补给保底）
   s.resources.food = 0;
   s.resources.water = 0;
   s.jobs = { farmer: 0, water: 0, scavenger: 4, technician: 0 };
@@ -234,6 +236,7 @@ test('食物归零持续 1 小时：人口不减少、资源不为负、产出�
 });
 test('电力不足（Phase 2 后）只降效，不删人口；Phase 1 不检查电力', () => {
   const s = fresh(9);
+  s.prestigeCount = 1; // v4.3：非首轮（关闭新手 12h 补给保底）
   s.resources.power = 0;
   assert.equal(getRates(s).tiers.power, 1, 'Phase 1 电力未激活');
   s.buildings.scrapyard = 4; // Phase 2
@@ -250,6 +253,7 @@ test('电力不足（Phase 2 后）只降效，不删人口；Phase 1 不检查�
 });
 test('产出超过消耗时不断供；紧缺→枯竭过程平滑且无负库存', () => {
   const s = fresh(11);
+  s.prestigeCount = 1; // v4.3：非首轮（关闭新手 12h 补给保底）
   s.jobs = { farmer: 0, water: 1, scavenger: 3, technician: 0 };
   s.resources.food = 50; // 只够 500 秒？初始无农夫：净 -0.1/s → 充足 500s>180s，随后紧缺
   let seenTight = false;
@@ -1051,9 +1055,9 @@ test('大迁徙重置本轮进度，保留成就/图鉴/辐尘/天赋，发放�
   assert.equal(n.meta.talents.prodMaster, 1);
   assert.equal(n.log.length >= 1, true);
   assertFiniteState(n, '迁徙后新档');
-  // 辐尘全局加成：每点历史辐尘 +3% → mods.prodAll >= 1.42
+  // v4.3 辐尘平滑曲线：前 50 尘每点 +2.5% → 14 点历史辐尘 +35%
   const mods = getMods(n);
-  assert.ok(mods.prodAll >= 1 + 0.03 * 14 - 1e-9, `14 点历史辐尘应至少 +42% 全局产出，实际 ${mods.prodAll}`);
+  assert.ok(mods.prodAll >= 1 + 0.025 * 14 - 1e-9, `14 点历史辐尘应至少 +35% 全局产出，实际 ${mods.prodAll}`);
 });
 test('车队天赋：10 个天赋、消耗辐尘升级、上限与余额校验、效果真实生效', () => {
   assert.ok(TALENTS.length >= 8 && TALENTS.length <= 10);
@@ -1061,14 +1065,14 @@ test('车队天赋：10 个天赋、消耗辐尘升级、上限与余额校验�
   give(s, { dust: 0 });
   assert.equal(buyTalent(s, 'prodMaster').ok, false, '辐尘不足');
   give(s, { dust: 50 });
-  s.meta.dustEarned = 1; // 历史累计 1 点辐尘 → 全局 +3%
+  s.meta.dustEarned = 1; // 历史累计 1 点辐尘 → 全局 +2.5%（v4.3 曲线）
   const base = getMods(s).prodAll;
-  assert.ok(base >= 1.03 - 1e-9);
+  assert.ok(base >= 1.025 - 1e-9);
   const r = buyTalent(s, 'prodMaster');
   assert.equal(r.ok, true);
   assert.equal(s.meta.talents.prodMaster, 1);
   assert.equal(s.resources.dust, 48, '拾荒教条 1 级花费 2 辐尘');
-  approx(getMods(s).prodAll, base + 0.12, 1e-9, '天赋 +12% 与历史辐尘 +3% 叠加');
+  approx(getMods(s).prodAll, base + 0.12, 1e-9, '天赋 +12% 与历史辐尘 +2.5% 叠加');
   assert.equal(buyTalent(s, 'prodMaster').ok, true);
   assert.equal(buyTalent(s, 'prodMaster').ok, true);
   assert.equal(s.resources.dust, 48 - 4 - 6);
