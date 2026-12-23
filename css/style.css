@@ -607,7 +607,7 @@ button.bld-boost:disabled { background: var(--surface-btn); color: var(--text-mu
 span.bld-boost { font-size: 10.5px; color: var(--text-sub); white-space: nowrap; }
 button.bld-boost.ready { border-color: var(--accent-line); color: var(--accent-hi); }
 
-/* ── 消耗行：无框微底浅白 + 资源色小图标；不足才标暖红 + 浅红微底 ── */
+/* ── 消耗行：无框微底浅白 + 资源色小图标；不足仅用浅红微底 + 暖红文字（无可见描边） ── */
 .cost-row {
   display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px;
   min-width: 0; max-width: 100%;
@@ -635,8 +635,11 @@ button.bld-boost.ready { border-color: var(--accent-line); color: var(--accent-h
 .cost-row .cost-chip.insufficient {
   --res-color: var(--danger);
   color: var(--danger) !important;
+  /* 无可见描边：0 宽 border 仍保留 border-color 计算值（暖红 #f06a5d） */
+  border-width: 0 !important;
+  border-style: solid !important;
   border-color: var(--danger) !important;
-  background: rgba(240, 106, 93, .10);
+  background: rgba(240, 106, 93, .12);
   padding: 0 6px;
 }
 .cost-row .cost-chip.insufficient .cost-name { color: var(--danger); font-weight: 600; }
@@ -771,7 +774,7 @@ button.bld-boost.ready { border-color: var(--accent-line); color: var(--accent-h
 .zone-btn {
   text-align: left; padding: 6px 7px; border-radius: 9px; min-height: 44px; min-width: 0;
   background: var(--surface-2); border: 1px solid var(--line-soft); color: var(--text-sub);
-  font-size: 10.5px; line-height: 1.3;
+  font-size: 10.5px; line-height: 1.3; overflow: hidden;
   transition: border-color .12s, background .12s, color .12s;
 }
 .zone-btn .zb-tier { font-size: 10.5px; color: var(--text-mute); display: block; }
@@ -1307,17 +1310,18 @@ dialog.guide-dialog { width: calc(100% - 24px); max-width: 420px; max-height: 88
   #tab-squad .panel-title { margin-bottom: 6px; font-size: 14px; }
   #tab-squad .zone-list { gap: 4px; margin-bottom: 4px; }
   #tab-squad .zone-btn {
-    min-height: 0; padding: 4px 6px;
+    min-height: 0; padding: 4px 5px;
     display: grid; grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas: "tier name" "status status"; align-items: center; gap: 1px 5px;
+    grid-template-areas: "tier name" "status status"; align-items: center; gap: 1px 3px;
   }
   #tab-squad .zone-btn .zb-tier { grid-area: tier; }
-  #tab-squad .zone-btn .zb-name { grid-area: name; }
-  #tab-squad .zone-btn .zb-status { grid-area: status; margin-top: 0; white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; word-break: keep-all; overflow-wrap: normal; }
+  #tab-squad .zone-btn .zb-name { grid-area: name; font-size: 11.5px; gap: 3px; min-width: 0; }
+  #tab-squad .zone-btn .zb-name .ico { width: 11px; height: 11px; }
+  #tab-squad .zone-btn .zb-status { grid-area: status; margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
   #tab-squad .floor-list { margin-bottom: 4px; }
-  #tab-squad .floor-btn { min-height: 30px; }
+  #tab-squad .floor-btn { min-height: 26px; }
   #tab-squad .combat-row { margin-bottom: 3px; }
-  #tab-squad .toggle { min-height: 28px; }
+  #tab-squad .toggle { min-height: 24px; }
   #tab-squad .combat-status { padding: 4px 8px; margin-bottom: 4px; line-height: 1.4; }
   #tab-squad .combat-status .cs-bar { margin-top: 3px; }
   #tab-squad .enemy-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(102px, 1fr)); gap: 4px; margin-bottom: 4px; }
@@ -1350,29 +1354,31 @@ dialog.guide-dialog { width: calc(100% - 24px); max-width: 420px; max-height: 88
   .app:has(#scene.scene-squad-battle) { gap: 4px; }
   .app:has(#scene.scene-squad-battle) .rail,
   .app:has(#scene.scene-squad-battle) .deck { gap: 4px; }
+  .app:has(#scene.scene-squad-battle) .scene { height: 158px; }
   .app:has(#scene.scene-squad-battle) .tactical-bar { height: 28px; min-height: 28px; }
   .app:has(#scene.scene-squad-battle) .goal-bar { min-height: 34px; max-height: 38px; padding: 4px 8px; gap: 7px; }
   .app:has(#scene.scene-squad-battle) .goal-main { gap: 3px; }
   .app:has(#scene.scene-squad-battle) .goal-btn { min-height: 28px; padding: 3px 8px; }
   .app:has(#scene.scene-squad-battle) .resources { gap: 4px; }
-  .app:has(#scene.scene-squad-battle) .res { padding: 3px 6px; border-radius: 8px; }
-  .app:has(#scene.scene-squad-battle) .res .res-head { line-height: 1.25; }
+  .app:has(#scene.scene-squad-battle) .res { padding: 2px 6px; border-radius: 8px; }
+  .app:has(#scene.scene-squad-battle) .res .res-head { line-height: 1.2; }
   .app:has(#scene.scene-squad-battle) .res .res-ico { width: 12px; height: 12px; }
-  .app:has(#scene.scene-squad-battle) .res .res-val { font-size: 15px; line-height: 1.15; margin-top: 0; }
-  .app:has(#scene.scene-squad-battle) .res .res-rate { font-size: 10.5px; min-height: 0; line-height: 1.3; }
-  .app:has(#scene.scene-squad-battle) .supply-details > summary { min-height: 26px; padding: 3px 9px; }
+  .app:has(#scene.scene-squad-battle) .res .res-val { font-size: 15px; line-height: 1.1; margin-top: 0; }
+  .app:has(#scene.scene-squad-battle) .res .res-rate { font-size: 10.5px; min-height: 0; line-height: 1.25; }
+  .app:has(#scene.scene-squad-battle) .supply-details > summary { min-height: 24px; padding: 2px 9px; }
   .app:has(#scene.scene-squad-battle) .subtabs { padding: 3px; margin-bottom: 5px; gap: 3px; }
-  .app:has(#scene.scene-squad-battle) .subtab-btn { min-height: 34px; }
-  .app:has(#scene.scene-squad-battle) #tab-squad .panel { padding: 6px 8px; margin-bottom: 6px; }
-  .app:has(#scene.scene-squad-battle) #tab-squad .panel-title { margin-bottom: 4px; }
-  .app:has(#scene.scene-squad-battle) #tab-squad .combat-status { padding: 3px 7px; margin-bottom: 2px; }
+  .app:has(#scene.scene-squad-battle) .subtab-btn { min-height: 32px; }
+  .app:has(#scene.scene-squad-battle) #tab-squad .panel { padding: 5px 8px; margin-bottom: 6px; }
+  .app:has(#scene.scene-squad-battle) #tab-squad .panel-title { margin-bottom: 3px; }
+  .app:has(#scene.scene-squad-battle) #tab-squad .combat-status { padding: 2px 7px; margin-bottom: 2px; }
   .app:has(#scene.scene-squad-battle) #tab-squad .enemy-list { margin-bottom: 2px; }
   .app:has(#scene.scene-squad-battle) #tab-squad .enemy-row { padding: 3px 5px; }
   .app:has(#scene.scene-squad-battle) #tab-squad .target-hint { margin-bottom: 2px; }
   .app:has(#scene.scene-squad-battle) #tab-squad .party-hp { margin-bottom: 0; gap: 2px 5px; }
   .app:has(#scene.scene-squad-battle) #tab-squad .party-hp .ph-item { padding: 1px 5px; min-height: 19px; }
   .app:has(#scene.scene-squad-battle) #tab-squad .battle-log { margin-top: 0; }
-  .app:has(#scene.scene-squad-battle) #tab-squad .battle-log .bl-item { line-height: 1.32; }
+  .app:has(#scene.scene-squad-battle) #tab-squad .battle-log .bl-item { line-height: 1.3; }
+  .app:has(#scene.scene-squad-battle) #tab-squad .hourly-strip { margin-top: 20px; }
 }
 
 /* 窄屏（<=360px）小微调 */
@@ -1393,29 +1399,39 @@ dialog.guide-dialog { width: calc(100% - 24px); max-width: 420px; max-height: 88
   .app {
     max-width: 1120px;
     margin: 16px auto;
-    min-height: calc(100vh - 32px);
-    min-height: calc(100dvh - 32px);
+    height: calc(100vh - 32px);
+    height: calc(100dvh - 32px);
+    min-height: 0;
     padding: 16px;
     display: grid;
     grid-template-columns: 420px minmax(0, 1fr);
-    align-items: start;
+    align-items: stretch;
     gap: 16px;
     background: var(--bg);
     border: 1px solid var(--line-soft);
     border-radius: 16px;
+    overflow: hidden;
   }
   .rail {
-    position: sticky; top: 16px; align-self: start;
+    position: sticky; top: 0; align-self: start;
     display: flex; flex-direction: column; gap: 10px;
-    min-width: 0; max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain;
+    min-width: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain;
     scrollbar-width: thin; scrollbar-color: #2a303a transparent;
     padding-bottom: 2px;
   }
-  .deck { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .deck { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; height: 100%; overflow: hidden; }
+  /* 右栏主面板：视口内高度 + 内部滚动（外壳底边始终完整可见） */
+  .deck #panel-host {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    scrollbar-width: thin; scrollbar-color: #2a303a transparent;
+  }
+  .deck #panel-host::-webkit-scrollbar { width: 6px; }
+  .deck #panel-host::-webkit-scrollbar-thumb { background: #2a303a; border-radius: 3px; }
+  .deck #panel-host::-webkit-scrollbar-track { background: transparent; }
 
   /* 右栏顶部横向 Tab 切换 */
   .deck .tabbar {
-    position: sticky; top: 16px; left: auto; bottom: auto; transform: none;
+    position: static; top: auto; left: auto; bottom: auto; transform: none; flex: none;
     width: auto; max-width: none; height: auto; padding: 4px; padding-bottom: 4px;
     background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px;
     display: flex; gap: 4px; z-index: 40;
@@ -1449,27 +1465,28 @@ dialog.guide-dialog { width: calc(100% - 24px); max-width: 420px; max-height: 88
   .goal-bar { min-height: 44px; max-height: 48px; padding: 7px 10px; }
   .goal-text { font-size: 14px; }
 
-  /* 右栏面板更宽裕 */
-  .panel { padding: 14px 16px; margin-bottom: 12px; }
+  /* 右栏面板更宽裕（纵向留白压缩，1440×900 内完整展示 5 张建筑卡） */
+  .panel { padding: 12px 16px; margin-bottom: 12px; }
   .tab-panel > .panel + .panel, .tab-panel > .panel + .wonders-list, .tab-panel > .wonders-list + .panel { margin-top: 12px; }
-  .panel-title { font-size: 15.5px; margin-bottom: 12px; }
-  .subtabs { margin-bottom: 12px; padding: 5px; }
-  .subtab-btn { min-height: 40px; font-size: 12.5px; }
+  .panel-title { font-size: 15.5px; margin-bottom: 10px; line-height: 1.3; }
+  .subtabs { margin-bottom: 10px; padding: 4px; }
+  .subtab-btn { min-height: 38px; font-size: 12.5px; }
   .subpanel { gap: 12px; }
-  .buildings, .wonders-list { gap: 10px; }
-  .bld { grid-template-columns: 44px minmax(0, 1fr) auto; column-gap: 14px; padding: 14px 16px; }
+  .buildings, .wonders-list { gap: 8px; }
+  .bld { grid-template-columns: 44px minmax(0, 1fr) auto; column-gap: 14px; padding: 8px 14px; min-height: 125px; align-content: space-between; }
+  .bld-main { min-height: 54px; }
   .bld-icon.building-icon, .building-icon { width: 44px; height: 44px; }
   .building-icon .ico { width: 23px; height: 23px; }
-  .bld-name { font-size: 16px; }
-  .bld-out-line { font-size: 13px; margin-top: 2px; }
-  .bld-out-sub { font-size: 11px; }
-  .bld-mile { font-size: 11px; margin-top: 8px; gap: 8px; }
+  .bld-name { font-size: 15.5px; line-height: 1.3; }
+  .bld-out-line { font-size: 12.5px; margin-top: 1px; line-height: 1.4; }
+  .bld-out-sub { font-size: 11px; line-height: 1.35; }
+  .bld-mile { font-size: 11px; margin-top: 5px; gap: 8px; line-height: 1.25; }
   .bld-mile-bar { height: 2px; max-width: 220px; }
-  .bld-buy { font-size: 12.5px; padding: 8px 13px; min-height: 36px; min-width: 74px; }
+  .bld-buy { font-size: 12px; padding: 7px 12px; min-height: 34px; min-width: 72px; }
   /* 带「抢收」的建筑：主按钮与抢收并排，CD 文案收在抢收下方，压缩卡片高度 */
-  .bld-side:has(button.bld-boost) { display: grid; grid-template-columns: auto auto; gap: 5px 8px; align-items: center; justify-items: end; }
+  .bld-side:has(button.bld-boost) { display: grid; grid-template-columns: auto auto; gap: 4px 8px; align-items: center; justify-items: end; }
   .bld-side:has(button.bld-boost) > span.bld-boost { grid-column: 2; }
-  .bld .cost-row.bld-cost { margin-top: 11px; padding-top: 10px; gap: 4px 12px; font-size: 11px; }
+  .bld .cost-row.bld-cost { margin-top: 5px; padding-top: 5px; gap: 4px 12px; font-size: 11px; }
   .cost-row .cost-chip, .cost-prefix { font-size: 11px; }
   .cost-row .cost-chip .ico { width: 12px; height: 12px; }
   .wonder-card { padding: 14px 16px; gap: 8px; }

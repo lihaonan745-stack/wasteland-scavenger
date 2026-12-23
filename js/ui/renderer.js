@@ -766,12 +766,12 @@ function renderCamp(state, mods, rates) {
     updateCostRow(ref.parts, q.total || {}, state.resources, false);
     let btnLabel;
     if (lv <= 0) {
-      if (mode === 'x10') btnLabel = `建造 ×10${q.affordable ? '' : ' ✕'}`;
+      if (mode === 'x10') btnLabel = '建造 ×10';
       else if (mode === 'max') btnLabel = q.count > 0 ? `MAX 建造 +${q.count}` : '建造 ×1';
-      else btnLabel = `建造 ×1${q.affordable ? '' : ' ✕'}`;
-    } else if (mode === 'x10') btnLabel = `升级 ×10${q.affordable ? '' : ' ✕'}`;
+      else btnLabel = '建造 ×1';
+    } else if (mode === 'x10') btnLabel = '升级 ×10';
     else if (mode === 'max') btnLabel = q.count > 0 ? `MAX +${q.count}` : 'MAX 买不起';
-    else btnLabel = `升级 ×1${q.affordable ? '' : ' ✕'}`;
+    else btnLabel = '升级 ×1';
     setText(ref.buy, btnLabel);
     setDisabled(ref.buy, !q.affordable || q.count <= 0);
     // 手动加速（未建造时不需要展示抢收按钮，卡片保持紧凑）
@@ -1243,7 +1243,7 @@ function renderSquad(state, mods, rates) {
     // v3.1 收拢：只显示已解锁区域 + 下一个待解锁区域预览，其余锁定区折叠隐藏
     setHidden(ref.btn, !unlocked && z !== Math.min(6, (prog.unlockedZones || 1)));
     const maxF = prog.maxFloorByZone[z] || 0;
-    setText(ref.status, !unlocked ? '未解锁' : cleared ? `已通关 · 最高 ${maxF} 层` : `第 ${maxF}/10 层 ·\u200b挑战\u00a0BOSS`);
+    setText(ref.status, !unlocked ? '未解锁' : cleared ? `已通关 · 最高 ${maxF} 层` : `第 ${maxF}/10 层`);
     setTitle(ref.btn, `${zone.name}（T${zone.tier}）：${zone.desc}｜解锁条件：${zone.unlockText}`);
   }
   // 层数
