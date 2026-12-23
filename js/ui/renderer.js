@@ -133,6 +133,11 @@ function fmtNumPlain(n) {
   if (n >= 1e4) return (n / 1e3).toFixed(1) + 'k';
   return String(Math.ceil(n));
 }
+// 极小速率（<0.005/s）在 fmtRate 下会显示成 0/s，这里保留 3 位小数保证产出与增量可读
+function fmtGainRate(n) {
+  const s = fmtRate(n);
+  return (n > 1e-9 && s === '0/s') ? `+${Number(n).toFixed(3)}/s` : s;
+}
 function resShortName(key) {
   return RESOURCES[key]?.short || RESOURCES[key]?.name || key;
 }
@@ -582,20 +587,23 @@ function buildCamp() {
     const lv = make('span', 'bld-level', '未建造');
     const tag = make('span', 'bld-tag', resShortName(theme));
     name.append(lv, tag);
-    // v4.2：当前产出 → 升级后新总产出预览（当前产出 + 本次点击增量；翠绿高亮，随 ×1/×10/MAX 实时计算）
+    // v4.2：当前产出 → 升级后新总产出（单行主产出）；耗电 / 整备等次要信息独立单行浅灰副标
     const out = make('div', 'bld-out');
+    const outLine = make('div', 'bld-out-line');
     const outCur = make('span', 'bld-out-cur', '');
     const outArrow = make('span', 'bld-out-arrow', '');
     const outGain = make('span', 'bld-gain', '');
-    out.append(outCur, outArrow, outGain);
-    // v4.2：里程碑微标 + 3px 暗金进度条
+    outLine.append(outCur, outArrow, outGain);
+    const outSub = make('div', 'bld-out-sub', '');
+    out.append(outLine, outSub);
+    // 里程碑整行短文 + 2px 细进度条（独立 grid 行，窄屏零截断）
     const mile = make('div', 'bld-mile');
     const mileTxt = make('span', 'bld-mile-txt', '');
     const mileBar = make('span', 'bld-mile-bar');
     const mileFill = make('i', '');
     mileBar.appendChild(mileFill);
     mile.append(mileTxt, mileBar);
-    main.append(name, out, mile);
+    main.append(name, out);
     const side = make('div', 'bld-side');
     const buy = make('button', 'btn bld-buy', '升级');
     buy.type = 'button';
@@ -612,9 +620,10 @@ function buildCamp() {
       side.append(boost, boostGain);
     }
     const { row: costRow, parts } = buildCostRow(def, 'bld-cost');
-    row.append(icon, main, side, costRow);
+    // v4.4：里程碑独立整行（grid-column: 1/-1）→ 1 行干净短文 + 细进度条，窄屏零截断
+    row.append(icon, main, side, mile, costRow);
     els.buildingsList.appendChild(row);
-    refs.buildings[def.id] = { row, lv, tag, out, outCur, outArrow, outGain, mile, mileTxt, mileFill, costRow, parts, buy, boost, boostGain, visible: false, flashTimer: 0 };
+    refs.buildings[def.id] = { row, lv, tag, out, outCur, outArrow, outGain, outSub, mile, mileTxt, mileFill, costRow, parts, buy, boost, boostGain, visible: false, flashTimer: 0 };
   }
   // 空日志占位
   const ph = make('div', '', '营地终端启动中……');
@@ -715,28 +724,31 @@ function renderCamp(state, mods, rates) {
     const consumeKeys = Object.keys(def.consume || {});
     const outParts = [];
     const gainParts = [];
+    const subParts = [];
     for (const k of prodKeys) {
       const powerOff = k === 'power' && !rates.tiers.powerActive;
       const cur = powerOff ? 0 : (out[k] || 0);
       const nxt = powerOff ? 0 : (nextOut[k] || 0);
       const d = nxt - cur;
-      outParts.push(`${RESOURCES[k]?.name || k} ${cur > 1e-9 ? fmtRate(cur) : '0/s'}`);
-      // v4.2：箭头右侧显示升级后的新总产出（仅在实际有增量时展示，增量 0 / 未启用电力自动隐藏）
-      if (d > 1e-9) gainParts.push(fmtRate(nxt));
+      outParts.push(`${RESOURCES[k]?.short || RESOURCES[k]?.name || k} ${cur > 1e-9 ? fmtGainRate(cur) : '0/s'}`);
+      // v4.4：箭头右侧显示升级后的新总产出（仅在实际有增量时展示，极小增量保留 3 位小数）
+      if (d > 1e-9) gainParts.push(fmtGainRate(nxt));
     }
     if (def.id === 'ark') {
-      outParts.push(`全局 +${Math.round(25 * lv)}% · 辐尘 +${Math.round(15 * lv)}%`);
+      outParts.length = 0;
+      gainParts.length = 0;
+      outParts.push(`全局 +${Math.round(25 * lv)}%`);
       gainParts.push(`全局 +${Math.round(25 * (lv + steps))}%`);
+      subParts.push(`辐尘 +${Math.round(15 * lv)}%`);
     }
-    if (consumeKeys.length) {
-      const lvMul = lv > 0 ? lv : 0;
-      outParts.push('耗' + consumeKeys.map(k => `${RESOURCES[k]?.name || k} ${fmtRate(-(def.consume[k] || 0) * lvMul)}`).join(' '));
+    // 次要信息（耗电 / 整备加成 / 托管）收进单行浅灰副标，主产出行保持单行不折行
+    if (consumeKeys.length && lv > 0) {
+      subParts.push(consumeKeys.map(k => `${RESOURCES[k]?.short || RESOURCES[k]?.name || k} ${fmtRate(-(def.consume[k] || 0) * lv)}`).join(' '));
     }
     if (def.squadBonusPerLv) {
-      outParts.push(`整备 +${Math.round(def.squadBonusPerLv * lv * 100)}%`);
-      gainParts.push(`整备 +${Math.round(def.squadBonusPerLv * (lv + steps) * 100)}%`);
+      subParts.push(`整备 +${Math.round(def.squadBonusPerLv * lv * 100)}%→+${Math.round(def.squadBonusPerLv * (lv + steps) * 100)}%`);
     }
-    if (mods.autoFarm && def.manualBoost) outParts.push('托管 ×1.5');
+    if (mods.autoFarm && def.manualBoost) subParts.push('托管 ×1.5');
     setText(ref.outCur, outParts.join(' · ') || '—');
     if (gainParts.length) {
       setText(ref.outArrow, '\u00a0→\u00a0');
@@ -745,7 +757,8 @@ function renderCamp(state, mods, rates) {
       setText(ref.outArrow, '');
       setText(ref.outGain, '');
     }
-    // 里程碑与防线联动微标 + 3px 暗金进度条
+    setText(ref.outSub, subParts.join(' · '));
+    // 里程碑整行短文 + 2px 细进度条
     const ms = getBuildingMilestone(def.id, lv);
     setText(ref.mileTxt, ms.text);
     setStyle(ref.mileFill, 'width', `${Math.round(ms.progress * 100)}%`);
@@ -1230,7 +1243,7 @@ function renderSquad(state, mods, rates) {
     // v3.1 收拢：只显示已解锁区域 + 下一个待解锁区域预览，其余锁定区折叠隐藏
     setHidden(ref.btn, !unlocked && z !== Math.min(6, (prog.unlockedZones || 1)));
     const maxF = prog.maxFloorByZone[z] || 0;
-    setText(ref.status, !unlocked ? '未解锁' : cleared ? `已通关 · 最高 ${maxF} 层` : `第 ${maxF}/10 层 · 挑战 BOSS`);
+    setText(ref.status, !unlocked ? '未解锁' : cleared ? `已通关 · 最高 ${maxF} 层` : `第 ${maxF}/10 层 ·\u200b挑战\u00a0BOSS`);
     setTitle(ref.btn, `${zone.name}（T${zone.tier}）：${zone.desc}｜解锁条件：${zone.unlockText}`);
   }
   // 层数

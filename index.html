@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
-  <meta name="theme-color" content="#0d0f0e">
+  <meta name="theme-color" content="#0d0f12">
   <meta name="description" content="《废土拾荒》v4.0 僵尸防线：安全屋经营 × 自动小队 × 活体尸潮防线 × 离线补产 × 大迁徙">
   <title>废土拾荒 v4.0 · 僵尸防线</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d0f0e'/%3E%3Cpath d='M16 5l9 20H7z' fill='none' stroke='%23e8a33d' stroke-width='2.4'/%3E%3Cpath d='M16 14l3 8h-6z' fill='%23e8a33d'/%3E%3C/svg%3E">
@@ -11,6 +11,8 @@
 </head>
 <body>
   <div id="app" class="app">
+    <!-- v4.4 桌面双栏左轨（<1024px 时退化为原单栏流） -->
+    <div class="rail">
     <!-- 顶栏：紧凑单行 -->
     <header class="topbar">
       <div class="brand">
@@ -69,6 +71,18 @@
         <div id="supply-line" class="supply-line" aria-live="polite"></div>
       </div>
     </details>
+    </div><!-- /.rail -->
+
+    <!-- v4.4 桌面双栏右栏：顶部横向 Tab + 主面板（<1024px 时 TabBar 回到固定底栏） -->
+    <div class="deck">
+    <!-- 主导航 Tab（桌面为顶部横向 Tab；移动端固定底部） -->
+    <nav class="tabbar" id="tabbar" aria-label="主导航">
+      <button type="button" class="tab-btn on" data-tab="camp"><span class="tab-ico" data-icon="camp"></span><span>营地</span><span class="tab-dot" data-dot="camp" hidden></span></button>
+      <button type="button" class="tab-btn" data-tab="squad"><span class="tab-ico" data-icon="squad"></span><span>小队</span><span class="tab-dot" data-dot="squad" hidden></span></button>
+      <button type="button" class="tab-btn" data-tab="gear" hidden><span class="tab-ico" data-icon="gear"></span><span>装备</span><span class="tab-dot" data-dot="gear" hidden></span></button>
+      <button type="button" class="tab-btn" data-tab="tech" hidden><span class="tab-ico" data-icon="tech"></span><span>科技</span><span class="tab-dot" data-dot="tech" hidden></span></button>
+      <button type="button" class="tab-btn" data-tab="prestige" hidden><span class="tab-ico" data-icon="prestige"></span><span>迁徙</span><span class="tab-dot" data-dot="prestige" hidden></span></button>
+    </nav>
 
     <!-- 主面板：5 个 Tab（渐进解锁；营地/小队页内各 2 个轻子标签） -->
     <main id="panel-host" class="panel-host">
@@ -268,15 +282,7 @@
         </div>
       </section>
     </main>
-
-    <!-- 底部 Tab 导航（v3.1 渐进解锁：开局仅 营地 / 小队，其余随进度解锁） -->
-    <nav class="tabbar" id="tabbar" aria-label="主导航">
-      <button type="button" class="tab-btn on" data-tab="camp"><span class="tab-ico" data-icon="camp"></span><span>营地</span><span class="tab-dot" data-dot="camp" hidden></span></button>
-      <button type="button" class="tab-btn" data-tab="squad"><span class="tab-ico" data-icon="squad"></span><span>小队</span><span class="tab-dot" data-dot="squad" hidden></span></button>
-      <button type="button" class="tab-btn" data-tab="gear" hidden><span class="tab-ico" data-icon="gear"></span><span>装备</span><span class="tab-dot" data-dot="gear" hidden></span></button>
-      <button type="button" class="tab-btn" data-tab="tech" hidden><span class="tab-ico" data-icon="tech"></span><span>科技</span><span class="tab-dot" data-dot="tech" hidden></span></button>
-      <button type="button" class="tab-btn" data-tab="prestige" hidden><span class="tab-ico" data-icon="prestige"></span><span>迁徙</span><span class="tab-dot" data-dot="prestige" hidden></span></button>
-    </nav>
+    </div><!-- /.deck -->
   </div>
 
   <!-- 轻提示（ARIA live region，容器常驻） -->
