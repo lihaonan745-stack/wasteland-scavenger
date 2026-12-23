@@ -36,7 +36,7 @@ import { QUALITIES, itemScore, getItemStats } from './config/gear.js';
 import { initScene, updateScene } from './ui/scene.js';
 import { initStageCanvas, getStageDebug } from './ui/stage-canvas.js';
 import { initIcons } from './ui/icons.js';
-import { initRenderer, render as renderUI, invalidateEstimate } from './ui/renderer.js';
+import { initRenderer, render as renderUI, invalidateEstimate, notifyPurchaseFeedback } from './ui/renderer.js';
 import {
   initModals, showOfflineReport, showInbox, showEventModal, showSettings, showWelcome, showConfirm, showGuide, closeModal, isModalOpen,
 } from './ui/modals.js';
@@ -188,6 +188,8 @@ function handleAction(action, payload = {}) {
         sfx('build');
         const defName = { greenhouse: '温室菜棚', well: '深井水站', scrapyard: '废料拆解场', wind: '风能电站', partsFactory: '零件加工厂', research: '科研观测站', tactical: '战术整备室', ark: '方舟奇观工程' }[payload.id] || payload.id;
         toast(`▲ ${defName} 升至 Lv.${r.level}${r.count > 1 ? `（连升 ${r.count} 级）` : ''}`, 'ok');
+        // v4.3.1：卡片高光 + 漂浮扣料明细 + 顶部资源扣料脉冲（展示层联动反馈）
+        notifyPurchaseFeedback({ type: 'building', id: payload.id, level: r.level, count: r.count, spent: r.cost || {} });
       } else if (r.reason && r.reason !== '资源不足') toast(r.reason, 'bad');
       else sfx('error');
       res = r; break;
@@ -393,6 +395,8 @@ function handleAction(action, payload = {}) {
       if (r.ok) {
         sfx('buy');
         toast(`🏛️ ${r.name} ${r.lv === 1 ? '建成' : '升级'}：${r.level} 阶${r.maxed ? '（已满阶）' : ''}`, 'gold');
+        // v4.3.1：奇观卡高光 + 漂浮扣料明细 + 顶部资源扣料脉冲（展示层联动反馈）
+        notifyPurchaseFeedback({ type: 'wonder', id: payload.id, level: r.level, spent: r.cost || {} });
         invalidateEstimate();
       } else {
         toast(r.reason || '奇观建造失败', 'bad');

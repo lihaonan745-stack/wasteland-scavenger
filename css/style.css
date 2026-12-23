@@ -2512,3 +2512,156 @@ dialog.guide-dialog { width: calc(100% - 24px); max-width: 420px; max-height: 88
   background: #1a1813;
   box-shadow: 0 6px 18px rgba(0, 0, 0, .55);
 }
+
+/* ============================================================
+   v4.3.1 建筑 / 奇观消耗中文语义色胶囊 + 主产出主题色 + 升级扣料联动反馈
+   仅展示层：不改数值，不重建核心容器子节点
+   ============================================================ */
+.theme-food { --theme: var(--res-food); }
+.theme-water { --theme: var(--res-water); }
+.theme-scrap { --theme: var(--res-scrap); }
+.theme-survivors { --theme: var(--res-survivors); }
+.theme-power { --theme: var(--res-power); }
+.theme-parts { --theme: var(--res-parts); }
+.theme-data { --theme: var(--res-data); }
+.theme-chips { --theme: var(--res-chips); }
+.theme-dust { --theme: var(--res-dust); }
+
+/* 卡片左饰边跟随主产出语义色 */
+.bld[data-theme], .wonder-card[data-theme] {
+  border-left-width: 3px;
+  border-left-color: var(--theme, var(--accent));
+}
+.bld[data-theme] .bld-icon.building-icon {
+  color: var(--theme, var(--accent-soft));
+  --ico-accent: var(--theme, var(--accent-soft));
+  border-color: color-mix(in srgb, var(--theme, var(--line)) 55%, var(--line));
+  background: color-mix(in srgb, var(--theme, var(--panel3)) 14%, var(--panel3));
+  box-shadow: inset 0 1px 0 rgba(255, 238, 205, .12), 0 0 8px color-mix(in srgb, var(--theme, transparent) 22%, transparent);
+}
+.wonder-card[data-theme] .wonder-ico {
+  color: var(--theme, var(--title));
+  --ico-accent: var(--theme, var(--accent));
+  border-color: color-mix(in srgb, var(--theme, #454033) 55%, #454033);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--theme, #1a1813) 14%, #1a1813), #24211a);
+}
+/* 产出标签：与顶部资源栏同色 */
+.bld-tag, .wonder-tag {
+  font-family: var(--mono); font-size: 10.5px; font-weight: 700; line-height: 1.45;
+  color: var(--theme, var(--res-color, var(--text-soft)));
+  border: 1px solid color-mix(in srgb, var(--theme, var(--line)) 55%, transparent);
+  background: color-mix(in srgb, var(--theme, var(--panel3)) 14%, rgba(0, 0, 0, .25));
+  border-radius: 2px; padding: 0 5px; white-space: nowrap; flex: none;
+  letter-spacing: .02em;
+}
+.wonder-tag { margin-left: auto; }
+.bld .bld-out-cur { color: var(--theme, var(--text-soft)); }
+
+/* 消耗行：前缀「消耗」+ 中文语义色胶囊（自动换行零重叠） */
+.cost-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px;
+  min-width: 0; max-width: 100%;
+  font-family: var(--mono); font-size: 10.5px; line-height: 1.4;
+  color: var(--text-soft); text-align: left;
+}
+.cost-prefix {
+  font-family: var(--mono); font-size: 10.5px; color: var(--dim);
+  letter-spacing: .04em; white-space: nowrap; flex: none;
+}
+.cost-row .cost-chip {
+  display: inline-flex; align-items: center; gap: 3px;
+  max-width: 100%; min-width: 0; white-space: nowrap;
+  padding: 1px 6px; border-radius: 999px;
+  font-family: var(--mono); font-size: 10.5px; font-weight: 600; line-height: 1.45;
+  color: var(--res-color, var(--text-soft));
+  border: 1px solid color-mix(in srgb, var(--res-color, var(--line)) 52%, transparent);
+  background: color-mix(in srgb, var(--res-color, var(--panel3)) 13%, rgba(0, 0, 0, .28));
+  font-variant-numeric: tabular-nums;
+}
+.cost-row .cost-chip .ico {
+  width: 11px; height: 11px; flex: none;
+  color: var(--res-color, var(--text-soft));
+  --ico-accent: var(--res-color, var(--text-soft));
+}
+.cost-row .cost-chip .cost-name { color: inherit; font-weight: 600; }
+.cost-row .cost-chip .cost-num { color: inherit; font-weight: 700; }
+.cost-row .cost-chip.insufficient {
+  color: var(--danger) !important;
+  border-color: var(--danger) !important;
+  background: color-mix(in srgb, var(--danger) 17%, rgba(0, 0, 0, .3));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--danger) 24%, transparent);
+}
+.cost-row .cost-chip.insufficient .ico {
+  color: var(--danger) !important;
+  --ico-accent: var(--danger);
+}
+.bld { gap: 4px 8px; }
+.bld .cost-row.bld-cost {
+  grid-column: 1 / -1;
+  padding-top: 4px; border-top: 1px dashed var(--line-soft);
+}
+.wonder-foot { flex-direction: column; align-items: stretch; gap: 6px; }
+.wonder-foot .wonder-cost { width: 100%; }
+.wonder-foot .wonder-buy { align-self: flex-end; }
+
+/* ── 升级瞬间：卡片暖金高光 + 顶部资源扣料脉冲 + 独立层飘字 ── */
+.bld.upgrade-flash, .wonder-card.upgrade-flash {
+  border-color: var(--gold);
+  border-left-color: var(--gold);
+  box-shadow:
+    inset 3px 0 0 var(--gold),
+    0 0 0 1px rgba(255, 217, 138, .55),
+    0 0 18px rgba(240, 185, 61, .62),
+    inset 0 1px 0 rgba(255, 238, 205, .32);
+}
+.res.cost-pulse {
+  border-color: var(--res-color, var(--accent));
+  background: color-mix(in srgb, var(--res-color, var(--accent)) 18%, var(--panel));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--res-color, var(--accent)) 78%, transparent),
+    0 0 14px color-mix(in srgb, var(--res-color, var(--accent)) 58%, transparent),
+    inset 2px 0 0 var(--res-color, var(--accent));
+}
+.res.cost-pulse .res-val { color: #fff6d6; }
+.upgrade-fx-layer {
+  position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 70;
+}
+.upgrade-float {
+  position: absolute; pointer-events: none;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 1px;
+  max-width: calc(100vw - 16px);
+  padding: 4px 9px;
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.35;
+  background: rgba(22, 18, 11, .94);
+  border: 1px solid var(--gold); border-radius: 3px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .6), 0 0 14px rgba(240, 185, 61, .38);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .7);
+  white-space: normal;
+}
+.upgrade-float .uf-level { color: var(--accent-hi); font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
+.upgrade-float .uf-cost { color: var(--title); font-weight: 600; overflow-wrap: anywhere; }
+@keyframes upgradeCardFlash {
+  0% { box-shadow: inset 3px 0 0 var(--gold), 0 0 0 1px rgba(255, 217, 138, .8), 0 0 26px rgba(240, 185, 61, .85), inset 0 1px 0 rgba(255, 238, 205, .45); }
+  55% { box-shadow: inset 3px 0 0 var(--gold), 0 0 0 1px rgba(255, 217, 138, .62), 0 0 20px rgba(240, 185, 61, .7), inset 0 1px 0 rgba(255, 238, 205, .36); }
+  100% { box-shadow: inset 3px 0 0 var(--gold), 0 0 0 1px rgba(255, 217, 138, .55), 0 0 18px rgba(240, 185, 61, .62), inset 0 1px 0 rgba(255, 238, 205, .32); }
+}
+@keyframes resCostPulse {
+  0% { background: color-mix(in srgb, var(--res-color, var(--accent)) 34%, var(--panel)); box-shadow: inset 0 0 0 2px var(--res-color, var(--accent)), 0 0 20px color-mix(in srgb, var(--res-color, var(--accent)) 78%, transparent), inset 2px 0 0 var(--res-color, var(--accent)); }
+  100% { background: color-mix(in srgb, var(--res-color, var(--accent)) 18%, var(--panel)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--res-color, var(--accent)) 78%, transparent), 0 0 14px color-mix(in srgb, var(--res-color, var(--accent)) 58%, transparent), inset 2px 0 0 var(--res-color, var(--accent)); }
+}
+@keyframes upgradeFloat {
+  0% { opacity: 0; transform: translateY(6px) scale(.96); }
+  12% { opacity: 1; transform: translateY(0) scale(1); }
+  68% { opacity: 1; transform: translateY(-4px); }
+  100% { opacity: 0; transform: translateY(-16px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bld.upgrade-flash, .wonder-card.upgrade-flash { animation: upgradeCardFlash .45s ease-out 1; }
+  .res.cost-pulse { animation: resCostPulse .45s ease-out 1; }
+  .upgrade-float { animation: upgradeFloat 1.1s ease-out forwards; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bld.upgrade-flash, .wonder-card.upgrade-flash,
+  .res.cost-pulse, .upgrade-float { animation: none !important; }
+  .upgrade-float { opacity: 1; transform: none; }
+}

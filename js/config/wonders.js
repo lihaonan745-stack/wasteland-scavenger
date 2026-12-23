@@ -6,18 +6,21 @@ import { computePhase } from './buildings.js';
 export const WONDERS = [
   {
     id: 'water_tower', name: '巨型净水循环塔', icon: 'water', phase: 2, maxLv: 5,
+    mainTheme: 'water', // v4.3.1 展示层：奇观主题色（仅 UI，不参与数值）
     costBase: { scrap: 6000, parts: 450 }, costRate: 1.6,
     bonuses: { food: 0.25, water: 0.25, offlineEff: 0.02 },
     desc: '层层滤芯与冷凝管盘踞营地中央，把废土污水重新变成可饮用的生命线。',
   },
   {
     id: 'fusion_grid', name: '聚变能源矩阵', icon: 'bolt', phase: 3, maxLv: 5,
+    mainTheme: 'power', // v4.3.1 展示层：奇观主题色（仅 UI，不参与数值）
     costBase: { parts: 1800, data: 900, scrap: 18000 }, costRate: 1.65,
     bonuses: { power: 0.30, scrap: 0.30, parts: 0.30, squadAtk: 0.12 },
     desc: '地下反应堆点亮整片废墟，也为小队武器提供源源不断的聚变电弧。',
   },
   {
     id: 'orbital_beacon', name: '轨道信标塔', icon: 'satellite', phase: 4, maxLv: 5,
+    mainTheme: 'data', // v4.3.1 展示层：奇观主题色（仅 UI，不参与数值）
     costBase: { parts: 3600, data: 2400, chips: 500 }, costRate: 1.7,
     bonuses: { data: 0.25, drop: 0.25, dust: 0.15 },
     desc: '刺破辐射云层的天线阵列向轨道呼唤，让旧世界的卫星重新为营地指路。',

@@ -4,48 +4,56 @@
 export const BUILDINGS = [
   {
     id: 'greenhouse', name: '温室菜棚', icon: '🌱', phase: 1,
+    mainTheme: 'food', // v4.3.1 展示层：主产出主题色映射（仅 UI，不参与数值）
     costBase: { scrap: 36, water: 18 }, costRate: 1.18,
     output: { food: 0.03 }, consume: {}, manualBoost: true,
     desc: '在废土上撑起塑料棚，种下变异前的老种子。',
   },
   {
     id: 'well', name: '深井水站', icon: '💧', phase: 1,
+    mainTheme: 'water', // v4.3.1 展示层：主产出主题色映射（仅 UI，不参与数值）
     costBase: { food: 36, scrap: 36 }, costRate: 1.18,
     output: { water: 0.03 }, consume: {}, manualBoost: true,
     desc: '向下钻透污染层，抽取仍可过滤的地下水。',
   },
   {
     id: 'scrapyard', name: '废料拆解场', icon: '⚙️', phase: 1,
+    mainTheme: 'scrap', // v4.3.1 展示层：主产出主题色映射（仅 UI，不参与数值）
     costBase: { food: 54, water: 54 }, costRate: 1.19,
     output: { scrap: 0.04 }, consume: {},
     desc: '把旧世界的残骸敲碎、分类、码成营地最硬的通货。升到 Lv4 后营地进化为铁皮前哨。',
   },
   {
     id: 'wind', name: '风能电站', icon: '⚡', phase: 2,
+    mainTheme: 'power', // v4.3.1 展示层：主产出主题色映射（仅 UI，不参与数值）
     costBase: { scrap: 360, water: 216 }, costRate: 1.20,
     output: { power: 0.06 }, consume: {},
     desc: '用废车叶片拼出的风力机，为整座前哨供电。',
   },
   {
     id: 'partsFactory', name: '零件加工厂', icon: '🔩', phase: 2,
+    mainTheme: 'parts', // v4.3.1 展示层：主产出主题色映射（仅 UI，不参与数值）
     costBase: { scrap: 756, power: 144 }, costRate: 1.22,
     output: { parts: 0.015 }, consume: { power: 0.04 },
     desc: '车床、冲压机、焊枪齐鸣，把废料变成精密零件。升到 Lv2 后营地进化为地下掩体。',
   },
   {
     id: 'research', name: '科研观测站', icon: '🔭', phase: 3,
+    mainTheme: 'data', // v4.3.1 展示层：主产出主题色映射（仅 UI，不参与数值）
     costBase: { scrap: 2160, parts: 270, power: 324 }, costRate: 1.23,
     output: { data: 0.012 }, consume: { power: 0.06 },
     desc: '地下掩体里的旧世界终端重新亮起，开始解算废土数据。',
   },
   {
     id: 'tactical', name: '战术整备室', icon: '🎯', phase: 3,
+    mainTheme: 'chips', // v4.3.1 展示层：主产出主题色映射（仅 UI，不参与数值）
     costBase: { scrap: 2880, parts: 432, data: 216 }, costRate: 1.24,
     output: { chips: 0.002 }, consume: { power: 0.05 }, squadBonusPerLv: 0.08,
     desc: '靶场、沙盘与芯片烧录台，每级为全队提供 +8% 攻击与生命，并缓慢产出强化芯片。',
   },
   {
     id: 'ark', name: '方舟奇观工程', icon: '🚀', phase: 3,
+    mainTheme: 'dust', // v4.3.1 展示层：主产出主题色映射（仅 UI，不参与数值）
     costBase: { scrap: 15000, parts: 1500, data: 900, power: 600 }, costRate: 1.26,
     output: {}, consume: { power: 0.3 }, arkPerLv: 0.25,
     desc: '营地进化为末日方舟：每级全局营地与小队产出 +25%，大迁徙辐尘奖励 +15%。',

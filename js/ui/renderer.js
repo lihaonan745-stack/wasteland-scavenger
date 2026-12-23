@@ -48,6 +48,11 @@ let invSig = '';
 let memberGearSig = '';
 let lastInboxCount = -1;
 let wondersSubtabUnlocked = null;
+// v4.3.1 升级扣料联动反馈：飘字节点挂在独立全局层，绝不触碰核心容器子节点
+const floatNodes = {};
+const floatTimers = {};
+const FLASH_MS = 450;
+const FLOAT_MS = 1100;
 
 // ===== 增量更新基础工具 =====
 function setText(el, v) {
@@ -127,6 +132,144 @@ function fmtNumPlain(n) {
   if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
   if (n >= 1e4) return (n / 1e3).toFixed(1) + 'k';
   return String(Math.ceil(n));
+}
+function resShortName(key) {
+  return RESOURCES[key]?.short || RESOURCES[key]?.name || key;
+}
+// v4.3.1：消耗行 = 「消耗」前缀 + 每个材料一枚中文语义色胶囊（图标 + 中文名 + 数量）
+// 所有节点只创建一次，后续仅增量更新文本 / class，不重建卡片或列表子节点
+function buildCostRow(def, extraCls) {
+  const row = make('div', `cost-row ${extraCls || ''}`.trim());
+  row.appendChild(make('span', 'cost-prefix', '消耗'));
+  const parts = {};
+  for (const k of Object.keys(def.costBase || {})) {
+    const chip = make('span', `cost-chip res-${k} res-color-${k}`);
+    chip.dataset.res = k;
+    const ico = svgIcon(`res_${k}`, 'cost-ico');
+    const name = make('span', 'cost-name', resShortName(k));
+    const num = make('b', 'cost-num', '0');
+    chip.append(ico, name, num);
+    row.appendChild(chip);
+    parts[k] = { chip, num, name };
+  }
+  return { row, parts };
+}
+function updateCostRow(parts, cost, resources, maxed) {
+  const res = resources || {};
+  for (const k of Object.keys(parts)) {
+    const part = parts[k];
+    const need = maxed ? 0 : (cost[k] || 0);
+    const have = res[k] || 0;
+    const gap = maxed ? 0 : Math.ceil(need - have);
+    const lack = gap > 0;
+    let txt;
+    if (maxed) txt = '—';
+    else if (lack) txt = `${fmtNumPlain(need)} · 缺 ${fmtNumPlain(gap)}`;
+    else txt = fmtNumPlain(need);
+    setText(part.num, txt);
+    setClass(part.chip, `cost-chip res-${k} res-color-${k} ${lack ? 'insufficient lack' : 'sufficient have'}`);
+  }
+}
+// 升级成功：卡片短暂暖金高光（450ms，快速连点重置计时不泄漏）
+function flashCard(el, ref) {
+  if (!el) return;
+  el.__flash = true;
+  el.classList.remove('upgrade-flash');
+  void el.offsetWidth;
+  el.classList.add('upgrade-flash');
+  el.__c = el.className;
+  if (ref) {
+    clearTimeout(ref.flashTimer);
+    ref.flashTimer = setTimeout(() => {
+      el.__flash = false;
+      el.classList.remove('upgrade-flash');
+      el.__c = el.className;
+    }, FLASH_MS);
+  }
+}
+// 升级成功：顶部对应资源格触发约 450ms 扣料脉冲（状态随 render 保留，不被 setClass 冲掉）
+function pulseResource(key) {
+  const r = refs.resources[key];
+  if (!r || !r.cell) return;
+  r.pulsing = true;
+  r.cell.classList.remove('cost-pulse');
+  void r.cell.offsetWidth;
+  r.cell.classList.add('cost-pulse');
+  r.cell.__c = r.cell.className;
+  clearTimeout(r.pulseTimer);
+  r.pulseTimer = setTimeout(() => {
+    r.pulsing = false;
+    r.cell.classList.remove('cost-pulse');
+    r.cell.__c = r.cell.className;
+  }, FLASH_MS);
+}
+function getFloatLayer() {
+  if (els.upgradeFxLayer && els.upgradeFxLayer.isConnected) return els.upgradeFxLayer;
+  let layer = document.getElementById('upgrade-fx-layer');
+  if (!layer) {
+    layer = make('div', 'upgrade-fx-layer');
+    layer.id = 'upgrade-fx-layer';
+    layer.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(layer);
+  }
+  els.upgradeFxLayer = layer;
+  return layer;
+}
+// 升级成功：卡片右上浮出「▲ 等级 + 扣料明细」飘字（pointer-events:none，1.1s 自动清理）
+function spawnUpgradeFloat(cardEl, levelText, costText, info) {
+  const layer = getFloatLayer();
+  if (!layer || !cardEl) return;
+  const key = `${info.type}:${info.id}`;
+  const old = floatNodes[key];
+  if (old && old.parentNode) old.parentNode.removeChild(old);
+  while (layer.childElementCount >= 4) layer.removeChild(layer.firstElementChild);
+  const rect = cardEl.getBoundingClientRect();
+  const vw = (typeof window !== 'undefined' && window.innerWidth) || 390;
+  const vh = (typeof window !== 'undefined' && window.innerHeight) || 844;
+  const el = make('div', 'upgrade-float');
+  el.dataset.kind = info.type;
+  el.dataset.id = info.id;
+  const lv = make('div', 'uf-level', levelText);
+  const cost = make('div', 'uf-cost', costText);
+  el.append(lv, cost);
+  // 右上角对齐卡片右缘并钳制在视口内，避免任何横向溢出
+  el.style.right = `${Math.round(Math.max(8, vw - rect.right))}px`;
+  el.style.top = `${Math.round(Math.max(8, Math.min(vh - 72, rect.top - 6)))}px`;
+  layer.appendChild(el);
+  floatNodes[key] = el;
+  clearTimeout(floatTimers[key]);
+  floatTimers[key] = setTimeout(() => {
+    if (el.parentNode) el.parentNode.removeChild(el);
+    if (floatNodes[key] === el) delete floatNodes[key];
+  }, FLOAT_MS);
+}
+// 供 main.js 在 buyBuilding / buyWonder 成功后调用（仅展示层反馈）
+export function notifyPurchaseFeedback(info) {
+  if (!info) return;
+  let cardEl = null;
+  let ref = null;
+  let levelText = '';
+  if (info.type === 'building') {
+    ref = refs.buildings[info.id];
+    cardEl = ref && ref.row;
+    if (!cardEl) return;
+    levelText = `▲ Lv.${info.level}`;
+  } else if (info.type === 'wonder') {
+    ref = refs.wonders[info.id];
+    cardEl = ref && ref.card;
+    if (!cardEl) return;
+    const def = WONDER_MAP[info.id];
+    const maxLv = def ? def.maxLv : 5;
+    levelText = `▲ ${info.level}/${maxLv} 阶`;
+  } else {
+    return;
+  }
+  flashCard(cardEl, ref);
+  const spent = info.spent || {};
+  const keys = Object.keys(spent).filter(k => (Number(spent[k]) || 0) > 0);
+  const costText = keys.map(k => `-${fmtNumPlain(spent[k])} ${resShortName(k)}`).join(' ');
+  for (const k of keys) pulseResource(k);
+  spawnUpgradeFloat(cardEl, levelText, costText, info);
 }
 
 // 资源解锁/显露：按阶段解锁，已持有则提前显露
@@ -231,6 +374,7 @@ export function initRenderer(h) {
     achievementsList: document.getElementById('achievements-list'),
     tabbar: document.getElementById('tabbar'),
     toastHost: document.getElementById('toast-host'),
+    upgradeFxLayer: document.getElementById('upgrade-fx-layer'),
     tacticalBar: document.getElementById('tactical-bar'),
     hordePill: document.getElementById('horde-pill'),
     hordePillTxt: document.getElementById('horde-pill-txt'),
@@ -262,7 +406,7 @@ export function initRenderer(h) {
 function buildResourceBar() {
   for (const key of RESOURCE_ORDER) {
     const meta = RESOURCES[key];
-    const cell = make('div', `res res-color-${key}`);
+    const cell = make('div', `res res-card res-color-${key}`);
     cell.dataset.res = key;
     const head = make('div', 'res-head');
     head.appendChild(svgIcon(`res_${key}`, 'res-ico'));
@@ -278,7 +422,7 @@ function buildResourceBar() {
     cell.append(head, val, rate);
     els.resourceBar.appendChild(cell);
     cell.hidden = true;
-    refs.resources[key] = { cell, val, rate, dot, visible: false };
+    refs.resources[key] = { cell, val, rate, dot, visible: false, pulsing: false, pulseTimer: 0 };
   }
 }
 
@@ -330,7 +474,8 @@ function renderResources(state, rates, mods) {
     flashNum(r.val, val);
     setText(r.rate, rateTxt);
     setClass(r.rate, rateCls);
-    let cls = `res res-color-${key}`;
+    let cls = `res res-card res-color-${key}`;
+    if (r.pulsing) cls += ' cost-pulse';
     if (meta.meta) cls += ' meta';
     if (key === 'food' || key === 'water' || key === 'power') {
       const powerOn = key !== 'power' || rates.tiers.powerActive;
@@ -421,19 +566,22 @@ function buildCamp() {
     els.jobsList.appendChild(row);
     refs.jobs[job] = { row, cntTag, rate, minus, plus, num };
   }
-  // 建筑
+  // 建筑（v4.3.1：独立中文语义色消耗胶囊行 + 主产出主题色）
   for (const def of BUILDINGS) {
-    const row = make('div', 'bld');
+    const theme = def.mainTheme || 'scrap';
+    const row = make('div', `bld theme-${theme}`);
     row.dataset.building = def.id;
+    row.dataset.theme = theme;
     row.hidden = true;
-    const icon = make('div', 'bld-icon');
+    const icon = make('div', 'bld-icon building-icon');
     icon.appendChild(svgIcon(`bld_${def.id}`));
     row.title = def.desc;
     const main = make('div', 'bld-main');
     const name = make('div', 'bld-name');
     name.appendChild(make('span', '', def.name));
     const lv = make('span', 'bld-level', '未建造');
-    name.appendChild(lv);
+    const tag = make('span', 'bld-tag', resShortName(theme));
+    name.append(lv, tag);
     // v4.2：当前产出 → 升级后新总产出预览（当前产出 + 本次点击增量；翠绿高亮，随 ×1/×10/MAX 实时计算）
     const out = make('div', 'bld-out');
     const outCur = make('span', 'bld-out-cur', '');
@@ -449,23 +597,11 @@ function buildCamp() {
     mile.append(mileTxt, mileBar);
     main.append(name, out, mile);
     const side = make('div', 'bld-side');
-    const cost = make('div', 'bld-cost', '');
-    const parts = {};
-    for (const k of Object.keys(def.costBase)) {
-      const sp = make('span', `res-color-${k}`);
-      sp.dataset.res = k;
-      sp.appendChild(svgIcon(`res_${k}`));
-      const b = make('b', '', '0');
-      sp.appendChild(b);
-      cost.appendChild(sp);
-      if (Object.keys(parts).length) cost.appendChild(document.createTextNode(' '));
-      parts[k] = { sp, b };
-    }
     const buy = make('button', 'btn bld-buy', '升级');
     buy.type = 'button';
     buy.dataset.action = 'buyBuilding';
     buy.dataset.id = def.id;
-    side.append(cost, buy);
+    side.append(buy);
     let boost = null, boostGain = null;
     if (def.manualBoost) {
       boost = make('button', 'btn bld-boost', '抢收');
@@ -475,9 +611,10 @@ function buildCamp() {
       boostGain = make('span', 'bld-boost', '');
       side.append(boost, boostGain);
     }
-    row.append(icon, main, side);
+    const { row: costRow, parts } = buildCostRow(def, 'bld-cost');
+    row.append(icon, main, side, costRow);
     els.buildingsList.appendChild(row);
-    refs.buildings[def.id] = { row, lv, out, outCur, outArrow, outGain, mile, mileTxt, mileFill, cost, parts, buy, boost, boostGain, visible: false };
+    refs.buildings[def.id] = { row, lv, tag, out, outCur, outArrow, outGain, mile, mileTxt, mileFill, costRow, parts, buy, boost, boostGain, visible: false, flashTimer: 0 };
   }
   // 空日志占位
   const ph = make('div', '', '营地终端启动中……');
@@ -612,16 +749,8 @@ function renderCamp(state, mods, rates) {
     const ms = getBuildingMilestone(def.id, lv);
     setText(ref.mileTxt, ms.text);
     setStyle(ref.mileFill, 'width', `${Math.round(ms.progress * 100)}%`);
-    // 价格
-    const total = q.total;
-    for (const k of Object.keys(ref.parts)) {
-      const part = ref.parts[k];
-      const need = total[k] || 0;
-      const have = state.resources[k] || 0;
-      setText(part.b, fmtNumPlain(need));
-      const lack = have + 1e-9 < need;
-      setClass(part.sp, `res-color-${k} ${lack ? 'lack' : 'have'}`);
-    }
+    // 价格：消耗中文语义色胶囊（不足标红 + 缺口），仅增量更新文本/class
+    updateCostRow(ref.parts, q.total || {}, state.resources, false);
     let btnLabel;
     if (lv <= 0) {
       if (mode === 'x10') btnLabel = `建造 ×10${q.affordable ? '' : ' ✕'}`;
@@ -832,8 +961,10 @@ function buildWonders() {
   if (!els.wondersList) return;
   refs.wonders = {};
   for (const def of WONDERS) {
-    const card = make('div', 'wonder-card');
+    const theme = def.mainTheme || 'data';
+    const card = make('div', `wonder-card theme-${theme}`);
     card.dataset.wonder = def.id;
+    card.dataset.theme = theme;
     const head = make('div', 'wonder-head');
     const iconBox = make('span', 'wonder-ico');
     iconBox.appendChild(svgIcon(`wonder_${def.id}`));
@@ -841,26 +972,16 @@ function buildWonders() {
     const name = make('div', 'wonder-name', def.name);
     const lv = make('div', 'wonder-lv', `0 / ${def.maxLv} 阶`);
     title.append(name, lv);
+    const tag = make('span', 'wonder-tag', resShortName(theme));
     const phase = make('span', 'wonder-phase', `Phase ${def.phase}`);
-    head.append(iconBox, title, phase);
+    head.append(iconBox, title, tag, phase);
     const bar = make('div', 'wonder-progress');
     const fill = make('i', '');
     bar.appendChild(fill);
     const cur = make('div', 'wonder-cur', '');
     const next = make('div', 'wonder-next', '');
     const foot = make('div', 'wonder-foot');
-    const cost = make('div', 'wonder-cost');
-    const parts = {};
-    for (const k of Object.keys(def.costBase)) {
-      const sp = make('span', `res-color-${k}`);
-      sp.dataset.res = k;
-      sp.appendChild(svgIcon(`res_${k}`));
-      const b = make('b', '', '0');
-      sp.appendChild(b);
-      cost.appendChild(sp);
-      if (Object.keys(parts).length) cost.appendChild(document.createTextNode(' '));
-      parts[k] = { sp, b };
-    }
+    const { row: cost, parts } = buildCostRow(def, 'wonder-cost');
     const btn = make('button', 'btn small wonder-buy', '建造');
     btn.type = 'button';
     btn.dataset.action = 'buyWonder';
@@ -869,7 +990,7 @@ function buildWonders() {
     card.append(head, bar, cur, next, foot);
     card.title = def.desc;
     els.wondersList.appendChild(card);
-    refs.wonders[def.id] = { card, iconBox, name, lv, phase, fill, cur, next, cost, parts, btn };
+    refs.wonders[def.id] = { card, iconBox, name, lv, tag, phase, fill, cur, next, cost, parts, btn, theme, flashTimer: 0 };
   }
 }
 
@@ -884,23 +1005,18 @@ function renderWonders(state, mods) {
     built += item.lv > 0 ? 1 : 0;
     lvSum += item.lv;
     maxSum += item.maxLv;
-    let cls = 'wonder-card';
+    let cls = `wonder-card theme-${ref.theme}`;
     if (!item.available) cls += ' locked';
     if (item.maxed) cls += ' maxed';
+    if (ref.card.__flash) cls += ' upgrade-flash';
     setClass(ref.card, cls);
     setText(ref.lv, `${item.lv} / ${item.maxLv} 阶`);
     setText(ref.phase, `Phase ${def.phase}`);
     setStyle(ref.fill, 'width', `${item.maxLv > 0 ? Math.round((item.lv / item.maxLv) * 100) : 0}%`);
     setText(ref.cur, item.currentText);
     setText(ref.next, item.nextText);
-    for (const k of Object.keys(ref.parts)) {
-      const part = ref.parts[k];
-      const need = item.maxed ? 0 : (item.cost[k] || 0);
-      const have = state.resources[k] || 0;
-      setText(part.b, item.maxed ? '—' : fmtNumPlain(need));
-      const lack = !item.maxed && (have + 1e-9 < need);
-      setClass(part.sp, `res-color-${k} ${lack ? 'lack' : 'have'}`);
-    }
+    // 消耗中文语义色胶囊（满阶显示 —，不足标红 + 缺 N），仅增量更新文本/class
+    updateCostRow(ref.parts, item.cost || {}, state.resources, !!item.maxed);
     if (!item.available) {
       setText(ref.btn, `🔒 Phase ${def.phase} 解锁`);
       setDisabled(ref.btn, true);
