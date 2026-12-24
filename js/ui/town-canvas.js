@@ -112,6 +112,8 @@ function roads(P) {
   P(1004, 156, TOWN_WIDTH - 1004, 54, '#4a473d');
   P(1004, 158, TOWN_WIDTH - 1004, 50, '#6f6c60');
   for (let x = 1016; x < TOWN_WIDTH; x += 30) { P(x, 182, 15, 3, '#e6dcae'); P(x + 12, 164, 10, 2, '#5c5a50'); P(x + 4, 198, 12, 2, '#5c5a50'); }
+  // 土路与柏油路的接缝：用参差碎石过渡，避免一条硬竖线
+  for (let i = 0; i < 14; i++) { const w = 2 + ((i * 5) % 6); P(1002, 156 + i * 4, w, 4, DIRT.base); P(1002 + w, 156 + i * 4, 2, 4, DIRT.dark); P(1000 + (i % 3), 157 + i * 4, 2, 2, DIRT.stone); }
 }
 function fenceRow(P, x0, x1, y) {
   const skip = x => BRANCH.some(b => x + 6 > b - 2 && x + 6 < b + 19);
@@ -150,26 +152,26 @@ function stoneBase(P, x, y, w, h) { P(x + 2, y + h, w - 4, 3, SH); }
 
 /* ───────── 8 座营地建筑 ───────── */
 function farmStatic(P) {
-  const x = 76, y = 92, w = 74, h = 44;
+  const x = 72, y = 88, w = 84, h = 54;
   P(x - 3, y + h, w + 6, 3, SH);
   box(P, x - 2, y - 2, w + 4, h + 4, '#8c6238', INKB);
-  for (let r = 0; r < 4; r++) P(x, y + 2 + r * 11, w, 8, r % 2 ? '#a1764a' : '#96693f');
-  for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) P(x + 4 + c * 12, y + 9 + r * 11, 6, 1, '#7d5632');
+  for (let r = 0; r < 5; r++) P(x, y + 2 + r * 10, w, 8, r % 2 ? '#a1764a' : '#96693f');
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 7; c++) P(x + 5 + c * 11, y + 9 + r * 10, 6, 1, '#7d5632');
   // 玻璃温室
-  const gx = 154, gy = 88;
-  stoneBase(P, gx, gy, 26, 48);
-  box(P, gx, gy + 14, 26, 34, '#cfe9ee', INKB);
-  for (let i = 2; i < 24; i += 6) P(gx + i, gy + 16, 1, 30, '#8fb9c4');
-  P(gx + 1, gy + 28, 24, 1, '#8fb9c4');
-  ball(P, gx - 1, gy + 4, 28, 13, '#a8dcea', INKB);
-  P(gx + 1, gy + 6, 24, 2, '#dff6fb'); P(gx + 4, gy + 9, 5, 2, '#ffffff');
-  for (let i = 4; i < 24; i += 6) P(gx + i, gy + 5, 1, 10, '#7fb3c2');
-  win(P, gx + 4, gy + 20, 8, 9); win(P, gx + 15, gy + 20, 8, 9);
-  door(P, gx + 9, gy + 34, 8, 14, '#6d8f7b');
+  const gx = 158, gy = 92;
+  stoneBase(P, gx, gy, 22, 50);
+  box(P, gx, gy + 14, 22, 36, '#cfe9ee', INKB);
+  for (let i = 2; i < 20; i += 6) P(gx + i, gy + 16, 1, 32, '#8fb9c4');
+  P(gx + 1, gy + 30, 20, 1, '#8fb9c4');
+  ball(P, gx - 1, gy + 4, 24, 13, '#a8dcea', INKB);
+  P(gx + 1, gy + 6, 20, 2, '#dff6fb'); P(gx + 4, gy + 9, 5, 2, '#ffffff');
+  for (let i = 4; i < 20; i += 6) P(gx + i, gy + 5, 1, 10, '#7fb3c2');
+  win(P, gx + 3, gy + 20, 7, 9); win(P, gx + 12, gy + 20, 7, 9);
+  door(P, gx + 7, gy + 36, 8, 14, '#6d8f7b');
 }
 function farmFence(P) {
-  const x = 72, y = 136, w = 78;
-  for (let i = 0; i <= 6; i++) { const px = x + i * 13; box(P, px, y - 2, 4, 12, '#ead9ae', INKB); P(px + 1, y - 1, 2, 2, '#fbf1d4'); }
+  const x = 70, y = 142, w = 88;
+  for (let i = 0; i <= 7; i++) { const px = x + i * 12; box(P, px, y - 2, 4, 12, '#ead9ae', INKB); P(px + 1, y - 1, 2, 2, '#fbf1d4'); }
   P(x + 4, y + 2, w - 2, 3, INKB); P(x + 4, y + 3, w - 2, 1, '#e3cf9f');
   P(x + 4, y + 7, w - 2, 2, INKB); P(x + 4, y + 7, w - 2, 1, '#d2ba88');
 }
@@ -253,23 +255,23 @@ function tacticalStatic(P, lv) {
   if (lv > 2) { ball(P, x + 44, 142, 12, 10, '#cf5148', INKB); P(x + 46, 145, 8, 4, '#fff3d1'); }
 }
 function barnStatic(P) {
-  const x = 468, w = 88, top = 14;
-  stoneBase(P, x, top, w, 80);
-  wall(P, x + 2, 50, w - 4, 40, '#b8564a', '#9c443a');
-  for (let xx = x + 6; xx < x + w - 6; xx += 8) P(xx, 52, 1, 36, '#8f3b32');
-  // 复斜屋顶
-  ball(P, x - 3, top, w + 6, 40, '#cf5148', INKB);
+  const x = 468, w = 88, top = 8;
+  stoneBase(P, x, top, w, 84);
+  wall(P, x + 2, 46, w - 4, 44, '#b8564a', '#9c443a');
+  for (let xx = x + 6; xx < x + w - 6; xx += 8) P(xx, 48, 1, 40, '#8f3b32');
+  // 复斜屋顶（抬高到树线之上，纳入白色贴纸剪影）
+  ball(P, x - 3, top, w + 6, 42, '#cf5148', INKB);
   P(x + 1, top + 2, w - 2, 4, '#e8776c');
-  for (let j = 8; j < 36; j += 5) for (let i = (j % 6); i < w - 4; i += 8) P(x + i, top + j, 4, 2, '#b03f38');
-  P(x + 1, top + 36, w - 2, 3, '#8f3b32');
-  box(P, x + w / 2 - 4, top - 4, 9, 8, '#f4ead2', INKB);
+  for (let j = 8; j < 38; j += 5) for (let i = (j % 6); i < w - 4; i += 8) P(x + i, top + j, 4, 2, '#b03f38');
+  P(x + 1, top + 38, w - 2, 3, '#8f3b32');
+  box(P, x + w / 2 - 4, top - 2, 9, 8, '#f4ead2', INKB);
   win(P, x + w / 2 - 7, top + 12, 14, 12);
   // 大门
-  box(P, x + 24, 60, 40, 30, '#8f3b32', INKB);
-  P(x + 26, 62, 36, 2, '#b8564a'); P(x + 43, 62, 2, 26, '#f4ead2'); P(x + 26, 75, 36, 2, '#f4ead2');
-  P(x + 24, 60, 3, 30, '#f4ead2'); P(x + 61, 60, 3, 30, '#f4ead2');
+  box(P, x + 24, 58, 40, 32, '#8f3b32', INKB);
+  P(x + 26, 60, 36, 2, '#b8564a'); P(x + 43, 60, 2, 28, '#f4ead2'); P(x + 26, 74, 36, 2, '#f4ead2');
+  P(x + 24, 58, 3, 32, '#f4ead2'); P(x + 61, 58, 3, 32, '#f4ead2');
   P(x + 22, 89, 44, 3, '#cdb78d');
-  win(P, x + 6, 64, 12, 12); win(P, x + 70, 64, 12, 12);
+  win(P, x + 6, 62, 12, 12); win(P, x + 70, 62, 12, 12);
 }
 function houseStatic(P, x, y, v, lit) {
   const roofs = [['#4a87b8', '#3a6f9c', '#7db4dc'], ['#d97b3f', '#b8622f', '#f0a066'], ['#cf5148', '#b03f38', '#e8776c']];
@@ -295,12 +297,12 @@ function arkStatic(P, lv) {
   P(x + 12, hy + hh - 6, w - 24, 4, '#b5ae96');
   // 舷窗
   for (let i = 0; i < 3; i++) win(P, x + 20 + i * 14, hy + 20, 9, 9);
-  // 桅杆 + 金帆（阶梯三角）
-  box(P, x + w / 2 - 2, 14, 5, hy - 12, '#8a6e4b', INKB);
+  // 桅杆 + 金帆（阶梯三角，抬高到树线之上）
+  box(P, x + w / 2 - 2, 8, 5, hy - 8, '#8a6e4b', INKB);
   const sh = 14 + Math.min(4, lv) * 3;
-  for (let i = 0; i < sh; i++) { const ww = 8 + i * 3; P(x + w / 2 - (ww >> 1) - 1, 17 + i * 2, ww + 2, 3, INKB); }
-  for (let i = 0; i < sh; i++) { const ww = 8 + i * 3; P(x + w / 2 - (ww >> 1), 18 + i * 2, ww, 2, i % 2 ? '#f8c94a' : '#e6ae38'); }
-  box(P, x + w / 2 - 3, 10, 7, 6, '#f8c94a', INKB);
+  for (let i = 0; i < sh; i++) { const ww = 8 + i * 3; P(x + w / 2 - (ww >> 1) - 1, 11 + i * 2, ww + 2, 3, INKB); }
+  for (let i = 0; i < sh; i++) { const ww = 8 + i * 3; P(x + w / 2 - (ww >> 1), 12 + i * 2, ww, 2, i % 2 ? '#f8c94a' : '#e6ae38'); }
+  box(P, x + w / 2 - 3, 4, 7, 6, '#f8c94a', INKB);
   if (lv > 0) { ball(P, x + w / 2 - 7, hy + 40, 15, 15, '#9ee6df', INKB); P(x + w / 2 - 4, hy + 43, 9, 9, '#ecffd8'); }
   if (lv > 2) P(x + 2, base - 28, w - 4, 3, '#f8c94a');
 }
@@ -319,8 +321,8 @@ function plazaStatic(P) {
   P(mx + 4, y - 20, 4, 16, '#ece6d2');
   ball(P, mx + 3, y - 32, 14, 12, '#e6e0cb', INKB);
   P(mx + 6, y - 29, 2, 2, INKB); P(mx + 11, y - 29, 2, 2, INKB);
-  box(P, mx + 16, y - 36, 4, 20, '#8a6e4b', INKB);
-  ball(P, mx + 13, y - 44, 10, 10, '#f8c94a', INKB); P(mx + 15, y - 42, 6, 5, '#fff3b0');
+  box(P, mx + 16, y - 32, 4, 20, '#8a6e4b', INKB);
+  ball(P, mx + 13, y - 40, 10, 10, '#f8c94a', INKB); P(mx + 15, y - 38, 6, 5, '#fff3b0');
 }
 function pondStatic(P) {
   const cx = 33, cy = 118;
@@ -334,8 +336,8 @@ function pondStatic(P) {
   P(cx - 6, cy - 1, 5, 4, '#6aa844', INK);
 }
 function propsStatic(P) {
-  ball(P, 158, 138, 14, 12, '#e8c66a', INKB); P(160, 140, 10, 2, '#f6dc94'); P(163, 142, 2, 6, '#c9a544');
-  ball(P, 173, 142, 12, 10, '#e0b85a', INKB); P(175, 144, 8, 2, '#f0d488');
+  ball(P, 308, 104, 14, 12, '#e8c66a', INKB); P(310, 106, 10, 2, '#f6dc94'); P(313, 108, 2, 6, '#c9a544');
+  ball(P, 322, 110, 12, 10, '#e0b85a', INKB); P(324, 112, 8, 2, '#f0d488');
   box(P, 318, 138, 10, 14, '#9a6d3e', INKB); P(319, 141, 8, 1, '#5c3c26'); P(319, 147, 8, 1, '#5c3c26'); P(320, 139, 6, 2, '#c38e55');
   box(P, 330, 142, 10, 11, '#a87948', INKB); P(331, 145, 8, 1, '#5c3c26'); P(332, 143, 6, 2, '#d3a66a');
   box(P, 690, 138, 12, 12, '#a87948', INKB); P(691, 139, 10, 2, '#d3a66a'); P(695, 139, 2, 10, '#f2c94a');
@@ -353,7 +355,7 @@ function windmillStatic(P) {
 
 /* ───────── 3 座奇观（随阶数长高发光） ───────── */
 function waterTower(P, lv) {
-  const x = 190, base = 86, h = Math.min(76, 52 + lv * 12), top = base - h;
+  const x = 190, base = 86, h = Math.min(72, 52 + lv * 12), top = base - h;
   P(x + 4, base, 34, 3, SH);
   for (const lx of [x + 8, x + 30]) { box(P, lx, top + 34, 5, h - 34, '#7b5c3c', INKB); }
   for (let y = top + 40; y < base - 4; y += 12) { P(x + 13, y, 17, 2, '#6b4a30'); P(x + 13, y + 1, 17, 1, '#9a7450'); }
@@ -362,8 +364,8 @@ function waterTower(P, lv) {
   for (let y = top + 12; y < top + 28; y += 5) P(x + 5, y, 33, 1, '#5f9299');
   P(x + 6, top + 9, 31, 3, '#a9d5d8');
   P(x + 8, top + 16, 8, 3, '#57bfe2'); P(x + 20, top + 20, 9, 3, '#57bfe2');
-  ball(P, x + 6, top - 4, 31, 12, '#d7e2d4', INKB); P(x + 9, top - 1, 25, 2, '#f4fbf2');
-  box(P, x + 19, top - 9, 5, 6, '#f8c94a', INKB);
+  ball(P, x + 6, top - 3, 31, 12, '#d7e2d4', INKB); P(x + 9, top, 25, 2, '#f4fbf2');
+  box(P, x + 19, top - 6, 5, 6, '#f8c94a', INKB);
   if (lv > 1) { P(x + 16, top + 34, 2, h - 36, '#57bfe2'); P(x + 25, top + 34, 2, h - 36, '#57bfe2'); }
   if (lv > 2) { ball(P, x + 12, top + 12, 18, 12, '#9ee6df', INKB); P(x + 15, top + 15, 12, 5, '#ecffd8'); }
 }
@@ -382,7 +384,7 @@ function fusionGrid(P, lv, t) {
   if (lv > 2) { box(P, x + 2, top + 4, 4, h - 16, '#f8c94a', INKB); box(P, x + 38, top + 4, 4, h - 16, '#f8c94a', INKB); }
 }
 function beacon(P, lv) {
-  const x = 1004, base = 90, h = Math.min(84, 56 + lv * 12), top = base - h;
+  const x = 1004, base = 90, h = Math.min(78, 56 + lv * 12), top = base - h;
   P(x + 4, base, 34, 3, SH);
   box(P, x + 4, base - 10, 32, 10, '#b3ab93', INKB);
   const bw = 20, bx = x + 10;
@@ -392,8 +394,8 @@ function beacon(P, lv) {
   win(P, bx + 6, top + 34, 8, 9);
   box(P, bx - 3, top + 10, bw + 6, 7, '#8b8b80', INKB);
   ball(P, bx, top, bw, 12, '#fff3b0', INKB); P(bx + 3, top + 3, 6, 5, '#ffffff');
-  box(P, bx + 2, top - 6, bw - 4, 7, '#cf5148', INKB);
-  box(P, bx + (bw >> 1) - 1, top - 12, 3, 7, '#f8c94a', INKB);
+  box(P, bx + 2, top - 5, bw - 4, 7, '#cf5148', INKB);
+  box(P, bx + (bw >> 1) - 1, top - 10, 3, 6, '#f8c94a', INKB);
   if (lv > 2) { box(P, bx + 2, top + 52, bw - 4, 5, '#9ee6df', INKB); P(bx + 4, top + 53, bw - 8, 2, '#ecffd8'); }
 }
 function sign(P, x, y) {
@@ -408,34 +410,37 @@ function sign(P, x, y) {
 /* ───────── 右侧防线静态件 ───────── */
 function defenseStatic(P, lv) {
   // 探照灯塔
-  box(P, 1088, 98, 5, 48, '#5c6256', INKB);
-  box(P, 1084, 142, 13, 6, '#4b4f52', INKB);
-  ball(P, 1080, 90, 21, 11, '#777f68', INKB); P(1083, 92, 15, 5, '#ffe6a3');
+  box(P, 1088, 72, 5, 46, '#5c6256', INKB);
+  box(P, 1084, 116, 13, 6, '#4b4f52', INKB);
+  ball(P, 1080, 64, 21, 11, '#777f68', INKB); P(1083, 66, 15, 5, '#ffe6a3');
   // 自动机炮（技师炮台）
-  box(P, 1198, 138, 24, 9, '#555f57', INKB);
-  box(P, 1202, 126, 16, 13, '#6a7468', INKB); P(1204, 128, 12, 2, '#8d9499');
-  box(P, 1214, 122, 16, 5, '#434b46', INKB); P(1215, 123, 14, 2, '#9aa0a4');
-  box(P, 1206, 118, 6, 8, '#f2c94a', INKB);
+  box(P, 1198, 100, 24, 9, '#555f57', INKB);
+  box(P, 1202, 88, 16, 13, '#6a7468', INKB); P(1204, 90, 12, 2, '#8d9499');
+  box(P, 1214, 84, 16, 5, '#434b46', INKB); P(1215, 85, 14, 2, '#9aa0a4');
+  box(P, 1206, 80, 6, 8, '#f2c94a', INKB);
   // 弹药箱
-  box(P, 1236, 132, 15, 11, '#a87948', INKB); P(1237, 133, 13, 2, '#d3a66a'); P(1242, 133, 2, 9, '#f2c94a');
-  if (lv > 2) { box(P, 1262, 124, 16, 16, '#4c6b7a', INKB); P(1264, 126, 12, 4, '#9ee6df'); }
+  box(P, 1236, 94, 15, 11, '#a87948', INKB); P(1237, 95, 13, 2, '#d3a66a'); P(1242, 95, 2, 9, '#f2c94a');
+  if (lv > 2) { box(P, 1262, 86, 16, 16, '#4c6b7a', INKB); P(1264, 88, 12, 4, '#9ee6df'); }
 }
 function sandbags(P) {
-  for (let x = 1104; x < 1300; x += 16) { P(x, 126, 2, 14, '#4b4f52'); P(x - 3, 129, 8, 1, '#8d9499'); P(x - 3, 134, 8, 1, '#8d9499'); P(x + 2, 128, 4, 1, '#8d9499'); }
-  for (let i = 0; i < 14; i++) { const x = 1098 + i * 14, y = 138 + (i % 2) * 2; ball(P, x, y, 15, 10, '#c5b181', INKB); P(x + 2, y + 2, 11, 2, '#dccb9f'); }
-  for (let i = 0; i < 13; i++) { const x = 1105 + i * 14; ball(P, x, 148, 15, 9, '#b39c72', INKB); P(x + 2, 150, 11, 2, '#c9b78c'); }
+  for (let x = 1104; x < 1300; x += 16) { P(x, 100, 2, 14, '#4b4f52'); P(x - 3, 103, 8, 1, '#8d9499'); P(x - 3, 108, 8, 1, '#8d9499'); P(x + 2, 102, 4, 1, '#8d9499'); }
+  for (let i = 0; i < 14; i++) { const x = 1098 + i * 14, y = 112 + (i % 2) * 2; ball(P, x, y, 15, 10, '#c5b181', INKB); P(x + 2, y + 2, 11, 2, '#dccb9f'); }
+  for (let i = 0; i < 13; i++) { const x = 1105 + i * 14; ball(P, x, 122, 15, 9, '#b39c72', INKB); P(x + 2, 124, 11, 2, '#c9b78c'); }
 }
 
 /* ───────── 静态图层 ───────── */
+// 天际线地标占位：这些 x 段的树冠整体下压，让谷仓/水塔/方舟/灯塔/风车/石像探出树线，纳入白色贴纸剪影
+const CLEAR = [[184, 238], [460, 564], [676, 738], [900, 992], [998, 1094]];
+const clearOf = x => CLEAR.some(([a, b]) => x + 14 > a && x + 14 < b) ? 14 : 0;
 function paintStatic(P, st) {
   chimneys = [];
   ground(P);
   roads(P);
   fenceRow(P, 20, 1004, 146);
   // 树林天际线：后层深色 + 前层亮色，树冠高低错落
-  for (let i = 0, x = -16; x < TOWN_WIDTH + 10; i++, x += 24) tree(P, x, 4 + Math.floor(rnd(i * 7 + 3) * 7), i * 3);
-  for (let i = 0, x = -10; x < TOWN_WIDTH + 10; i++, x += 26) tree(P, x, 16 + Math.floor(rnd(i * 11 + 5) * 8), i);
-  for (let i = 0, x = 6; x < TOWN_WIDTH; i++, x += 27) bush(P, x, 38 + Math.floor(rnd(i * 5 + 9) * 5), i);
+  for (let i = 0, x = -16; x < TOWN_WIDTH + 10; i++, x += 24) tree(P, x, 4 + Math.floor(rnd(i * 7 + 3) * 7) + clearOf(x), i * 3);
+  for (let i = 0, x = -10; x < TOWN_WIDTH + 10; i++, x += 26) tree(P, x, 16 + Math.floor(rnd(i * 11 + 5) * 8) + clearOf(x), i);
+  for (let i = 0, x = 6; x < TOWN_WIDTH; i++, x += 27) bush(P, x, 38 + Math.floor(rnd(i * 5 + 9) * 5) + clearOf(x), i);
   for (let i = 0, x = -6; x < TOWN_WIDTH; i++, x += 23) bush(P, x, 206 + Math.floor(rnd(i * 13 + 7) * 8), i);
   plazaStatic(P);
   pondStatic(P);
@@ -480,31 +485,31 @@ function buildStatic(s, st) {
 /* ───────── 动态精灵 ───────── */
 function plant(P, x, y, kind, stage) {
   if (kind === 0) { // 金黄麦穗
-    if (stage === 0) { P(x + 4, y + 6, 2, 4, '#7cc45a'); P(x + 3, y + 8, 1, 2, '#5fa646'); P(x + 6, y + 8, 1, 2, '#5fa646'); }
-    else if (stage === 1) { box(P, x + 3, y + 4, 5, 6, '#8fce5c', INK); P(x + 4, y + 5, 2, 2, '#b9e27c'); }
-    else if (stage === 2) { box(P, x + 2, y + 2, 7, 8, '#b9d85a', INK); P(x + 3, y + 3, 3, 2, '#e3d867'); P(x + 5, y + 6, 2, 2, '#d8c95a'); }
-    else { box(P, x + 1, y + 1, 9, 9, '#e8b93f', INK); P(x + 2, y + 2, 3, 3, '#ffe071'); P(x + 6, y + 2, 2, 3, '#ffd24d'); P(x + 2, y + 6, 7, 2, '#c99432'); P(x + 4, y + 1, 2, 2, '#fff3b0'); }
+    if (stage === 0) { box(P, x + 2, y + 4, 7, 6, '#7cc45a', INK); P(x + 3, y + 5, 2, 3, '#b9e27c'); P(x + 6, y + 5, 2, 3, '#8fce5c'); }
+    else if (stage === 1) { box(P, x + 1, y + 2, 9, 8, '#8fce5c', INK); P(x + 2, y + 3, 3, 3, '#b9e27c'); P(x + 6, y + 5, 2, 3, '#7cc45a'); P(x + 2, y + 7, 7, 2, '#6fb24e'); }
+    else if (stage === 2) { box(P, x + 1, y + 1, 9, 9, '#c3d95a', INK); P(x + 2, y + 2, 3, 3, '#e9e06a'); P(x + 6, y + 4, 2, 4, '#a8c74e'); P(x + 2, y + 7, 7, 2, '#96b848'); }
+    else { box(P, x, y, 11, 10, '#e8b93f', INK); P(x + 1, y + 1, 3, 4, '#ffe071'); P(x + 5, y + 1, 3, 4, '#ffd24d'); P(x + 9, y + 2, 1, 3, '#ffe071'); P(x + 1, y + 6, 9, 3, '#c99432'); P(x + 4, y + 1, 2, 2, '#fff3b0'); }
   } else if (kind === 1) { // 圆润向日葵
-    if (stage === 0) { P(x + 4, y + 6, 2, 4, '#7cc45a'); P(x + 3, y + 7, 2, 2, '#5fa646'); P(x + 6, y + 7, 2, 2, '#5fa646'); }
-    else if (stage === 1) { box(P, x + 4, y + 3, 3, 7, '#6aa844', INK); P(x + 2, y + 6, 3, 2, '#8fce5c'); P(x + 7, y + 5, 2, 2, '#8fce5c'); }
-    else if (stage === 2) { box(P, x + 4, y + 3, 3, 7, '#6aa844', INK); ball(P, x + 2, y, 8, 7, '#f2c94a', INK); P(x + 4, y + 2, 4, 3, '#8a5a2a'); }
-    else { box(P, x + 4, y + 5, 3, 5, '#6aa844', INK); P(x + 1, y + 7, 3, 2, '#8fce5c'); ball(P, x, y - 1, 11, 10, '#f8c94a', INK); P(x + 1, y, 9, 2, '#ffe071'); ball(P, x + 3, y + 2, 5, 5, '#8a5a2a', INK); P(x + 4, y + 3, 2, 2, '#b9813f'); }
+    if (stage === 0) { box(P, x + 2, y + 4, 7, 6, '#6aa844', INK); P(x + 3, y + 3, 2, 2, '#8fce5c'); P(x + 6, y + 3, 2, 2, '#8fce5c'); }
+    else if (stage === 1) { box(P, x + 3, y + 2, 5, 8, '#6aa844', INK); box(P, x, y + 5, 4, 4, '#8fce5c', INK); box(P, x + 7, y + 4, 4, 4, '#8fce5c', INK); P(x + 4, y + 3, 2, 2, '#b9e27c'); }
+    else if (stage === 2) { box(P, x + 3, y + 3, 5, 7, '#6aa844', INK); box(P, x, y + 6, 4, 4, '#8fce5c', INK); box(P, x + 7, y + 5, 4, 4, '#8fce5c', INK); ball(P, x + 1, y, 9, 8, '#f2c94a', INK); P(x + 3, y + 2, 5, 4, '#8a5a2a'); }
+    else { box(P, x + 4, y + 6, 3, 4, '#6aa844', INK); box(P, x, y + 7, 4, 4, '#8fce5c', INK); box(P, x + 7, y + 7, 4, 4, '#8fce5c', INK); ball(P, x, y - 1, 11, 11, '#f8c94a', INK); P(x + 1, y, 9, 2, '#ffe071'); ball(P, x + 3, y + 2, 5, 5, '#8a5a2a', INK); P(x + 4, y + 3, 2, 2, '#b9813f'); }
   } else if (kind === 2) { // 露头胡萝卜
-    if (stage === 0) { P(x + 4, y + 7, 2, 3, '#7cc45a'); }
-    else if (stage === 1) { P(x + 4, y + 5, 2, 5, '#6aa844'); P(x + 2, y + 6, 2, 3, '#8fce5c'); P(x + 6, y + 6, 2, 3, '#8fce5c'); }
-    else if (stage === 2) { P(x + 4, y + 4, 2, 6, '#6aa844'); P(x + 2, y + 4, 2, 4, '#8fce5c'); P(x + 6, y + 4, 2, 4, '#8fce5c'); P(x + 3, y + 8, 4, 2, '#e8843e'); }
-    else { P(x + 4, y + 1, 2, 6, '#6aa844'); P(x + 1, y + 2, 3, 4, '#8fce5c'); P(x + 6, y + 2, 3, 4, '#8fce5c'); P(x + 4, y + 3, 2, 2, '#b9e27c'); ball(P, x + 2, y + 6, 7, 5, '#e8843e', INK); P(x + 3, y + 7, 5, 2, '#f6a55c'); }
+    if (stage === 0) { box(P, x + 2, y + 4, 7, 6, '#6aa844', INK); P(x + 3, y + 3, 2, 3, '#8fce5c'); P(x + 6, y + 4, 2, 2, '#8fce5c'); }
+    else if (stage === 1) { box(P, x + 2, y + 2, 7, 8, '#6aa844', INK); box(P, x, y + 4, 4, 4, '#8fce5c', INK); box(P, x + 7, y + 4, 4, 4, '#8fce5c', INK); P(x + 4, y + 3, 2, 3, '#b9e27c'); }
+    else if (stage === 2) { box(P, x + 2, y + 1, 7, 8, '#6aa844', INK); box(P, x, y + 3, 4, 4, '#8fce5c', INK); box(P, x + 7, y + 3, 4, 4, '#8fce5c', INK); box(P, x + 3, y + 8, 5, 3, '#e8843e', INK); }
+    else { box(P, x + 2, y, 7, 6, '#6aa844', INK); box(P, x, y + 2, 4, 4, '#8fce5c', INK); box(P, x + 7, y + 2, 4, 4, '#8fce5c', INK); P(x + 4, y + 1, 2, 3, '#b9e27c'); ball(P, x + 2, y + 5, 7, 5, '#e8843e', INK); P(x + 3, y + 6, 5, 2, '#f6a55c'); }
   } else { // 圆鼓鼓大南瓜
-    if (stage === 0) { P(x + 4, y + 6, 2, 4, '#7cc45a'); P(x + 3, y + 7, 2, 2, '#5fa646'); }
-    else if (stage === 1) { box(P, x + 3, y + 5, 5, 5, '#6aa844', INK); P(x + 4, y + 4, 2, 2, '#8fce5c'); }
-    else if (stage === 2) { ball(P, x + 2, y + 3, 7, 7, '#8fae4c', INK); P(x + 3, y + 4, 3, 2, '#b9d86a'); P(x + 5, y + 2, 2, 2, '#6aa844'); }
+    if (stage === 0) { box(P, x + 2, y + 4, 7, 6, '#6aa844', INK); P(x + 3, y + 3, 2, 2, '#8fce5c'); P(x + 6, y + 5, 2, 2, '#8fce5c'); }
+    else if (stage === 1) { box(P, x + 2, y + 3, 7, 7, '#6aa844', INK); P(x + 3, y + 2, 2, 2, '#8fce5c'); P(x + 6, y + 4, 2, 2, '#b9e27c'); }
+    else if (stage === 2) { ball(P, x + 1, y + 2, 9, 8, '#8fae4c', INK); P(x + 2, y + 3, 4, 2, '#b9d86a'); P(x + 5, y + 1, 2, 2, '#6aa844'); }
     else { ball(P, x, y + 1, 11, 9, '#e8843e', INK); P(x + 1, y + 2, 9, 2, '#f6a55c'); P(x + 4, y + 3, 1, 6, '#c96a2a'); P(x + 7, y + 3, 1, 6, '#c96a2a'); P(x + 5, y, 2, 2, '#6aa844'); }
   }
 }
 function crops(P, t) {
-  for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) {
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 7; c++) {
     const stage = (r * 2 + c + Math.floor(t * .5)) % 4;
-    plant(P, 79 + c * 12, 93 + r * 11, r, stage);
+    plant(P, 75 + c * 11, 91 + r * 10, r % 4, stage);
   }
   farmFence(P);
 }
@@ -632,10 +637,49 @@ const ZLOOK = {
 /* ───────── 敌人坐标（点击命中 + 绘制共用） ───────── */
 function enemyPoints(s, state) {
   const out = [], h = api.getHorde?.();
-  if (h?.active) for (const z of h.zombies || []) out.push({ x: 1060 + z.x * 278, y: 168 + (z.lane || 0) * 16, hp: z.hp / z.maxHp, name: ZK[z.kind] || '行尸', kind: z.kind, boss: false, hit: z.hit });
-  (state.combat.enemies || []).slice(0, 6).forEach((e, i) => out.push({ x: 1175 + i * 26, y: 170 + (i % 2) * 16, hp: e.hp / e.maxHp, name: e.name, kind: e.boss ? 'boss' : ['walker', 'runner', 'fat', 'armored'][i % 4], boss: e.boss, hit: false }));
+  if (h?.active) for (const z of h.zombies || []) out.push({ x: 1060 + z.x * 278, y: 174 + (z.lane || 0) * 13, hp: z.hp / z.maxHp, name: ZK[z.kind] || '行尸', kind: z.kind, boss: false, hit: z.hit });
+  (state.combat.enemies || []).slice(0, 6).forEach((e, i) => out.push({ x: 1175 + i * 26, y: 174 + (i % 2) * 13, hp: e.hp / e.maxHp, name: e.name, kind: e.boss ? 'boss' : ['walker', 'runner', 'fat', 'armored'][i % 4], boss: e.boss, hit: false }));
   return out;
 }
+
+/* ───────── 像素火焰：暗墨描边 + 橙黄白内芯 + 跳动舌尖 ───────── */
+function flame(P, x, y, w, h) {
+  const a = Math.max(4, Math.round(h * .5)), b = Math.max(a + 2, Math.round(h * .78));
+  P(x - 1, y - a - 1, w + 2, a + 2, INKB);
+  P(x, y - b - 1, w, b - a + 2, INKB);
+  P(x + 1, y - h - 1, w - 2, h - b + 2, INKB);
+  P(x, y - a, w, a, '#e87532');
+  P(x + 1, y - b, w - 2, b - a, '#f08a34');
+  P(x + 2, y - h, Math.max(1, w - 4), h - b, '#f8a23c');
+  const c1 = Math.round(a * .7), c2 = Math.round(b * .72);
+  P(x + 1, y - c1, w - 2, c1, '#ffd45e');
+  P(x + 2, y - c2, Math.max(1, w - 4), Math.max(1, c2 - c1 + 1), '#ffd45e');
+  P(x + 2, y - Math.round(a * .38), Math.max(1, w - 4), Math.round(a * .38), '#fff3b0');
+}
+
+/* ───────── 丧尸名牌：亮底深字 + 1px 暗墨描边 + 指针，按最近可用空位避让 ───────── */
+const LABEL_AVOID = [{ x: 1094, y: 98, w: 212, h: 34 }, { x: 1194, y: 78, w: 44, h: 34 }, { x: 1078, y: 62, w: 26, h: 60 }];
+const LABEL_TRY = [[0, 0], [16, 0], [-16, 0], [0, -13], [16, -13], [-16, -13], [0, -26], [24, 0], [-24, 0], [0, -39], [24, -13], [-24, -13]];
+const rectHit = (r, a) => r.x < a.x + a.w && r.x + r.w > a.x && r.y < a.y + a.h && r.y + r.h > a.y;
+function placeLabel(cx, bottom, w, h, used, extra) {
+  for (const [dx, dy] of LABEL_TRY) {
+    const r = { x: cx + dx - w / 2, y: bottom + dy - h, w, h };
+    if (r.y < 4 || r.x < 2 || r.x + r.w > TOWN_WIDTH - 2) continue;
+    if (used.some(u => rectHit(r, u)) || LABEL_AVOID.some(a => rectHit(r, a)) || extra.some(a => rectHit(r, a))) continue;
+    return r;
+  }
+  return { x: cx - w / 2, y: bottom - h, w, h };
+}
+function drawLabel(P, str, r, boss) {
+  const x = Math.round(r.x), y = Math.round(r.y), w = Math.round(r.w), h = Math.round(r.h), fill = boss ? '#ffe58a' : '#fff7e0';
+  P(x - 1, y - 1, w + 2, h + 2, '#22170f');
+  P(x, y, w, h, fill);
+  P(x, y, w, 1, '#ffffff');
+  const px = Math.round(r.x + w / 2);
+  P(px - 2, y + h + 1, 5, 1, '#22170f'); P(px - 1, y + h + 2, 3, 1, '#22170f'); P(px - 1, y + h + 1, 3, 1, fill);
+}
+/* 同屏小人错位：只影响渲染坐标，不改 town-sim */
+const VSEP = [[0, 0], [7, 0], [-7, 0], [0, 5], [7, 5], [-7, 5], [0, -5], [13, 0], [-13, 0], [13, 5], [-13, 5]];
 
 let api = null;
 export function initTownCanvas(canvas, ctxObj) {
@@ -675,7 +719,7 @@ export function getTownDebug(s = api?.state) { if (!s) return { offset: 0, frame
 export function addTownUpgrade(id, lv) { const s = api?.state, site = BUILDING_SITES[id]; if (!s || !site) return; for (let i = 0; i < 18; i++) s.effects.push({ type: 'spark', x: site.x + site.w / 2, y: site.y + 20, vx: Math.cos(i / 18 * Math.PI * 2) * (20 + Math.random() * 45), vy: -30 - Math.random() * 70, life: .7 + Math.random() * .5 }); s.effects.push({ type: 'text', x: site.x + site.w / 2, y: site.y, text: `▲ Lv.${lv}`, life: 1.4 }); }
 export function setTownSelection(id) { if (api) api.state.selected = id || null; }
 export function setTownDefenseFocus() { if (api) api.state.targetOffset = TOWN_WIDTH - api.state.width / api.state.zoom; clampOffset(api.state); }
-export function triggerTownHordeFx(kind) { if (!api) return; api.state.hordeFxAt = api.state.time; if (kind === 'flare') api.state.effects.push({ type: 'flare', x: 1080, y: 90, life: 4 }); else api.state.effects.push({ type: 'fire', x: 1070, y: 190, life: 4 }); }
+export function triggerTownHordeFx(kind) { if (!api) return; api.state.hordeFxAt = api.state.time; if (kind === 'flare') api.state.effects.push({ type: 'flare', x: 1080, y: 90, life: 4 }); else api.state.effects.push({ type: 'fire', x: 1150, y: 204, life: 4 }); }
 export function triggerTownUltFx(cls, name) { if (!api) return; api.state.effects.push({ type: 'ult', cls: cls || 'ranger', name: name || '', x: 1148, y: 140, life: 1.3 }); }
 
 const RING = [];
@@ -704,21 +748,24 @@ function draw(s, api) {
   // 雷达天线
   { const a = Math.sin(t * 1.6) * 3; box(P, Math.round(736 + a), 76, 4, 8, '#9aa0a4', INKB); P(Math.round(734 + a), 74, 8, 3, '#c9d2da'); }
   // 信标灯
-  if ((st.wonders?.orbital_beacon || 0) > 0) { const on = Math.floor(t * 3) % 2; P(1016, 92 - Math.min(84, 56 + (st.wonders.orbital_beacon || 0) * 12) + 3, 8, 5, on ? '#ffffff' : '#ffe58a'); }
+  if ((st.wonders?.orbital_beacon || 0) > 0) { const on = Math.floor(t * 3) % 2; P(1016, 90 - Math.min(78, 56 + (st.wonders.orbital_beacon || 0) * 12) + 3, 8, 5, on ? '#ffffff' : '#ffe58a'); }
 
-  /* 村民与货车 */
-  s.sim.villagers.forEach((v, i) => {
-    const base = OUTFIT[v.role] || OUTFIT.idle;
-    const o = { ...base, dir: v.dir, frame: Math.floor(v.animT * 1.4) % 2, carry: v.state === 'carry' ? (v.carry || 'crate') : null, work: v.state === 'work', tool: v.role !== 'idle' };
-    if (v.state === 'rest') o.frame = 0;
-    person(P, v.x, v.y, o);
-  });
+  /* 村民与货车（渲染层错位，避免同屏小人完全重叠） */
+  { const placed = [], vs = s.sim.villagers.map(v => ({ v, x: v.x, y: v.y })).sort((a, b) => a.y - b.y || a.x - b.x);
+    for (const o of vs) {
+      for (const [dx, dy] of VSEP) { const x = o.v.x + dx, y = o.v.y + dy; if (!placed.some(p => Math.abs(p.x - x) < 11 && Math.abs(p.y - y) < 6)) { o.x = x; o.y = y; break; } }
+      placed.push(o);
+      const v = o.v, base = OUTFIT[v.role] || OUTFIT.idle;
+      const oo = { ...base, dir: v.dir, frame: Math.floor(v.animT * 1.4) % 2, carry: v.state === 'carry' ? (v.carry || 'crate') : null, work: v.state === 'work', tool: v.role !== 'idle' };
+      if (v.state === 'rest') oo.frame = 0;
+      person(P, o.x, o.y, oo);
+    } }
   s.sim.vehicles.forEach((tr, i) => truck(P, tr.x, tr.y + 4, tr.dir, tr.animT, i));
 
   /* 右侧防线：小队、丧尸、空投 */
   (st.squad.members || []).slice(0, 4).forEach((m, i) => {
     const o = { ...(SQUAD[m.cls] || SQUAD.ranger), dir: -1, frame: Math.floor(t * 2 + i) % 2 };
-    person(P, 1112 + i * 22, 146 + (i % 2) * 4, o);
+    person(P, 1112 + i * 22, 116 + (i % 2) * 4, o);
   });
   sandbags(P);
   const enemies = enemyPoints(s, st).sort((a, b) => a.y - b.y);
@@ -730,14 +777,13 @@ function draw(s, api) {
     P(bx + 1, by + 1, Math.max(1, Math.round((bw - 2) * Math.max(0, Math.min(1, e.hp)))), 3, e.hp > .5 ? '#63c96a' : e.hp > .25 ? '#f2c94a' : '#e0483e');
     P(bx + 1, by + 1, Math.max(1, Math.round((bw - 2) * Math.max(0, Math.min(1, e.hp)))), 1, '#ffffff88');
     if (e.boss) P(bx, by - 4, bw, 3, '#f8c94a');
-    e._lx = e.x; e._ly = by - 4;
+    e._lx = e.x; e._ly = by - 3;
   });
   // 枪口焰 + 子弹拖尾
   if (enemies.length && enemies[0].x > 1250) {
     const zt = enemies[0];
-    if (s.frames % 16 < 8) { P(1230, 122, 5, 5, '#fff3b0'); P(1235, 121, 4, 7, '#f8c94a'); P(1239, 123, 4, 3, '#ffffff'); }
-    const bx = 1240 + ((t * 220) % Math.max(20, zt.x - 1250));
-    P(bx, 137, 9, 2, '#fff3b0'); P(bx - 6, 138, 6, 1, '#f8c94a');
+    if (s.frames % 16 < 8) { P(1230, 83, 5, 6, '#fff3b0'); P(1235, 82, 4, 8, '#f8c94a'); P(1239, 84, 4, 4, '#ffffff'); }
+    for (let k = 0; k < 6; k++) { const p = k / 5; P(1234 + (zt.x - 1234) * p, 86 + (zt.y - 10 - 86) * p, 6, 2, k % 2 ? '#f8c94a' : '#fff3b0'); }
     if (s.frames % 16 < 8) s.effects.push({ type: 'hit', x: zt.x - 6, y: zt.y - 12, life: .12 });
   }
   // 空投箱 + 降落伞
@@ -750,18 +796,25 @@ function draw(s, api) {
     else if (e.type === 'hit') { P(e.x - 3, e.y, 7, 2, '#fff1bc'); P(e.x, e.y - 3, 2, 7, '#fff1bc'); }
     else if (e.type === 'text') { ctx.font = `bold ${Math.round(11 * z)}px "Microsoft YaHei",sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = Math.max(2, Math.round(2 * z)); ctx.lineJoin = 'round'; ctx.strokeStyle = '#3a2a1c'; ctx.strokeText(e.text, Math.round((e.x - s.offset) * z), Math.round((e.y - (1.4 - e.life) * 22) * z)); ctx.fillStyle = '#ffe58a'; ctx.fillText(e.text, Math.round((e.x - s.offset) * z), Math.round((e.y - (1.4 - e.life) * 22) * z)); }
     else if (e.type === 'fire') {
-      P(e.x - 4, e.y - 2, 16 * 17 + 8, 5, '#8a2f1c');
-      for (let i = 0; i < 16; i++) {
+      // 燃烧瓶实体（瓶身 + 瓶口火苗）
+      box(P, e.x - 13, e.y - 9, 7, 9, '#6f8f5a', INKB); P(e.x - 12, e.y - 8, 5, 2, '#a9c98a');
+      box(P, e.x - 12, e.y - 13, 5, 5, '#8a6a48', INKB); P(e.x - 11, e.y - 16, 3, 3, '#f8a23c'); P(e.x - 10, e.y - 15, 1, 2, '#fff3b0');
+      for (let i = 0; i < 11; i++) {
         const fx = e.x + i * 17, k = (i * 7 + Math.floor(t * 9)) % 5;
-        const hh = 10 + k * 4 + Math.round(Math.sin(t * 11 + i * 1.7) * 3), w = 7 + (i % 3) * 2;
-        P(fx - 1, e.y - hh - 1, w + 2, hh + 2, INKB);
-        P(fx, e.y - hh, w, hh, '#e87532');
-        P(fx + 1, e.y - hh + 4, w - 2, Math.max(2, hh - 6), '#ffd45e');
-        P(fx + 2, e.y - hh + 8, Math.max(2, w - 4), Math.max(2, hh - 11), '#fff3b0');
+        const hh = 12 + k * 4 + Math.round(Math.sin(t * 11 + i * 1.7) * 3), w = 7 + (i % 3) * 2;
+        flame(P, fx, e.y, w, hh);
         P(fx + (i % 4), e.y - hh - 4 - (i % 3) * 2, 2, 2, '#f8a23c');
+        if ((i + Math.floor(t * 6)) % 3 === 0) P(fx + 3, e.y - hh - 9, 2, 2, '#ffe58a');
       }
     }
-    else if (e.type === 'flare') { const fy = e.y - (4 - e.life) * 35; P(e.x, fy, 4, 8, '#fff8c9'); P(e.x - 2, fy + 2, 8, 4, '#fff8c9'); P(e.x - 1, fy - 1, 6, 10, '#ffffff'); }
+    else if (e.type === 'flare') {
+      const fy = e.y - (4 - e.life) * 35;
+      for (let k = 1; k <= 5; k++) P(e.x + 1, fy + 9 + k * 4, 2, 3, k % 2 ? '#ffe58a' : '#f8c94a');
+      P(e.x - 7, fy - 2, 18, 14, 'rgba(255,248,201,.20)');
+      P(e.x - 5, fy - 4, 14, 18, 'rgba(255,248,201,.26)');
+      P(e.x - 3, fy - 1, 10, 12, 'rgba(255,252,224,.42)');
+      P(e.x - 2, fy + 2, 8, 4, '#fff8c9'); P(e.x - 1, fy - 1, 6, 10, '#fff8c9'); P(e.x, fy, 4, 8, '#ffffff');
+    }
     else if (e.type === 'ult') {
       const p = 1 - e.life / 1.3, col = { ranger: '#7fe6ff', tank: '#ffb648', medic: '#8ff0a4', scavenger: '#ff7a4a' }[e.cls] || '#ffffff';
       if (e.cls === 'ranger') { for (let i = 0; i < 3; i++) { const yy = 132 + i * 14; P(1180, yy, 150 * p + 10, 3, col); P(1180, yy + 1, 150 * p + 10, 1, '#ffffff'); } }
@@ -772,23 +825,28 @@ function draw(s, api) {
   }
   s.effects = s.effects.filter(e => (e.life -= .016) > 0);
 
-  /* 丧尸短名（暗墨描边，避让重叠） */
+  /* 丧尸名牌（亮底深字 + 暗墨描边，按最近可用空位避让） */
   if (enemies.length) {
-    ctx.font = `bold ${Math.round(9 * z)}px "Microsoft YaHei",sans-serif`; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
-    ctx.lineWidth = Math.max(2, Math.round(2.2 * z)); ctx.strokeStyle = '#22170f';
-    const used = [];
+    const fs = Math.max(9, Math.round(9.5 * z));
+    ctx.font = `bold ${fs}px "Microsoft YaHei","PingFang SC",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const used = [], extra = [];
+    if (s.effects.some(e => e.type === 'fire')) extra.push({ x: 1140, y: 176, w: 200, h: 32 });
+    for (const e of enemies) extra.push({ x: e.x - 10, y: e.y - 27, w: 20, h: 29 });
     for (const e of enemies) {
       const label = shortName(e.name); if (!label) continue;
-      if (used.some(u => Math.abs(u[0] - e.x) < 24 && Math.abs(u[1] - e._ly) < 12)) continue;
-      used.push([e.x, e._ly]);
-      const dx = Math.round((e.x - s.offset) * z), dy = Math.round(e._ly * z);
-      ctx.strokeText(label, dx, dy); ctx.fillStyle = e.boss ? '#ffe58a' : '#fff7e0'; ctx.fillText(label, dx, dy);
+      const w = Math.ceil(ctx.measureText(label).width / z) + 6, h = Math.ceil(fs / z) + 4;
+      const r = placeLabel(e.x, e._ly, w, h, used, extra);
+      used.push(r);
+      drawLabel(P, label, r, e.boss);
+      ctx.fillStyle = '#2a1f18';
+      ctx.fillText(label, Math.round((r.x + r.w / 2 - s.offset) * z), Math.round((r.y + r.h / 2 + .5) * z));
     }
+    ctx.textBaseline = 'alphabetic';
   }
 
   /* 叠加层：只落在已有像素上（不污染透明天幕与白描边） */
   ctx.globalCompositeOperation = 'source-atop';
-  if (st.buildings.wind) { ctx.fillStyle = 'rgba(255,238,166,.13)'; ctx.beginPath(); ctx.moveTo(Math.round((1094 - s.offset) * z), Math.round(101 * z)); ctx.lineTo(s.canvas.width, Math.round(128 * z)); ctx.lineTo(s.canvas.width, Math.round(226 * z)); ctx.lineTo(Math.round((1094 - s.offset) * z), Math.round(104 * z)); ctx.fill(); }
+  if (st.buildings.wind) { ctx.fillStyle = 'rgba(255,238,166,.13)'; ctx.beginPath(); ctx.moveTo(Math.round((1094 - s.offset) * z), Math.round(70 * z)); ctx.lineTo(s.canvas.width, Math.round(112 * z)); ctx.lineTo(s.canvas.width, Math.round(210 * z)); ctx.lineTo(Math.round((1094 - s.offset) * z), Math.round(74 * z)); ctx.fill(); }
   for (const e of s.effects) if (e.type === 'flare') { ctx.fillStyle = 'rgba(255,246,193,.14)'; ctx.fillRect(0, 0, s.canvas.width, s.canvas.height); }
   if (h?.active) { ctx.fillStyle = 'rgba(121,20,30,.24)'; ctx.fillRect(0, 0, s.canvas.width, s.canvas.height); }
   ctx.globalCompositeOperation = 'destination-over';

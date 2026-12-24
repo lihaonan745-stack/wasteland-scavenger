@@ -16,11 +16,11 @@
       <div class="hill h1"></div><div class="hill h2"></div><div class="hill h3"></div><div class="sun"></div>
       <header class="town-title"><span class="title-spark">✦</span><h1>废土拾荒</h1><span class="title-sub">麦穗镇 · 第 <b id="day-line">1</b> 天</span></header>
       <div class="mode-capsule" role="group" aria-label="天幕模式">
-        <button type="button" data-mode="day" class="on" title="蓝天桌面">☀</button>
-        <button type="button" data-mode="dusk" title="废土黄昏">🌇</button>
-        <button type="button" data-mode="dark" title="深色护眼">🌙</button>
-        <button type="button" data-mode="full" title="全屏大地图">⛶</button>
-        <button type="button" id="btn-transparent" data-transparent="false" title="背景透明模式" aria-pressed="false">◫</button>
+        <button type="button" data-mode="day" class="on" title="蓝天桌面" aria-label="蓝天桌面"><span class="px-ic" data-icon="sun"></span></button>
+        <button type="button" data-mode="dusk" title="废土黄昏" aria-label="废土黄昏"><span class="px-ic" data-icon="dusk"></span></button>
+        <button type="button" data-mode="dark" title="深色护眼" aria-label="深色护眼"><span class="px-ic" data-icon="moon"></span></button>
+        <button type="button" data-mode="full" title="全屏大地图" aria-label="全屏大地图"><span class="px-ic" data-icon="full"></span></button>
+        <button type="button" id="btn-transparent" data-transparent="false" title="背景透明模式" aria-label="背景透明模式" aria-pressed="false"><span class="px-ic" data-icon="transparent"></span></button>
       </div>
       <div id="drawer-host" class="drawer-host" aria-live="polite"></div>
     </section>
@@ -37,20 +37,20 @@
       <button id="building-bubble" class="building-bubble" type="button" hidden aria-label="地图建筑详情"></button>
       <div class="bottom-ui">
         <div class="sign-group left-signs">
-          <button id="btn-workforce" class="wood-sign" type="button" data-drawer="workforce"><span class="sign-icon">👷</span><span>人力</span><b id="idle-badge" class="sign-badge">0</b></button>
-          <button id="btn-goals" class="wood-sign" type="button" data-drawer="goals"><span class="sign-icon">📋</span><span>目标</span><b id="goal-badge" class="sign-badge">1/1</b></button>
+          <button id="btn-workforce" class="wood-sign" type="button" data-drawer="workforce"><span class="sign-icon px-ic" data-icon="worker"></span><span>人力</span><b id="idle-badge" class="sign-badge">0</b></button>
+          <button id="btn-goals" class="wood-sign" type="button" data-drawer="goals"><span class="sign-icon px-ic" data-icon="goal"></span><span>目标</span><b id="goal-badge" class="sign-badge">1/1</b></button>
         </div>
         <button id="resource-plaque" class="resource-plaque" type="button" aria-label="展开完整资源与补给">
-          <span class="pop">👥 <b id="plaque-pop">4/10</b></span><i></i>
-          <span class="res-scrap">▧ <b id="plaque-scrap">45</b></span>
-          <span class="res-food">🌾 <b id="plaque-food">60</b></span>
-          <span class="res-water">💧 <b id="plaque-water">60</b></span>
-          <span class="res-power">ϟ <b id="plaque-power">0</b></span>
+          <span class="pop"><span class="px-ic" data-icon="people"></span><b id="plaque-pop">4/10</b></span><i></i>
+          <span class="res-scrap"><span class="px-ic" data-icon="scrap"></span><b id="plaque-scrap">45</b></span>
+          <span class="res-food"><span class="px-ic" data-icon="wheat"></span><b id="plaque-food">60</b></span>
+          <span class="res-water"><span class="px-ic" data-icon="water"></span><b id="plaque-water">60</b></span>
+          <span class="res-power"><span class="px-ic" data-icon="power"></span><b id="plaque-power">0</b></span>
         </button>
         <div class="sign-group right-signs">
-          <button id="btn-combat" class="wood-sign" type="button" data-drawer="combat"><span class="sign-icon">⚔</span><span>战况与血月</span></button>
-          <button id="btn-build" class="wood-sign" type="button" data-drawer="build"><span class="sign-icon">🏠</span><span>建造与奇观</span></button>
-          <button id="btn-tech" class="wood-sign" type="button" data-drawer="tech"><span class="sign-icon">🔬</span><span>科技与迁徙</span></button>
+          <button id="btn-combat" class="wood-sign" type="button" data-drawer="combat"><span class="sign-icon px-ic" data-icon="combat"></span><span>战况与血月</span></button>
+          <button id="btn-build" class="wood-sign" type="button" data-drawer="build"><span class="sign-icon px-ic" data-icon="build"></span><span>建造与奇观</span></button>
+          <button id="btn-tech" class="wood-sign" type="button" data-drawer="tech"><span class="sign-icon px-ic" data-icon="tech"></span><span>科技与迁徙</span></button>
         </div>
       </div>
       <div id="resource-popover" class="resource-popover" hidden></div>

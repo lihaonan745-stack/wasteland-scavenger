@@ -18,6 +18,32 @@ const NAMES = { food: '食物', water: '净水', scrap: '废料', power: '电力
 // 奇观配置的 icon 是主题 key（water / bolt / satellite），直接渲染会泄漏英文，这里统一换成像素风图标。
 const ICON_FIX = { water: '💧', bolt: '⚡', satellite: '📡', power: '⚡', data: '📡', food: '🌾', scrap: '⚙️' };
 const iconOf = def => ICON_FIX[def?.icon] || def?.icon || '📦';
+
+/* ───────── 像素小图标（内联 SVG，crispEdges）：木牌 / 铭牌 / 主题胶囊统一像素源 ───────── */
+const PAL = { '#': '#2a1f18', h: '#f2c94a', s: '#f0c79c', c: '#5c8f4a', b: '#4f5f7a', w: '#fff7e0', r: '#cf5148', d: '#8a5a3a', g: '#6aa844', y: '#f8c94a', o: '#f08a34', q: '#8d9499', k: '#5a6470', x: '#57bfe2', t: '#b9e27c' };
+const ICONS = {
+  worker: ['....####....', '...#hhhh#...', '..#hhhhhh#..', '..#hhhhhh#..', '..#ssssss#..', '..#s#ss#s#..', '..#ssssss#..', '...#cccc#...', '..#cccccc#..', '..#c#cc#c#..', '...#bbbb#...', '....####....'],
+  goal: ['..########..', '.#wwwwwwww#.', '.#w######w#.', '.#wwwwwwww#.', '.#w#wwww#w#.', '.#ww#ww#ww#.', '.#www##www#.', '.#wwwwwwww#.', '.#w######w#.', '.#wwwwwwww#.', '.#wwwwwwww#.', '..########..'],
+  combat: ['##........##', '#w#......#w#', '.#w#....#w#.', '..#w#..#w#..', '...#w##w#...', '....#ww#....', '...#w##w#...', '..#w#..#w#..', '.#y#....#y#.', '#y#......#y#', '##........##', '............'],
+  build: ['.....##.....', '....#rr#....', '...#rrrr#...', '..#rrrrrr#..', '.#rrrrrrrr#.', '#rrrrrrrrrr#', '#wwwwwwwwww#', '#w##wwww##w#', '#w##wwww##w#', '#wwwddddwww#', '#wwwddddwww#', '############'],
+  tech: ['....####....', '....#ww#....', '....#ww#....', '...#wwww#...', '..#wwwwww#..', '..#wggggw#..', '.#wwggggww#.', '.#wggggggw#.', '.#wggggggw#.', '.#wwggggww#.', '..#wwwwww#..', '...######...'],
+  people: ['..###.......', '.#sss#..###.', '.#s#s#.#sss#', '.#sss#.#s#s#', '..###..#sss#', '.#ccc#..###.', '#ccccc##ccc#', '#ccccc##ccc#', '#ccccc##ccc#', '.#bbb#.#bbb#', '............', '............'],
+  scrap: ['....####....', '..##ssss##..', '.#ssssssss#.', '.#ss####ss#.', '#ss#....#ss#', '#ss#....#ss#', '#ss#....#ss#', '.#ss####ss#.', '.#ssssssss#.', '..##ssss##..', '....####....', '............'],
+  wheat: ['.....##.....', '....#yy#....', '...#yyyy#...', '...#yyyy#...', '....#yy#....', '...#yyyy#...', '...#yyyy#...', '....#yy#....', '.....##.....', '.....#g#....', '.....#g#....', '.....##.....'],
+  water: ['.....##.....', '....#ww#....', '....#ww#....', '...#wwww#...', '..#wwwwww#..', '.#wwwxxwww#.', '.#wwxxxxww#.', '.#wwxxxxww#.', '.#wwwxxwww#.', '..#wwwwww#..', '...######...', '............'],
+  power: ['......###...', '.....#yy#...', '....#yyy#...', '...#yyy#....', '..#yyyy###..', '..####yyy#..', '.....#yy#...', '....#yy#....', '...#yy#.....', '..#yy#......', '..###.......', '............'],
+  sun: ['.....##.....', '.#...##...#.', '..#......#..', '...######...', '..#yyyyyy#..', '..#yyyyyy#..', '..#yyyyyy#..', '..#yyyyyy#..', '...######...', '..#......#..', '.#...##...#.', '.....##.....'],
+  dusk: ['............', '............', '...######...', '..#oooooo#..', '.#oooooooo#.', '#oooooooooo#', '############', '............', '.#..#..#..#.', '..#..#..#...', '............', '............'],
+  moon: ['....####....', '..##wwww##..', '.#wwww###...', '.#www##.....', '#wwww#......', '#wwww#......', '#wwww#......', '.#www##.....', '.#wwww###...', '..##wwww##..', '....####....', '............'],
+  full: ['###......###', '#..........#', '#..........#', '............', '............', '............', '............', '............', '............', '#..........#', '#..........#', '###......###'],
+  transparent: ['............', '.##.##.##.#.', '.##.##.##.#.', '............', '.##.##.##.#.', '.##.##.##.#.', '............', '.##.##.##.#.', '.##.##.##.#.', '............', '............', '............'],
+};
+function iconSvg(rows, px = 2) {
+  const n = rows[0].length; let out = '';
+  rows.forEach((row, y) => { let x = 0; while (x < row.length) { const c = row[x]; if (c === '.') { x++; continue; } let w = 1; while (x + w < row.length && row[x + w] === c) w++; out += `<rect x="${x}" y="${y}" width="${w}" height="1" fill="${PAL[c] || '#2a1f18'}"/>`; x += w; } });
+  return `<svg class="px-icon" viewBox="0 0 ${n} ${rows.length}" width="${n * px}" height="${rows.length * px}" shape-rendering="crispEdges" aria-hidden="true">${out}</svg>`;
+}
+function paintIcons() { document.querySelectorAll('[data-icon]').forEach(el => { const k = el.dataset.icon; if (ICONS[k]) el.innerHTML = iconSvg(ICONS[k]); }); }
 let ctx = null, openName = null, activeTab = {}, bubbleId = null;
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -36,7 +62,7 @@ const costs = (cost = {}) => h('div', { class: 'costs' }, Object.entries(cost).m
   return h('span', { class: `cost-chip res-${k}${lack > 0 ? ' insufficient' : ''}`, title: lack ? `缺 ${fmt(lack)}` : '' }, `${NAMES[k] || k} ${fmt(n)}${lack > 0 ? ` · 缺 ${fmt(lack)}` : ''}`);
 }));
 const btn = (label, action, payload = {}, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: () => ctx.action(action, payload) }, label);
-export function initV5UI(context) { ctx = context; bind(); }
+export function initV5UI(context) { ctx = context; paintIcons(); bind(); }
 function bind() {
   document.querySelectorAll('[data-drawer]').forEach(b => b.addEventListener('click', () => openDrawer(b.dataset.drawer)));
   document.querySelectorAll('[data-pan]').forEach(b => b.addEventListener('click', () => ctx.pan(b.dataset.pan)));
@@ -53,8 +79,8 @@ function bind() {
 }
 export function setMode(mode) { if (!['day', 'dusk', 'dark', 'full'].includes(mode)) return; document.body.dataset.mode = mode; document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode)); ctx.refreshCanvas(); }
 export function setTransparent(v) { document.body.dataset.transparent = String(!!v); const b = document.getElementById('btn-transparent'); b.dataset.transparent = String(!!v); b.setAttribute('aria-pressed', String(!!v)); }
-export function openDrawer(name) { openName = name; const host = document.getElementById('drawer-host'); host.textContent = ''; const titles = { workforce: '👷 人力与营地运转', goals: '📋 目标与物资转化', combat: '⚔ 战况与血月', build: '🏠 建造与奇观', tech: '🔬 科技与迁徙' }; const d = h('section', { class: 'drawer', 'data-drawer-panel': name, role: 'dialog', 'aria-modal': 'false', 'aria-label': titles[name] }); d.append(h('header', { class: 'drawer-head' }, h('h2', { text: titles[name] }), h('button', { class: 'drawer-close', type: 'button', 'aria-label': '关闭抽屉', onclick: closeDrawer }, '✕')), h('div', { class: 'drawer-body' })); host.append(d); renderDrawer(); }
-export function closeDrawer() { openName = null; document.getElementById('drawer-host').textContent = ''; }
+export function openDrawer(name) { openName = name; document.body.classList.add('drawer-open'); const host = document.getElementById('drawer-host'); host.textContent = ''; const titles = { workforce: '👷 人力与营地运转', goals: '📋 目标与物资转化', combat: '⚔ 战况与血月', build: '🏠 建造与奇观', tech: '🔬 科技与迁徙' }; const d = h('section', { class: 'drawer', 'data-drawer-panel': name, role: 'dialog', 'aria-modal': 'false', 'aria-label': titles[name] }); d.append(h('header', { class: 'drawer-head' }, h('h2', { text: titles[name] }), h('button', { class: 'drawer-close', type: 'button', 'aria-label': '关闭抽屉', onclick: closeDrawer }, '✕')), h('div', { class: 'drawer-body' })); host.append(d); renderDrawer(); }
+export function closeDrawer() { openName = null; document.body.classList.remove('drawer-open'); document.getElementById('drawer-host').textContent = ''; }
 export function getOpenDrawer() { return openName; }
 function tabs(names, current, set) { return h('div', { class: 'drawer-tabs' }, names.map(([id, text]) => h('button', { type: 'button', class: id === current ? 'on' : '', onclick: () => { activeTab[openName] = id; set(id); } }, text))); }
 function renderDrawer() { const host = document.querySelector('.drawer-body'); if (!host || !openName) return; host.textContent = ''; if (openName === 'workforce') renderWorkforce(host); if (openName === 'goals') renderGoals(host); if (openName === 'combat') renderCombat(host); if (openName === 'build') renderBuild(host); if (openName === 'tech') renderTech(host); }
@@ -107,7 +133,7 @@ function renderBuild(root) {
   }
   for (const def of WONDERS) {
     const q = quoteWonder(s, def.id), lv = q.lv;
-    grid.append(h('article', { class: 'card', 'data-wonder-card': def.id }, h('h3', {}, `${iconOf(def)} ${def.name}`, h('span', { class: 'hint', text: `${lv}/${def.maxLv} 阶` })), h('p', { text: q.currentText }), q.maxed ? null : q.available ? costs(q.cost) : h('p', { class: 'hint', text: `Phase ${def.phase} 解锁` }), h('div', { class: 'actions' }, btn(q.maxed ? '已满阶' : lv ? '升阶' : '建成', 'buyWonder', { id: def.id }, 'btn primary'), btn('地图定位', 'focusBuilding', { id: def.id }, 'btn ghost'))));
+    grid.append(h('article', { class: 'card', 'data-wonder-card': def.id }, h('h3', {}, `${iconOf(def)} ${def.name}`, h('span', { class: 'hint', text: `${lv}/${def.maxLv} 阶` })), h('p', { text: def.desc }), h('p', { class: 'hint', text: q.currentText }), q.maxed ? null : q.available ? costs(q.cost) : h('p', { class: 'hint', text: `Phase ${def.phase} 解锁` }), h('div', { class: 'actions' }, btn(q.maxed ? '已满阶' : lv ? '升阶' : '建成', 'buyWonder', { id: def.id }, 'btn primary'), btn('地图定位', 'focusBuilding', { id: def.id }, 'btn ghost'))));
   }
   root.append(grid);
 }
