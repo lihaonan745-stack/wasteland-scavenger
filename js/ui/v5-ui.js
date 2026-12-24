@@ -11,10 +11,13 @@ import { JOBS, JOB_META, getMaxSurvivors } from '../engine/state.js';
 import { quoteBuilding, quoteWonder, idleSurvivors, getRates, getRecruitCost, getPhase, hasAuto } from '../engine/economy.js';
 import { checkPrestige, calcDustGain, getTechTreeState, getArkCoreStateList, getTalentStateList } from '../engine/game.js';
 import { canChooseEvent } from '../engine/events.js';
-import { BUILDING_SITES, addTownUpgrade } from './town-canvas.js';
+import { BUILDING_SITES, addTownUpgrade, setTownSelection } from './town-canvas.js';
 import { itemName } from '../engine/loot.js';
 
 const NAMES = { food: '食物', water: '净水', scrap: '废料', power: '电力', parts: '零件', data: '数据', chips: '芯片', dust: '辐尘' };
+// 奇观配置的 icon 是主题 key（water / bolt / satellite），直接渲染会泄漏英文，这里统一换成像素风图标。
+const ICON_FIX = { water: '💧', bolt: '⚡', satellite: '📡', power: '⚡', data: '📡', food: '🌾', scrap: '⚙️' };
+const iconOf = def => ICON_FIX[def?.icon] || def?.icon || '📦';
 let ctx = null, openName = null, activeTab = {}, bubbleId = null;
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -104,7 +107,7 @@ function renderBuild(root) {
   }
   for (const def of WONDERS) {
     const q = quoteWonder(s, def.id), lv = q.lv;
-    grid.append(h('article', { class: 'card', 'data-wonder-card': def.id }, h('h3', {}, `${def.icon} ${def.name}`, h('span', { class: 'hint', text: `${lv}/${def.maxLv} 阶` })), h('p', { text: q.currentText }), q.maxed ? null : q.available ? costs(q.cost) : h('p', { class: 'hint', text: `Phase ${def.phase} 解锁` }), h('div', { class: 'actions' }, btn(q.maxed ? '已满阶' : lv ? '升阶' : '建成', 'buyWonder', { id: def.id }, 'btn primary'), btn('地图定位', 'focusBuilding', { id: def.id }, 'btn ghost'))));
+    grid.append(h('article', { class: 'card', 'data-wonder-card': def.id }, h('h3', {}, `${iconOf(def)} ${def.name}`, h('span', { class: 'hint', text: `${lv}/${def.maxLv} 阶` })), h('p', { text: q.currentText }), q.maxed ? null : q.available ? costs(q.cost) : h('p', { class: 'hint', text: `Phase ${def.phase} 解锁` }), h('div', { class: 'actions' }, btn(q.maxed ? '已满阶' : lv ? '升阶' : '建成', 'buyWonder', { id: def.id }, 'btn primary'), btn('地图定位', 'focusBuilding', { id: def.id }, 'btn ghost'))));
   }
   root.append(grid);
 }
@@ -142,9 +145,9 @@ export function renderPlaque() {
   if (bubbleId) renderBubble();
 }
 export function openBuildingBubble(id) {
-  bubbleId = id; const b = document.getElementById('building-bubble'); b.hidden = !id; if (id) { renderBubble(); positionBubble(); }
+  bubbleId = id; const b = document.getElementById('building-bubble'); b.hidden = !id; setTownSelection(id); if (id) { renderBubble(); positionBubble(); }
 }
-export function closeBubble() { bubbleId = null; document.getElementById('building-bubble').hidden = true; }
+export function closeBubble() { bubbleId = null; setTownSelection(null); document.getElementById('building-bubble').hidden = true; }
 function positionBubble() {
   const b = document.getElementById('building-bubble'), site = BUILDING_SITES[bubbleId], d = ctx.canvasDebug(); if (!site || !b || b.hidden) return;
   const x = (site.x + site.w / 2) * d.zoom - d.offset * d.zoom, y = site.y * d.zoom;
@@ -155,7 +158,7 @@ function renderBubble() {
   const isWonder = ['water_tower', 'fusion_grid', 'orbital_beacon'].includes(bubbleId), def = isWonder ? WONDERS.find(w => w.id === bubbleId) : BUILDINGS.find(x => x.id === bubbleId) || { name: '物资仓库', desc: '全镇资源在这里汇集，小人头顶货物沿路送回。', phase: 1 };
   const lv = isWonder ? s.wonders[bubbleId] || 0 : bubbleId === 'warehouse' ? 1 : s.buildings[bubbleId] || 0;
   const q = isWonder ? quoteWonder(s, bubbleId) : bubbleId === 'warehouse' ? null : quoteBuilding(s, bubbleId, 'x1');
-  b.append(h('div', { class: 'bubble-title' }, h('span', { text: `${def.icon || '📦'} ${def.name}` }), h('span', { class: 'bubble-level', text: lv ? isWonder ? `${lv}/${def.maxLv} 阶` : `Lv.${lv}` : '未建造' })), h('div', { text: def.desc || '物资仓库' }), q ? (q.available || isWonder && q.available ? costs(q.cost) : h('div', { class: 'hint', text: `Phase ${def.phase} 解锁` })) : null, h('button', { type: 'button', class: 'bubble-btn', disabled: bubbleId === 'warehouse' || q && (!q.available || !q.affordable || q.maxed), onclick: () => { const r = ctx.action(isWonder ? 'buyWonder' : 'buyBuilding', { id: bubbleId }); if (r?.ok) addTownUpgrade(bubbleId, r.level || r.lv); } }, bubbleId === 'warehouse' ? '仓库运转中' : q?.maxed ? '已满阶' : lv ? '▲ 升级建筑' : '🔨 建造建筑'));
+  b.append(h('div', { class: 'bubble-title' }, h('span', { text: `${isWonder ? iconOf(def) : (def.icon || '📦')} ${def.name}` }), h('span', { class: 'bubble-level', text: lv ? isWonder ? `${lv}/${def.maxLv} 阶` : `Lv.${lv}` : '未建造' })), h('div', { text: def.desc || '物资仓库' }), q ? (q.available || isWonder && q.available ? costs(q.cost) : h('div', { class: 'hint', text: `Phase ${def.phase} 解锁` })) : null, h('button', { type: 'button', class: 'bubble-btn', disabled: bubbleId === 'warehouse' || q && (!q.available || !q.affordable || q.maxed), onclick: () => { const r = ctx.action(isWonder ? 'buyWonder' : 'buyBuilding', { id: bubbleId }); if (r?.ok) addTownUpgrade(bubbleId, r.level || r.lv); } }, bubbleId === 'warehouse' ? '仓库运转中' : q?.maxed ? '已满阶' : lv ? '▲ 升级建筑' : '🔨 建造建筑'));
   b.onclick = e => e.stopPropagation();
 }
 export { positionBubble };

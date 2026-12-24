@@ -12,7 +12,7 @@ import { getHeroicsView, tickHeroics, fireUltimate, setHeroRage } from './engine
 import { GOALS, goalDone } from './config/goals.js';
 import { RESOURCES } from './config/resources.js';
 import { createTownSim, getTownSimDebug } from './engine/town-sim.js';
-import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, setTownDefenseFocus, BUILDING_SITES } from './ui/town-canvas.js';
+import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, triggerTownUltFx, setTownDefenseFocus, BUILDING_SITES } from './ui/town-canvas.js';
 import { initV5UI, renderPlaque, openDrawer, closeDrawer, openBuildingBubble, closeBubble, getOpenDrawer, setMode, setTransparent, positionBubble } from './ui/v5-ui.js';
 import { initModals, showOfflineReport, showInbox, showSettings, showGuide, closeModal } from './ui/modals.js';
 import { initAudio, setSoundEnabled, resumeAudio, suspendAudio, sfx } from './ui/audio.js';
@@ -51,7 +51,7 @@ function action(name, payload = {}) {
     case 'startHorde': r = startHorde(state); if (r.ok) { sfx('hordeAlarm'); toast('🩸 血月升起！守住防线 30 秒', 'gold'); setTownDefenseFocus(); } else toast(r.reason, 'bad'); break;
     case 'useMolotov': r = useMolotov(state); if (r.ok) { sfx('molotov'); triggerTownHordeFx('fire'); setTownDefenseFocus(); } else toast(r.reason, 'bad'); break;
     case 'useFlare': r = useFlare(state); if (r.ok) { sfx('flare'); triggerTownHordeFx('flare'); setTownDefenseFocus(); } else toast(r.reason, 'bad'); break;
-    case 'triggerUltimate': r = fireUltimate(state, payload.target || 0, { forced: true }); if (r.ok) sfx(`ult_${r.cls}`); break;
+    case 'triggerUltimate': r = fireUltimate(state, payload.target || 0, { forced: true }); if (r.ok) { sfx(`ult_${r.cls}`); triggerTownUltFx(r.cls, r.name); } break;
     case 'buyTalent': r = buyTalent(state, payload.id); if (!r.ok) toast(r.reason, 'bad'); break;
     case 'buyArkCore': r = buyArkCore(state, payload.key); if (!r.ok) toast(r.reason, 'bad'); break;
     case 'prestigeRequest': { const chk = checkPrestige(state); if (!chk.eligible) { toast('尚未达成大迁徙里程碑', 'bad'); r = { ok: false }; } else if (window.confirm(`启动大迁徙？将获得 ${calcDustGain(state)} 枚辐尘核心。`)) { const p = prestige(state, Date.now()); if (p.ok) { state = p.state; saveNow(); toast(`大迁徙完成：+${p.dust} 辐尘`, 'gold'); } r = p; } break; }
@@ -74,7 +74,7 @@ function loop() {
   const now = nowPerf(); let dt = (now - lastFrame) / 1000; lastFrame = now; if (!(dt > 0)) dt = .25;
   if (dt > 60) { const rep = settleOffline(dt); if (rep) { saveNow(); showOfflineReport(rep, saveNow); } }
   else if (dt > .02) {
-    const d = Math.min(dt, 5); tick(state, d); tickAirdrop(state, d); tickHorde(state, d); const ults = tickHeroics(state, d); for (const u of ults) if (u?.ok) sfx(`ult_${u.cls}`);
+    const d = Math.min(dt, 5); tick(state, d); tickAirdrop(state, d); tickHorde(state, d); const ults = tickHeroics(state, d); for (const u of ults) if (u?.ok) { sfx(`ult_${u.cls}`); triggerTownUltFx(u.cls, u.name); }
     const av = getAirdropView(state); if (av?.active && !lastAirdrop) sfx('airdropAlarm'); lastAirdrop = !!av?.active;
     const bk = state.combat.mode === 'fight' && state.combat.boss ? `${state.progress.zone}:${state.progress.floor}` : ''; if (bk && bk !== lastBossKey) sfx('bossHorn'); lastBossKey = bk;
   }
