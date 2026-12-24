@@ -8,6 +8,7 @@
     "test": "node tests/engine.test.mjs",
     "sim": "node tests/sim-longterm.mjs",
     "smoke": "node tests/browser-smoke.mjs",
+    "qa:v5": "node tests/qa-v5-pixel-town.mjs",
     "serve": "python -m http.server 8080"
   }
 }

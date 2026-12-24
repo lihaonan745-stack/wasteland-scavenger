@@ -3,296 +3,63 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
-  <meta name="theme-color" content="#0d0f12">
-  <meta name="description" content="《废土拾荒》v4.0 僵尸防线：安全屋经营 × 自动小队 × 活体尸潮防线 × 离线补产 × 大迁徙">
-  <title>废土拾荒 v4.0 · 僵尸防线</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d0f0e'/%3E%3Cpath d='M16 5l9 20H7z' fill='none' stroke='%23e8a33d' stroke-width='2.4'/%3E%3Cpath d='M16 14l3 8h-6z' fill='%23e8a33d'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#a8d8ef">
+  <meta name="description" content="《废土拾荒》v5.0 桌面底边像素活体避难镇">
+  <title>废土拾荒 v5.0 · 麦穗镇物语</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23244d36'/%3E%3Cpath d='M16 5l9 20H7z' fill='none' stroke='%23f8c94a' stroke-width='2.4'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
-  <div id="app" class="app">
-    <!-- v4.4 桌面双栏左轨（<1024px 时退化为原单栏流） -->
-    <div class="rail">
-    <!-- 顶栏：紧凑单行 -->
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-mark" data-icon="flame" aria-hidden="true"></span>
-        <h1 class="brand-title">废土拾荒<i class="cursor">_</i></h1>
-        <span class="brand-sub" id="clock-line">第 1 天</span>
+<body data-mode="day">
+  <main id="app" class="v5-app">
+    <section id="sky" class="sky" aria-label="桌面天幕">
+      <div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div>
+      <div class="hill h1"></div><div class="hill h2"></div><div class="sun"></div>
+      <header class="town-title"><span class="title-spark">✦</span><h1>废土拾荒</h1><span class="title-sub">麦穗镇 · 第 <b id="day-line">1</b> 天</span></header>
+      <div class="mode-capsule" role="group" aria-label="天幕模式">
+        <button type="button" data-mode="day" class="on" title="蓝天桌面">☀</button>
+        <button type="button" data-mode="dusk" title="废土黄昏">🌇</button>
+        <button type="button" data-mode="dark" title="深色护眼">🌙</button>
+        <button type="button" data-mode="full" title="全屏大地图">⛶</button>
+        <button type="button" id="btn-transparent" data-transparent="false" title="背景透明模式" aria-pressed="false">◫</button>
       </div>
-      <div class="top-actions">
-        <button id="btn-guide" class="icon-btn guide-btn" type="button" aria-label="玩法指南" title="玩法指南">？</button>
-        <button id="btn-inbox" class="icon-btn" type="button" aria-label="无线电收件箱" title="无线电收件箱">
-          <span class="ico-slot" data-icon="inbox" aria-hidden="true"></span>
-          <span id="inbox-badge" class="badge" hidden>0</span>
-        </button>
-        <button id="btn-sound" class="icon-btn" type="button" aria-label="声音开关" title="声音开关">
-          <span class="ico-slot" id="sound-ico" data-icon="soundOn" aria-hidden="true"></span>
-        </button>
-        <button id="btn-settings" class="icon-btn" type="button" aria-label="存档与设置" title="存档与设置">
-          <span class="ico-slot" data-icon="settings" aria-hidden="true"></span>
-        </button>
-      </div>
-    </header>
-
-    <!-- v4.0 横版侧视活体防线舞台：Canvas 2D 分层渲染（底图热插槽 / 昼夜天气 / 丧尸与小队精灵 / 战斗特效）
-         外层 .scene.camp-tier-1..5 与顶部 Phase / 场景 浮标由 js/ui/scene.js 增量更新；#scene 子节点初始化后永不重建 -->
-    <section id="scene" class="scene camp-tier-1" aria-label="废土安全屋防线场景">
-      <canvas id="stage-canvas" class="stage-canvas" width="374" height="170" aria-label="安全屋活体防线：点击右侧丧尸补刀，点击降落空投箱领取补给"></canvas>
-      <div class="scene-hud">
-        <span id="scene-phase" class="scene-chip">Phase 1 · 荒野篝火</span>
-        <span id="scene-tier" class="scene-chip scene-chip-dim">营地 1/5</span>
-      </div>    </section>
-
-    <!-- v4.2 紧凑战术支援条：紧贴舞台下方（高 ≤ 34px）；血月守城触发 + 燃烧瓶 + 照明弹 -->
-    <section id="tactical-bar" class="tactical-bar" aria-label="战术支援">
-      <button id="horde-pill" class="tac-btn horde-pill" type="button" data-action="startHorde" aria-label="血月守城" title="血月能量充满后可拉响警报，开启 30 秒守城">
-        <span class="tac-ico" aria-hidden="true">🩸</span><span id="horde-pill-txt" class="tac-txt">血月守城 0%</span>
-      </button>
-      <span class="tac-sep" aria-hidden="true"></span>
-      <button id="btn-molotov" class="tac-btn" type="button" data-action="useMolotov" aria-label="燃烧瓶" title="向右侧公路投掷燃烧瓶（CD 12s，4 秒火焰带持续灼烧）">
-        <span class="tac-ico" aria-hidden="true">🔥</span><span id="molotov-txt" class="tac-txt">燃烧瓶</span>
-      </button>
-      <button id="btn-flare" class="tac-btn" type="button" data-action="useFlare" aria-label="照明弹" title="照明弹升空 6 秒：全队攻击/暴击与补刀 ×2（CD 15s）">
-        <span class="tac-ico" aria-hidden="true">✨</span><span id="flare-txt" class="tac-txt">照明弹</span>
-      </button>
+      <div id="drawer-host" class="drawer-host" aria-live="polite"></div>
     </section>
 
-    <!-- 顶部常驻「当前目标」引导条：紧贴像素营地场景下方，高 ≤ 44px -->
-    <section id="goal-bar" class="goal-bar" aria-label="当前目标" aria-live="polite"></section>
-
-    <!-- 核心资源栏（增量更新，解锁后逐项显露；点击任意资源卡展开补给明细） -->
-    <section id="resource-bar" class="resources" aria-label="核心资源"></section>
-    <!-- 补给详情：原生 details 折叠，默认收起，首屏释放空间 -->
-    <details id="supply-details" class="supply-details">
-      <summary><span class="ico-slot" data-icon="scan"></span><span>补给明细</span></summary>
-      <div class="supply-detail-body">
-        <div class="supply-cards" id="supply-cards"></div>
-        <div id="supply-line" class="supply-line" aria-live="polite"></div>
+    <section id="town-strip" class="town-strip" aria-label="活体像素小镇">
+      <div class="sticker-edge"></div>
+      <div class="town-nav">
+        <button type="button" data-pan="farm">🌾 农田</button>
+        <button type="button" data-pan="center">⌂ 营地中心</button>
+        <button type="button" data-pan="defense">⚑ 右侧防线</button>
+        <span id="horde-banner" class="horde-banner" hidden>🩸 血月尸潮 <b id="horde-time">30</b>s · 防线 <b id="horde-defense">100</b>%</span>
       </div>
-    </details>
-    </div><!-- /.rail -->
-
-    <!-- v4.4 桌面双栏右栏：顶部横向 Tab + 主面板（<1024px 时 TabBar 回到固定底栏） -->
-    <div class="deck">
-    <!-- 主导航 Tab（桌面为顶部横向 Tab；移动端固定底部） -->
-    <nav class="tabbar" id="tabbar" aria-label="主导航">
-      <button type="button" class="tab-btn on" data-tab="camp"><span class="tab-ico" data-icon="camp"></span><span>营地</span><span class="tab-dot" data-dot="camp" hidden></span></button>
-      <button type="button" class="tab-btn" data-tab="squad"><span class="tab-ico" data-icon="squad"></span><span>小队</span><span class="tab-dot" data-dot="squad" hidden></span></button>
-      <button type="button" class="tab-btn" data-tab="gear" hidden><span class="tab-ico" data-icon="gear"></span><span>装备</span><span class="tab-dot" data-dot="gear" hidden></span></button>
-      <button type="button" class="tab-btn" data-tab="tech" hidden><span class="tab-ico" data-icon="tech"></span><span>科技</span><span class="tab-dot" data-dot="tech" hidden></span></button>
-      <button type="button" class="tab-btn" data-tab="prestige" hidden><span class="tab-ico" data-icon="prestige"></span><span>迁徙</span><span class="tab-dot" data-dot="prestige" hidden></span></button>
-    </nav>
-
-    <!-- 主面板：5 个 Tab（渐进解锁；营地/小队页内各 2 个轻子标签） -->
-    <main id="panel-host" class="panel-host">
-      <section id="tab-camp" class="tab-panel" data-tab="camp" aria-label="营地">
-        <div class="subtabs" role="tablist" aria-label="营地视图">
-          <button type="button" class="subtab-btn on" role="tab" aria-selected="true" data-subtab="camp:build"><span class="ico-slot" data-icon="hammer"></span><span class="subtab-label">建设</span><span class="tab-dot subtab-dot" data-dot="build" hidden></span></button>
-          <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-subtab="camp:workforce"><span class="ico-slot" data-icon="people"></span><span class="subtab-label">人力</span><span class="tab-dot subtab-dot" data-dot="workforce" hidden></span></button>
-          <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-subtab="camp:protocol"><span class="ico-slot" data-icon="scale"></span><span class="subtab-label">协议</span><span class="tab-dot subtab-dot" data-dot="protocol" hidden></span></button>
-          <button type="button" class="subtab-btn locked" role="tab" aria-selected="false" data-subtab="camp:wonders"><span class="ico-slot" data-icon="star"></span><span class="subtab-label" id="wonders-subtab-label">🔒 奇观</span><span class="tab-dot subtab-dot" data-dot="wonders" hidden></span></button>
+      <canvas id="town-canvas" width="1344" height="264" aria-label="56×11 像素小镇长卷：拖拽或滚轮平移，点击建筑升级"></canvas>
+      <button id="building-bubble" class="building-bubble" type="button" hidden aria-label="地图建筑详情"></button>
+      <div class="bottom-ui">
+        <div class="sign-group left-signs">
+          <button id="btn-workforce" class="wood-sign" type="button" data-drawer="workforce"><span class="sign-icon">👷</span><span>人力</span><b id="idle-badge" class="sign-badge">0</b></button>
+          <button id="btn-goals" class="wood-sign" type="button" data-drawer="goals"><span class="sign-icon">📋</span><span>目标</span><b id="goal-badge" class="sign-badge">1/1</b></button>
         </div>
-
-        <div class="subpanel" data-subpanel="camp:build" role="tabpanel">
-          <div class="panel">
-            <div class="panel-title">
-              <span><span class="ico-slot" data-icon="hammer"></span>营地建筑</span>
-              <span class="buy-switch" id="buy-switch" role="group" aria-label="购买数量切换">
-                <button type="button" data-buy="x1" class="on">×1</button>
-                <button type="button" data-buy="x10">×10</button>
-                <button type="button" data-buy="max">MAX</button>
-              </span>
-            </div>
-            <div id="buildings-list" class="buildings"></div>
-          </div>
+        <button id="resource-plaque" class="resource-plaque" type="button" aria-label="展开完整资源与补给">
+          <span class="pop">👥 <b id="plaque-pop">4/10</b></span><i></i>
+          <span class="res-scrap">▧ <b id="plaque-scrap">45</b></span>
+          <span class="res-food">🌾 <b id="plaque-food">60</b></span>
+          <span class="res-water">💧 <b id="plaque-water">60</b></span>
+          <span class="res-power">ϟ <b id="plaque-power">0</b></span>
+        </button>
+        <div class="sign-group right-signs">
+          <button id="btn-combat" class="wood-sign" type="button" data-drawer="combat"><span class="sign-icon">⚔</span><span>战况与血月</span></button>
+          <button id="btn-build" class="wood-sign" type="button" data-drawer="build"><span class="sign-icon">🏠</span><span>建造与奇观</span></button>
+          <button id="btn-tech" class="wood-sign" type="button" data-drawer="tech"><span class="sign-icon">🔬</span><span>科技与迁徙</span></button>
         </div>
-
-        <div class="subpanel" data-subpanel="camp:workforce" role="tabpanel" hidden>
-          <div class="panel">
-            <div class="panel-title"><span><span class="ico-slot" data-icon="people"></span>人力岗位</span><span class="panel-sub" id="jobs-sub">人口 4</span></div>
-            <div id="jobs-list" class="jobs"></div>
-            <div class="camp-actions">
-              <button id="btn-auto-balance" class="btn small" type="button"><span class="ico-slot" data-icon="scale"></span>一键均衡人力</button>
-              <span class="hint" id="auto-balance-hint"></span>
-            </div>
-          </div>
-        </div>
-
-        <div class="subpanel" data-subpanel="camp:protocol" role="tabpanel" hidden>
-          <div class="panel" id="panel-recruit">
-            <div class="panel-title"><span><span class="ico-slot" data-icon="inbox"></span>广播招募幸存者</span><span class="panel-sub" id="recruit-sub">人口 4/10</span></div>
-            <p class="hint" id="recruit-desc">消耗食物广播招募 1 名幸存者，人数越多所需食物会小幅增加。</p>
-            <div class="camp-actions">
-              <button id="btn-recruit" class="btn primary small" type="button" data-action="recruitSurvivor">广播招募</button>
-              <span class="hint" id="recruit-cost-hint"></span>
-            </div>
-          </div>
-          <div class="panel" id="panel-camp-mode">
-            <div class="panel-title"><span><span class="ico-slot" data-icon="scale"></span>营地运转策略</span><span class="panel-sub" id="camp-mode-sub">标准</span></div>
-            <div class="camp-mode-switch" id="camp-mode-switch" role="radiogroup" aria-label="营地运转策略">
-              <button type="button" class="camp-mode-btn on" role="radio" aria-checked="true" data-camp-mode="normal"><span class="cm-name">标准</span><span class="cm-sub">产出 100% · 消耗 100%</span></button>
-              <button type="button" class="camp-mode-btn" role="radio" aria-checked="false" data-camp-mode="overdrive"><span class="cm-name">超频</span><span class="cm-sub">产出 +35% · 消耗 +25%</span></button>
-              <button type="button" class="camp-mode-btn" role="radio" aria-checked="false" data-camp-mode="eco"><span class="cm-name">节能</span><span class="cm-sub">产出 -15% · 消耗 -30%</span></button>
-            </div>
-          </div>
-          <div class="panel" id="panel-converter" hidden>
-            <div class="panel-title"><span><span class="ico-slot" data-icon="recycle"></span>物资精炼转化</span><span class="panel-sub" id="converter-sub">Phase 2 解锁</span></div>
-            <p class="hint" id="converter-hint">把溢出的废料与余粮变成零件和芯片；自动转化默认关闭，离线期间同样生效。</p>
-            <div class="conv-row" id="converter-scrap">
-              <div class="conv-head">
-                <span class="conv-name">⚙️ 废料精炼</span>
-                <span class="conv-rate">500 废料 → 20 零件</span>
-              </div>
-              <div class="conv-desc" id="conv-scrap-desc"></div>
-              <div class="conv-actions">
-                <button id="btn-refine-scrap-1" class="btn small" type="button" data-action="refineScrap" data-times="1">精炼 ×1</button>
-                <button id="btn-refine-scrap-10" class="btn small" type="button" data-action="refineScrap" data-times="10">精炼 ×10</button>
-                <label class="toggle conv-auto"><input type="checkbox" id="chk-auto-scrap" data-converter-auto="autoScrap"><span>自动转化</span></label>
-              </div>
-            </div>
-            <div class="conv-row" id="converter-chips">
-              <div class="conv-head">
-                <span class="conv-name">💠 补给换芯片</span>
-                <span class="conv-rate">2,000 食物 + 2,000 净水 → 2 芯片</span>
-              </div>
-              <div class="conv-desc" id="conv-chips-desc"></div>
-              <div class="conv-actions">
-                <button id="btn-convert-chips-1" class="btn small" type="button" data-action="convertChips" data-times="1">转化 ×1</button>
-                <button id="btn-convert-chips-10" class="btn small" type="button" data-action="convertChips" data-times="10">转化 ×10</button>
-                <label class="toggle conv-auto"><input type="checkbox" id="chk-auto-chips" data-converter-auto="autoChips"><span>自动转化</span></label>
-              </div>
-            </div>
-          </div>
-          <div class="panel" id="panel-auto">
-            <div class="panel-title"><span><span class="ico-slot" data-icon="scan"></span>自动化总控</span><span class="panel-sub" id="auto-sub">0/5 已解锁</span></div>
-            <div id="auto-switch-list" class="auto-switch-list"></div>
-          </div>
-          <div class="panel">
-            <div class="panel-title"><span><span class="ico-slot" data-icon="terminal"></span>营地日志</span><span class="panel-sub">最近 40 条</span></div>
-            <div id="log-list" class="log" aria-live="polite"></div>
-          </div>
-        </div>
-
-        <div class="subpanel" data-subpanel="camp:wonders" role="tabpanel" hidden>
-          <div class="panel">
-            <div class="panel-title"><span><span class="ico-slot" data-icon="star"></span>大型奇观工程</span><span class="panel-sub" id="wonders-sub">Phase 2 起解锁</span></div>
-            <p class="hint" id="wonders-hint">3 座奇观各 5 阶：本轮阶数生效，大迁徙后重置；历史最高阶记入图鉴里程碑。</p>
-          </div>
-          <div id="wonders-list" class="wonders-list"></div>
-        </div>
-      </section>
-
-      <section id="tab-squad" class="tab-panel" data-tab="squad" aria-label="小队" hidden>
-        <div class="subtabs" role="tablist" aria-label="小队视图">
-          <button type="button" class="subtab-btn on" role="tab" aria-selected="true" data-subtab="squad:battle"><span class="ico-slot" data-icon="map"></span><span>战况</span><span class="tab-dot subtab-dot" data-dot="battle" hidden></span></button>
-          <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-subtab="squad:members"><span class="ico-slot" data-icon="squad"></span><span>队员</span></button>
-        </div>
-
-        <div class="subpanel" data-subpanel="squad:battle" role="tabpanel">
-          <div class="panel" id="combat-panel">
-            <div class="panel-title"><span><span class="ico-slot" data-icon="map"></span>区域与层数</span><span class="panel-sub" id="combat-mode-sub"></span></div>
-            <div id="zone-list" class="zone-list"></div>
-            <div id="floor-list" class="floor-list" role="group" aria-label="层数选择"></div>
-            <div class="combat-row">
-              <label class="toggle"><input type="checkbox" id="chk-auto-advance"><span>自动推进</span></label>
-              <span class="hint" id="auto-advance-hint"></span>
-            </div>
-            <div id="combat-status" class="combat-status"></div>
-            <div id="enemy-list" class="enemy-list"></div>
-            <div id="target-hint" class="target-hint"><span>点上方丧尸可补刀</span><span>点目标芯片集火</span></div>
-            <div id="party-hp" class="party-hp"></div>
-            <div id="battle-log" class="battle-log" aria-label="最近战报"></div>
-            <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
-          </div>
-          <section class="hourly-strip" aria-label="每小时收益预估">
-            <div class="hs-head">
-              <span class="hs-title"><span class="ico-slot" data-icon="chart"></span>收益/h</span>
-              <span class="hourly-gauge" id="hourly-gauge">
-                <span class="hg-dial" id="hg-dial" aria-hidden="true"></span>
-                <span class="hg-val" id="hg-val">—</span>
-                <span class="hg-sub" id="hg-sub">—</span>
-              </span>
-              <span class="panel-sub" id="estimate-sub">每 3 秒刷新</span>
-            </div>
-            <div id="hourly-estimate" class="hourly-grid"></div>
-          </section>
-        </div>
-
-        <div class="subpanel" data-subpanel="squad:members" role="tabpanel" hidden>
-          <div class="panel">
-            <div class="panel-title"><span><span class="ico-slot" data-icon="squad"></span>废土小队</span><span class="panel-sub" id="squad-sub"></span></div>
-            <div id="squad-members" class="squad-members"></div>
-          </div>
-        </div>
-      </section>
-
-      <section id="tab-gear" class="tab-panel" data-tab="gear" aria-label="装备" hidden>
-        <div class="panel">
-          <div class="panel-title"><span><span class="ico-slot" data-icon="gear"></span>装备与芯片</span><span class="panel-sub" id="gear-sub"></span></div>
-          <div class="camp-actions">
-            <button id="btn-equip-best" class="btn primary" type="button"><span class="ico-slot" data-icon="up"></span>一键穿戴最强</button>
-            <button id="btn-dismantle-junk" class="btn small" type="button"><span class="ico-slot" data-icon="recycle"></span>分解次品</button>
-          </div>
-          <div id="auto-dismantle" class="auto-dismantle"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-title"><span><span class="ico-slot" data-icon="armor"></span>队员装备</span><span class="panel-sub">芯片可强化 +1~+10</span></div>
-          <div id="member-gear" class="member-gear"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-title"><span><span class="ico-slot" data-icon="crate"></span>背包</span><span class="panel-sub" id="inventory-sub"></span></div>
-          <div id="inventory-list" class="inventory-list"></div>
-        </div>
-      </section>
-
-      <section id="tab-tech" class="tab-panel" data-tab="tech" aria-label="科技" hidden>
-        <div class="panel">
-          <div class="panel-title"><span><span class="ico-slot" data-icon="tech"></span>科技树</span><span class="panel-sub" id="tech-sub"></span></div>
-          <div class="hint">本轮生效 · 迁徙重置；带「✦ 跨轮永久」标记的科技研究 1 次跨大迁徙保留</div>
-        </div>
-        <div id="tech-branches" class="tech-branches"></div>
-      </section>
-
-      <section id="tab-prestige" class="tab-panel" data-tab="prestige" aria-label="迁徙" hidden>
-        <div class="panel prestige-panel">
-          <div class="panel-title"><span><span class="ico-slot" data-icon="prestige"></span>大迁徙</span><span class="panel-sub" id="prestige-sub"></span></div>
-          <p class="flavor">重置本轮，换永久辐尘与天赋。</p>
-          <div id="prestige-target" class="prestige-target"></div>
-          <div id="prestige-reqs" class="prestige-reqs"></div>
-          <div class="prestige-reward">
-            <div>迁徙可得：<strong id="prestige-dust">0</strong> 枚 ☢️ 辐尘核心</div>
-            <div class="hint" id="prestige-bonus"></div>
-          </div>
-          <button id="btn-prestige" class="btn primary wide" type="button"><span class="ico-slot" data-icon="prestige"></span><span id="btn-prestige-txt">启动大迁徙</span></button>
-        </div>
-        <div class="panel" id="panel-ark-core">
-          <div class="panel-title"><span><span class="ico-slot" data-icon="dust"></span>方舟核心强化</span><span class="panel-sub" id="ark-core-sub">永久保留</span></div>
-          <p class="hint" id="ark-core-hint">跨大迁徙永久生效 · 无等级上限 · 随等级逐步提价</p>
-          <div id="ark-core-list" class="ark-core-list"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-title"><span><span class="ico-slot" data-icon="star"></span>车队天赋树</span><span class="panel-sub" id="talents-sub"></span></div>
-          <div class="hint" id="talents-dust-hint"></div>
-          <div id="talents-list" class="talents-list"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-title"><span><span class="ico-slot" data-icon="medal"></span>成就与图鉴</span><span class="panel-sub" id="ach-sub"></span></div>
-          <div id="achievements-list" class="achievements-list"></div>
-        </div>
-      </section>
-    </main>
-    </div><!-- /.deck -->
-  </div>
-
-  <!-- 轻提示（ARIA live region，容器常驻） -->
-  <div id="toast-host" class="toast-host" role="region" aria-label="系统通知" aria-live="polite"></div>
-  <!-- v4.3.1 升级扣料联动飘字层（全局独立层，不触碰核心列表子节点） -->
-  <div id="upgrade-fx-layer" class="upgrade-fx-layer" aria-hidden="true"></div>
-  <!-- 模态框根节点（原生 <dialog> 由 js/ui/modals.js 创建） -->
-  <div id="modal-root"></div>
-
+      </div>
+      <div id="resource-popover" class="resource-popover" hidden></div>
+    </section>
+    <div id="toast-host" class="toast-host" role="status" aria-live="polite"></div>
+    <div id="upgrade-fx-layer" class="upgrade-fx-layer" aria-hidden="true"></div>
+    <div id="modal-root"></div>
+  </main>
   <noscript><div style="padding:20px;color:#cfc9b8">《废土拾荒》需要启用 JavaScript 才能运行。</div></noscript>
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/v5-main.js"></script>
 </body>
 </html>
