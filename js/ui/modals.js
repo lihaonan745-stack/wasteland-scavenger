@@ -210,7 +210,7 @@ export function showOfflineReport(rep, onClose) {
   nodes.push(h('div', { class: 'modal-btns' },
     h('button', { class: 'btn primary wide', type: 'button', onClick: () => { closeModal(); if (onClose) onClose(); } }, '收下物资，继续拾荒')
   ));
-  openBox('离线战报', nodes, { icon: 'scan' });
+  openBox('离线战报', nodes, { icon: 'scan', id: 'offline-modal', className: 'offline-modal' });
 }
 
 // ===== 收件箱列表 =====

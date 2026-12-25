@@ -3,42 +3,47 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
-  <meta name="theme-color" content="#a8d8ef">
-  <meta name="description" content="《废土拾荒》v5.0 桌面底边像素活体避难镇">
-  <title>废土拾荒 v5.0 · 麦穗镇物语</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23244d36'/%3E%3Cpath d='M16 5l9 20H7z' fill='none' stroke='%23f8c94a' stroke-width='2.4'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#141920">
+  <meta name="description" content="《废土拾荒》v5.1 桌面底边活体废土避难所">
+  <title>废土拾荒 v5.1 · 末世避难所</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23161b21'/%3E%3Cpath d='M16 6l8 18H8z' fill='none' stroke='%23e09f3e' stroke-width='2.4'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body data-mode="day">
   <main id="app" class="v5-app">
-    <section id="sky" class="sky" aria-label="桌面天幕">
-      <div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div>
-      <div class="hill h1"></div><div class="hill h2"></div><div class="hill h3"></div><div class="sun"></div>
-      <header class="town-title"><span class="title-spark">✦</span><h1>废土拾荒</h1><span class="title-sub">麦穗镇 · 第 <b id="day-line">1</b> 天</span></header>
-      <div class="mode-capsule" role="group" aria-label="天幕模式">
-        <button type="button" data-mode="day" class="on" title="蓝天桌面" aria-label="蓝天桌面"><span class="px-ic" data-icon="sun"></span></button>
-        <button type="button" data-mode="dusk" title="废土黄昏" aria-label="废土黄昏"><span class="px-ic" data-icon="dusk"></span></button>
-        <button type="button" data-mode="dark" title="深色护眼" aria-label="深色护眼"><span class="px-ic" data-icon="moon"></span></button>
-        <button type="button" data-mode="full" title="全屏大地图" aria-label="全屏大地图"><span class="px-ic" data-icon="full"></span></button>
-        <button type="button" id="btn-transparent" data-transparent="false" title="背景透明模式" aria-label="背景透明模式" aria-pressed="false"><span class="px-ic" data-icon="transparent"></span></button>
+    <section id="sky" class="sky" aria-label="废土天幕">
+      <div class="sky-haze" aria-hidden="true"></div>
+      <div class="ruin-silhouette" aria-hidden="true"></div>
+      <div class="dust-layer" aria-hidden="true"></div>
+      <header class="town-title">
+        <span class="title-mark" aria-hidden="true"></span>
+        <h1>废土拾荒</h1>
+        <span class="title-sub">避难所 · 第 <b id="day-line">1</b> 天</span>
+      </header>
+      <div class="mode-capsule" role="group" aria-label="画面模式">
+        <button type="button" data-mode="day" class="on" title="废土暮色" aria-label="废土暮色"><span class="px-ic" data-icon="sun"></span></button>
+        <button type="button" data-mode="dusk" title="铁锈黄昏" aria-label="铁锈黄昏"><span class="px-ic" data-icon="dusk"></span></button>
+        <button type="button" data-mode="dark" title="纯暗桌面" aria-label="纯暗桌面"><span class="px-ic" data-icon="moon"></span></button>
+        <button type="button" data-mode="full" title="全屏展开" aria-label="全屏展开"><span class="px-ic" data-icon="full"></span></button>
+        <button type="button" id="btn-transparent" data-transparent="false" title="透明背景" aria-label="透明背景" aria-pressed="false"><span class="px-ic" data-icon="transparent"></span></button>
       </div>
       <div id="drawer-host" class="drawer-host" aria-live="polite"></div>
     </section>
 
-    <section id="town-strip" class="town-strip" aria-label="活体像素小镇">
-      <div class="sticker-edge"></div>
+    <section id="town-strip" class="town-strip" aria-label="活体废土避难所">
+      <div class="strip-topline" aria-hidden="true"></div>
       <div class="town-nav">
-        <button type="button" data-pan="farm">🌾 农田</button>
-        <button type="button" data-pan="center">⌂ 营地中心</button>
-        <button type="button" data-pan="defense">⚑ 右侧防线</button>
+        <button type="button" data-pan="farm">温室农棚</button>
+        <button type="button" data-pan="center">营地中心</button>
+        <button type="button" data-pan="defense">右侧防线</button>
       </div>
-      <span id="horde-banner" class="horde-banner" hidden>🩸 血月尸潮 <b id="horde-time">30</b>s · 防线 <b id="horde-defense">100</b>%</span>
-      <canvas id="town-canvas" width="1344" height="264" aria-label="56×11 像素小镇长卷：拖拽或滚轮平移，点击建筑升级"></canvas>
-      <button id="building-bubble" class="building-bubble" type="button" hidden aria-label="地图建筑详情"></button>
+      <span id="horde-banner" class="horde-banner" hidden>血月尸潮 <b id="horde-time">30</b>s · 防线 <b id="horde-defense">100</b>%</span>
+      <canvas id="town-canvas" width="1344" height="264" aria-label="废土避难所横卷：拖拽或滚轮平移，点击建筑升级"></canvas>
+      <button id="building-bubble" class="building-bubble" type="button" hidden aria-label="建筑详情"></button>
       <div class="bottom-ui">
         <div class="sign-group left-signs">
-          <button id="btn-workforce" class="wood-sign" type="button" data-drawer="workforce"><span class="sign-icon px-ic" data-icon="worker"></span><span>人力</span><b id="idle-badge" class="sign-badge">0</b></button>
-          <button id="btn-goals" class="wood-sign" type="button" data-drawer="goals"><span class="sign-icon px-ic" data-icon="goal"></span><span>目标</span><b id="goal-badge" class="sign-badge">1/1</b></button>
+          <button id="btn-workforce" class="hud-btn" type="button" data-drawer="workforce"><span class="sign-icon px-ic" data-icon="worker"></span><span>人力</span><b id="idle-badge" class="sign-badge">0</b></button>
+          <button id="btn-goals" class="hud-btn" type="button" data-drawer="goals"><span class="sign-icon px-ic" data-icon="goal"></span><span>目标</span><b id="goal-badge" class="sign-badge">1/1</b></button>
         </div>
         <button id="resource-plaque" class="resource-plaque" type="button" aria-label="展开完整资源与补给">
           <span class="pop"><span class="px-ic" data-icon="people"></span><b id="plaque-pop">4/10</b></span><i></i>
@@ -48,9 +53,9 @@
           <span class="res-power"><span class="px-ic" data-icon="power"></span><b id="plaque-power">0</b></span>
         </button>
         <div class="sign-group right-signs">
-          <button id="btn-combat" class="wood-sign" type="button" data-drawer="combat"><span class="sign-icon px-ic" data-icon="combat"></span><span>战况与血月</span></button>
-          <button id="btn-build" class="wood-sign" type="button" data-drawer="build"><span class="sign-icon px-ic" data-icon="build"></span><span>建造与奇观</span></button>
-          <button id="btn-tech" class="wood-sign" type="button" data-drawer="tech"><span class="sign-icon px-ic" data-icon="tech"></span><span>科技与迁徙</span></button>
+          <button id="btn-combat" class="hud-btn" type="button" data-drawer="combat"><span class="sign-icon px-ic" data-icon="combat"></span><span>战况与血月</span></button>
+          <button id="btn-build" class="hud-btn" type="button" data-drawer="build"><span class="sign-icon px-ic" data-icon="build"></span><span>建造与奇观</span></button>
+          <button id="btn-tech" class="hud-btn" type="button" data-drawer="tech"><span class="sign-icon px-ic" data-icon="tech"></span><span>科技与迁徙</span></button>
         </div>
       </div>
       <div id="resource-popover" class="resource-popover" hidden></div>
@@ -59,7 +64,7 @@
     <div id="upgrade-fx-layer" class="upgrade-fx-layer" aria-hidden="true"></div>
     <div id="modal-root"></div>
   </main>
-  <noscript><div style="padding:20px;color:#cfc9b8">《废土拾荒》需要启用 JavaScript 才能运行。</div></noscript>
+  <noscript><div style="padding:20px;color:#cfd6de;background:#141920">《废土拾荒》需要启用 JavaScript 才能运行。</div></noscript>
   <script type="module" src="js/v5-main.js"></script>
 </body>
 </html>

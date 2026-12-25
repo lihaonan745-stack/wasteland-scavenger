@@ -130,10 +130,12 @@ export function iconShape(name) {
   return key ? SHAPES[key] : '';
 }
 
-/** 创建一个 SVG 图标元素 */
+/** 创建一个 SVG 图标元素（显式默认宽高，杜绝缺失样式时被撑爆） */
 export function icon(name, cls = '') {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '18');
+  svg.setAttribute('height', '18');
   svg.setAttribute('class', cls ? `ico ${cls}` : 'ico');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');

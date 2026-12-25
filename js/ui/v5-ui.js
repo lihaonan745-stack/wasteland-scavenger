@@ -19,8 +19,8 @@ const NAMES = { food: '食物', water: '净水', scrap: '废料', power: '电力
 const ICON_FIX = { water: '💧', bolt: '⚡', satellite: '📡', power: '⚡', data: '📡', food: '🌾', scrap: '⚙️' };
 const iconOf = def => ICON_FIX[def?.icon] || def?.icon || '📦';
 
-/* ───────── 像素小图标（内联 SVG，crispEdges）：木牌 / 铭牌 / 主题胶囊统一像素源 ───────── */
-const PAL = { '#': '#2a1f18', h: '#f2c94a', s: '#f0c79c', c: '#5c8f4a', b: '#4f5f7a', w: '#fff7e0', r: '#cf5148', d: '#8a5a3a', g: '#6aa844', y: '#f8c94a', o: '#f08a34', q: '#8d9499', k: '#5a6470', x: '#57bfe2', t: '#b9e27c' };
+/* ───────── 战术暗色小图标（内联 SVG，crispEdges）：统一废土工业色板 ───────── */
+const PAL = { '#': '#d9dfe6', h: '#e09f3e', s: '#cfd6de', c: '#6ba368', b: '#5b8fa8', w: '#eef2f6', r: '#d65a4f', d: '#9c7853', g: '#6ba368', y: '#e09f3e', o: '#d97b3e', q: '#8e99a4', k: '#4d5763', x: '#5ea8c4', t: '#8ec07c' };
 const ICONS = {
   worker: ['....####....', '...#hhhh#...', '..#hhhhhh#..', '..#hhhhhh#..', '..#ssssss#..', '..#s#ss#s#..', '..#ssssss#..', '...#cccc#...', '..#cccccc#..', '..#c#cc#c#..', '...#bbbb#...', '....####....'],
   goal: ['..########..', '.#wwwwwwww#.', '.#w######w#.', '.#wwwwwwww#.', '.#w#wwww#w#.', '.#ww#ww#ww#.', '.#www##www#.', '.#wwwwwwww#.', '.#w######w#.', '.#wwwwwwww#.', '.#wwwwwwww#.', '..########..'],
@@ -79,7 +79,7 @@ function bind() {
 }
 export function setMode(mode) { if (!['day', 'dusk', 'dark', 'full'].includes(mode)) return; document.body.dataset.mode = mode; document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode)); ctx.refreshCanvas(); }
 export function setTransparent(v) { document.body.dataset.transparent = String(!!v); const b = document.getElementById('btn-transparent'); b.dataset.transparent = String(!!v); b.setAttribute('aria-pressed', String(!!v)); }
-export function openDrawer(name) { openName = name; document.body.classList.add('drawer-open'); const host = document.getElementById('drawer-host'); host.textContent = ''; const titles = { workforce: '👷 人力与营地运转', goals: '📋 目标与物资转化', combat: '⚔ 战况与血月', build: '🏠 建造与奇观', tech: '🔬 科技与迁徙' }; const d = h('section', { class: 'drawer', 'data-drawer-panel': name, role: 'dialog', 'aria-modal': 'false', 'aria-label': titles[name] }); d.append(h('header', { class: 'drawer-head' }, h('h2', { text: titles[name] }), h('button', { class: 'drawer-close', type: 'button', 'aria-label': '关闭抽屉', onclick: closeDrawer }, '✕')), h('div', { class: 'drawer-body' })); host.append(d); renderDrawer(); }
+export function openDrawer(name) { openName = name; document.body.classList.add('drawer-open'); const host = document.getElementById('drawer-host'); host.textContent = ''; const titles = { workforce: '人力与营地运转', goals: '目标与物资转化', combat: '战况与血月', build: '建造与奇观', tech: '科技与迁徙' }; const d = h('section', { class: 'drawer', 'data-drawer-panel': name, role: 'dialog', 'aria-modal': 'false', 'aria-label': titles[name] }); d.append(h('header', { class: 'drawer-head' }, h('h2', { text: titles[name] }), h('button', { class: 'drawer-close', type: 'button', 'aria-label': '关闭抽屉', onclick: closeDrawer }, '×')), h('div', { class: 'drawer-body' })); host.append(d); renderDrawer(); }
 export function closeDrawer() { openName = null; document.body.classList.remove('drawer-open'); document.getElementById('drawer-host').textContent = ''; }
 export function getOpenDrawer() { return openName; }
 function tabs(names, current, set) { return h('div', { class: 'drawer-tabs' }, names.map(([id, text]) => h('button', { type: 'button', class: id === current ? 'on' : '', onclick: () => { activeTab[openName] = id; set(id); } }, text))); }
@@ -184,7 +184,7 @@ function renderBubble() {
   const isWonder = ['water_tower', 'fusion_grid', 'orbital_beacon'].includes(bubbleId), def = isWonder ? WONDERS.find(w => w.id === bubbleId) : BUILDINGS.find(x => x.id === bubbleId) || { name: '物资仓库', desc: '全镇资源在这里汇集，小人头顶货物沿路送回。', phase: 1 };
   const lv = isWonder ? s.wonders[bubbleId] || 0 : bubbleId === 'warehouse' ? 1 : s.buildings[bubbleId] || 0;
   const q = isWonder ? quoteWonder(s, bubbleId) : bubbleId === 'warehouse' ? null : quoteBuilding(s, bubbleId, 'x1');
-  b.append(h('div', { class: 'bubble-title' }, h('span', { text: `${isWonder ? iconOf(def) : (def.icon || '📦')} ${def.name}` }), h('span', { class: 'bubble-level', text: lv ? isWonder ? `${lv}/${def.maxLv} 阶` : `Lv.${lv}` : '未建造' })), h('div', { text: def.desc || '物资仓库' }), q ? (q.available || isWonder && q.available ? costs(q.cost) : h('div', { class: 'hint', text: `Phase ${def.phase} 解锁` })) : null, h('button', { type: 'button', class: 'bubble-btn', disabled: bubbleId === 'warehouse' || q && (!q.available || !q.affordable || q.maxed), onclick: () => { const r = ctx.action(isWonder ? 'buyWonder' : 'buyBuilding', { id: bubbleId }); if (r?.ok) addTownUpgrade(bubbleId, r.level || r.lv); } }, bubbleId === 'warehouse' ? '仓库运转中' : q?.maxed ? '已满阶' : lv ? '▲ 升级建筑' : '🔨 建造建筑'));
+  b.append(h('div', { class: 'bubble-title' }, h('span', { text: `${def.name}` }), h('span', { class: 'bubble-level', text: lv ? isWonder ? `${lv}/${def.maxLv} 阶` : `Lv.${lv}` : '未建造' })), h('div', { text: def.desc || '物资仓库' }), q ? (q.available || isWonder && q.available ? costs(q.cost) : h('div', { class: 'hint', text: `Phase ${def.phase} 解锁` })) : null, h('button', { type: 'button', class: 'bubble-btn', disabled: bubbleId === 'warehouse' || q && (!q.available || !q.affordable || q.maxed), onclick: () => { const r = ctx.action(isWonder ? 'buyWonder' : 'buyBuilding', { id: bubbleId }); if (r?.ok) addTownUpgrade(bubbleId, r.level || r.lv); } }, bubbleId === 'warehouse' ? '仓库运转中' : q?.maxed ? '已满阶' : lv ? '升级建筑' : '建造建筑'));
   b.onclick = e => e.stopPropagation();
 }
 export { positionBubble };
