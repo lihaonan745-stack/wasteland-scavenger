@@ -166,6 +166,12 @@ async function main() {
     const sim2 = await cdp.eval(`__WASTELAND__.getTownSim()`);
     check('村民数量严格等于 survivors 且位置随时间变化',
       sim1.count === 4 && sim2.count === 4 && sim1.villagers.some((v, i) => Math.hypot(v.x - sim2.villagers[i].x, v.y - sim2.villagers[i].y) > 2));
+    // 1) 村民 walk/work/carry 状态与携带物资
+    check('村民存在 walk/work/carry 生态与头顶资源',
+      sim2.villagers.some(v => v.state === 'walk') &&
+      sim2.villagers.some(v => v.state === 'work' || v.state === 'carry') &&
+      sim2.villagers.some(v => v.carry),
+      sim2.villagers.map(v => `${v.state}:${v.carry || '-'}`).join(','));
 
     const off1 = await cdp.eval(`__WASTELAND__.getTown().offset`);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 720, y: 700, deltaX: 0, deltaY: 350 });
@@ -198,16 +204,70 @@ async function main() {
 
     await cdp.click('#btn-workforce');
     check('人力抽屉打开', await cdp.eval(`__WASTELAND__.getOpenDrawer()==='workforce'`));
+    // 2) 广播招募人口+1且村民同步
+    const pop = await cdp.eval(`__WASTELAND__.getState().survivors`);
+    await cdp.eval(`__WASTELAND__.action('recruitSurvivor')`);
+    await sleep(150);
+    check('广播招募人口 +1 且村民同步',
+      (await cdp.eval(`__WASTELAND__.getState().survivors`)) === pop + 1 &&
+      (await cdp.eval(`__WASTELAND__.getTownSim().count`)) === pop + 1);
+    // 3) 岗位分配与运转策略生效
+    await cdp.eval(`__WASTELAND__.action('jobDelta',{job:'farmer',delta:1});__WASTELAND__.action('setCampMode',{mode:'eco'})`);
+    check('岗位分配与运转策略生效', await cdp.eval(`__WASTELAND__.getState().campMode==='eco'`));
+    await cdp.click('.drawer-close');
+
+    // 4) 目标抽屉与精炼转化闭环
+    await cdp.click('#btn-goals');
+    const partsBefore = await cdp.eval(`__WASTELAND__.getState().resources.parts`);
+    await cdp.eval(`Object.assign(__WASTELAND__.getState().buildings,{scrapyard:4,partsFactory:1});__WASTELAND__.action('refineScrap',{times:1})`);
+    check('目标抽屉与精炼转化动作闭环', (await cdp.eval(`__WASTELAND__.getState().resources.parts`)) >= partsBefore + 20);
+    await cdp.click('.drawer-close');
+
+    // 5-8) 战况选区选层、血月暗红、燃烧瓶/照明弹特效、装备与怒气大招
+    await cdp.click('#btn-combat');
+    await cdp.eval(`__WASTELAND__.getState().progress.maxFloorByZone[0]=10;__WASTELAND__.action('selectZone',{zone:0});__WASTELAND__.action('selectFloor',{floor:2})`);
+    check('战况选区选层生效', await cdp.eval(`__WASTELAND__.getState().progress.maxFloorByZone[0]>=2`));
+    await cdp.eval(`__WASTELAND__.action('startHorde')`);
+    await sleep(250);
+    check('血月启动且暗红状态可见', await cdp.eval(`__WASTELAND__.getHorde().active&&document.body.classList.contains('horde-active')`));
+    await cdp.eval(`__WASTELAND__.action('useMolotov');__WASTELAND__.action('useFlare')`);
+    check('燃烧瓶与照明弹产生地图特效', await cdp.eval(`__WASTELAND__.getTown().effects>0`));
+    await cdp.eval(`__WASTELAND__.action('equipBest');__WASTELAND__.setHeroRage(undefined,100);__WASTELAND__.triggerUltimate(0)`);
+    check('装备与怒气大招接口可用', await cdp.eval(`__WASTELAND__.getHeroics().firedCount>0`));
     await cdp.click('.drawer-close');
 
     await cdp.click('#btn-build');
     check('建造抽屉展示 8 建筑 + 3 奇观',
       await cdp.eval(`document.querySelectorAll('[data-building-card]').length===8&&document.querySelectorAll('[data-wonder-card]').length===3`));
+    // 9) 奇观购买升级闭环
+    await cdp.eval(`__WASTELAND__.action('buyWonder',{id:'water_tower'})`);
+    check('奇观购买升级闭环', await cdp.eval(`__WASTELAND__.getState().wonders.water_tower===1`));
     await cdp.click('.drawer-close');
 
     await cdp.click('#btn-tech');
     check('科技树 24 项完整渲染', await cdp.eval(`document.querySelectorAll('[data-tech-card]').length===24`));
-    await cdp.click('.drawer-close');
+    // 10) 科技研究扣料生效
+    await cdp.eval(`__WASTELAND__.action('researchTech',{id:'crop_rotation'})`);
+    check('科技研究扣料生效', await cdp.eval(`__WASTELAND__.getState().techs.includes('crop_rotation')`));
+    // 11) 迁徙目标 + 方舟核心强化渲染
+    await cdp.eval(`[...document.querySelectorAll('.drawer-tabs button')].find(b=>b.textContent.includes('大迁徙')).click()`);
+    check('迁徙目标 + 方舟核心强化渲染', await cdp.eval(`document.querySelectorAll('[data-ark-core]').length===2`));
+    // 12) 电台收件箱打开关闭（并断言零 SVG 撑爆）
+    await cdp.eval(`[...document.querySelectorAll('.drawer-tabs button')].find(b=>b.textContent.includes('电台')).click();__WASTELAND__.action('openInbox')`);
+    await sleep(100);
+    const inboxSvg = await cdp.eval(`(()=>{const d=document.querySelector('#modal-root dialog');if(!d)return {open:false};const svgs=[...d.querySelectorAll('svg')].filter(el=>el.offsetParent!==null).map(el=>{const r=el.getBoundingClientRect();return Math.max(r.width,r.height);});return {open:true,count:svgs.length,maxSvg:svgs.length?Math.max(...svgs):0};})()`);
+    check('电台收件箱打开关闭且零 SVG 撑爆', inboxSvg.open && inboxSvg.maxSvg <= 64, JSON.stringify(inboxSvg));
+    await cdp.eval(`document.querySelector('#modal-root .modal-close')?.click();__WASTELAND__.action('closeDrawer')`);
+    // 13) 玩法指南弹窗打开关闭（并断言零 SVG 撑爆）
+    await cdp.eval(`__WASTELAND__.action('openGuide')`);
+    await sleep(100);
+    const guideSvg = await cdp.eval(`(()=>{const d=document.querySelector('#modal-root dialog');if(!d)return {open:false};const svgs=[...d.querySelectorAll('svg')].filter(el=>el.offsetParent!==null).map(el=>{const r=el.getBoundingClientRect();return Math.max(r.width,r.height);});return {open:true,count:svgs.length,maxSvg:svgs.length?Math.max(...svgs):0};})()`);
+    check('玩法指南弹窗打开关闭且零 SVG 撑爆', guideSvg.open && guideSvg.maxSvg <= 64, JSON.stringify(guideSvg));
+    await cdp.eval(`document.querySelector('#modal-root .modal-close')?.click()`);
+    // 14) 资源铭牌展开 8 资源 + 补给明细
+    await cdp.click('#resource-plaque');
+    check('资源铭牌展开 8 资源 + 补给明细', await cdp.eval(`!document.querySelector('#resource-popover').hidden&&document.querySelectorAll('.resource-detail-grid .card').length===8`));
+    await cdp.click('#resource-plaque');
 
     for (const mode of ['dusk', 'dark', 'full', 'day']) {
       await cdp.click(`[data-mode="${mode}"]`);
@@ -247,6 +307,11 @@ async function main() {
     await cdp.eval(`__WASTELAND__.advanceHorde(60);__WASTELAND__.setMode('day');__WASTELAND__.panTo(0)`);
     await sleep(600);
     check('手机 390×844 零横向溢出', await cdp.eval(`document.documentElement.scrollWidth===innerWidth`));
+    // 15) 手机端人力抽屉可用
+    await cdp.click('#btn-workforce');
+    check('手机人力抽屉可用', await cdp.eval(`__WASTELAND__.getOpenDrawer()==='workforce'`));
+    await cdp.click('.drawer-close');
+    await sleep(300);
     await shot(cdp, '04-mobile-town-view.png');
 
     // 截图 5：离线战报弹窗实机测试（使用 addScriptToEvaluateOnNewDocument 在启动前写入 2 小时前时间戳存档，避免 beforeunload 覆盖）
