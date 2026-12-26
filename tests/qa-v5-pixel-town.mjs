@@ -19,7 +19,9 @@ const MIME = {
   '.svg': 'image/svg+xml',
 };
 const SHOTS = path.join(ROOT, 'docs', 'v5.1-wasteland');
+const SHOTS_V52 = path.join(ROOT, 'docs', 'v5.2-labels');
 fs.mkdirSync(SHOTS, { recursive: true });
+fs.mkdirSync(SHOTS_V52, { recursive: true });
 
 let count = 0;
 function check(name, ok, detail = '') {
@@ -90,12 +92,12 @@ function chrome() {
   ].filter(Boolean);
   return paths.find(p => fs.existsSync(p));
 }
-async function shot(cdp, name) {
+async function shot(cdp, name, dir = SHOTS) {
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
   await cdp.eval(`document.getElementById('toast-host').textContent=''`);
   await sleep(160);
   const r = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
-  const f = path.join(SHOTS, name);
+  const f = path.join(dir, name);
   fs.writeFileSync(f, Buffer.from(r.data, 'base64'));
   console.log(`  📸 ${f}`);
 }
@@ -350,8 +352,91 @@ async function main() {
     await sleep(150);
     check('点击关闭按钮后离线战报正确关闭', await cdp.eval(`!document.querySelector('#offline-modal')`));
 
+    // ── v5.2 营地建筑常驻中文铭牌与用途说明验收 ──
+    const auditLabelsExpr = `(()=>{
+      const labels=[...document.querySelectorAll('.b-label')].filter(el=>!el.hidden&&el.offsetParent!==null&&getComputedStyle(el).display!=='none');
+      const strip=document.querySelector('.town-strip').getBoundingClientRect();
+      const nav=document.querySelector('.town-nav').getBoundingClientRect();
+      const plaque=document.querySelector('#resource-plaque').getBoundingClientRect();
+      const hudTop=Math.min(plaque.top,...[...document.querySelectorAll('.hud-btn')].map(b=>b.getBoundingClientRect().top));
+      const rects=labels.map(el=>{
+        const r=el.getBoundingClientRect();
+        const name=(el.querySelector('.b-label-title')?.textContent||'').trim();
+        const role=(el.querySelector('.b-label-role')?.textContent||'').trim();
+        return {id:el.dataset.buildingLabel,x:r.left,y:r.top,r:r.right,b:r.bottom,w:r.width,h:r.height,name,role};
+      });
+      let overlaps=[];
+      for(let i=0;i<rects.length;i++){
+        for(let j=i+1;j<rects.length;j++){
+          const a=rects[i],b=rects[j];
+          if(a.x<b.r&&a.r>b.x&&a.y<b.b&&a.b>b.y) overlaps.push(a.id+'x'+b.id);
+        }
+      }
+      const hasCn=s=>/[\\u4e00-\\u9fa5]/.test(s);
+      const allHaveText=rects.length>0&&rects.every(x=>hasCn(x.name)&&hasCn(x.role));
+      const navHits=rects.filter(a=>a.x<nav.right&&a.r>nav.left&&a.y<nav.bottom&&a.b>nav.top).map(a=>a.id);
+      const bottomHits=rects.filter(a=>a.b>hudTop+1).map(a=>a.id);
+      const outRight=rects.filter(a=>a.r>strip.right+2||a.x<strip.left-2).map(a=>a.id);
+      return {count:rects.length,allHaveText,overlaps,navHits,bottomHits,outRight,ids:rects.map(x=>x.id)};
+    })()`;
+
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();a.closeDrawer();a.closeBuildingBubble();a.setLabelsVisible(true,true);a.setMode('day');a.advanceHorde(60);a.panTo(0);Object.assign(s.buildings,{greenhouse:5,well:4,scrapyard:5,wind:3,partsFactory:3,research:2,tactical:2,ark:2});s.wonders={water_tower:2,fusion_grid:1,orbital_beacon:1};s.survivors=12;s.jobs={farmer:4,water:2,scavenger:3,technician:2};a.refresh();})()`);
+    await sleep(450);
+
+    const lblDesk = await cdp.eval(auditLabelsExpr);
+    check('v5.2 默认加载可见建筑铭牌全部包含中文名称与中文用途说明', lblDesk.count >= 10 && lblDesk.allHaveText, JSON.stringify({ count: lblDesk.count, ids: lblDesk.ids }));
+    check('v5.2 桌面 1440×900 铭牌 0 重叠、不挡定位条、不压底栏', lblDesk.overlaps.length === 0 && lblDesk.navHits.length === 0 && lblDesk.bottomHits.length === 0, JSON.stringify({ overlaps: lblDesk.overlaps, navHits: lblDesk.navHits, bottomHits: lblDesk.bottomHits }));
+    await shot(cdp, '01-desktop-labels.png', SHOTS_V52);
+
+    // 悬停铭牌显示清晰用途提示
+    const hoverPt = await cdp.eval(`(()=>{const el=document.querySelector('[data-building-label="greenhouse"]');const r=el.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...hoverPt });
+    await sleep(180);
+    const tipInfo = await cdp.eval(`(()=>{const t=document.querySelector('#building-hover-tip');return {open:t&&!t.hidden,text:(t?.textContent||'').trim()};})()`);
+    check('v5.2 悬停建筑铭牌显示清晰用途说明与产出摘要', tipInfo.open && /食物/.test(tipInfo.text), tipInfo.text.slice(0, 60));
+
+    // 点击铭牌打开用途与升级气泡
+    await cdp.click('[data-building-label="greenhouse"]');
+    await sleep(220);
+    const bubInfo = await cdp.eval(`(()=>{const b=document.querySelector('#building-bubble');return {open:b&&!b.hidden,purpose:(b?.querySelector('.bubble-purpose')?.textContent||'').trim(),output:(b?.querySelector('.bubble-output')?.textContent||'').trim()};})()`);
+    check('v5.2 点击建筑铭牌打开升级气泡并含大白话用途说明', bubInfo.open && bubInfo.purpose.length >= 6 && bubInfo.output.length >= 4, JSON.stringify(bubInfo));
+    await shot(cdp, '02-desktop-building-bubble.png', SHOTS_V52);
+    await cdp.eval(`__WASTELAND__.closeBuildingBubble()`);
+
+    // 右上角铭牌开关隐藏/恢复 + localStorage 持久化
+    await cdp.click('#btn-labels');
+    await sleep(120);
+    const hiddenState = await cdp.eval(`({body:document.body.dataset.labels,aria:document.querySelector('#btn-labels').getAttribute('aria-pressed'),ls:localStorage.getItem('wasteland_v5_building_labels')})`);
+    await cdp.click('#btn-labels');
+    await sleep(180);
+    const shownState = await cdp.eval(`({body:document.body.dataset.labels,aria:document.querySelector('#btn-labels').getAttribute('aria-pressed'),ls:localStorage.getItem('wasteland_v5_building_labels')})`);
+    check('v5.2 右上角铭牌开关正确隐藏与恢复并写入 localStorage', hiddenState.body === 'false' && hiddenState.aria === 'false' && hiddenState.ls === '0' && shownState.body === 'true' && shownState.aria === 'true' && shownState.ls === '1', JSON.stringify({ hiddenState, shownState }));
+
+    // 右侧防线/奇观/哨塔铭牌视图
+    await cdp.eval(`__WASTELAND__.panDefense()`);
+    await sleep(550);
+    const lblDef = await cdp.eval(auditLabelsExpr);
+    check('v5.2 右侧奇观/哨塔防线视图铭牌 0 重叠', lblDef.ids.includes('defense') && lblDef.ids.includes('orbital_beacon') && lblDef.overlaps.length === 0, JSON.stringify({ ids: lblDef.ids, overlaps: lblDef.overlaps }));
+    await shot(cdp, '03-desktop-defense-labels.png', SHOTS_V52);
+
+    // 1920×1080 桌面宽屏铭牌 0 重叠
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+    await cdp.eval(`__WASTELAND__.panTo(0)`);
+    await sleep(350);
+    const lblWide = await cdp.eval(auditLabelsExpr);
+    check('v5.2 桌面 1920×1080 铭牌 0 重叠', lblWide.count >= 10 && lblWide.overlaps.length === 0, JSON.stringify({ count: lblWide.count, overlaps: lblWide.overlaps }));
+
+    // 手机端 390×844 铭牌无溢出无重叠
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await cdp.eval(`__WASTELAND__.panTo(0);__WASTELAND__.refresh()`);
+    await sleep(450);
+    const lblMob = await cdp.eval(auditLabelsExpr);
+    check('v5.2 手机 390×844 铭牌 0 重叠且不压底栏', lblMob.count >= 2 && lblMob.overlaps.length === 0 && lblMob.navHits.length === 0 && lblMob.bottomHits.length === 0, JSON.stringify({ count: lblMob.count, ids: lblMob.ids, overlaps: lblMob.overlaps, navHits: lblMob.navHits, bottomHits: lblMob.bottomHits }));
+    await shot(cdp, '04-mobile-labels.png', SHOTS_V52);
+
     check('全程零 JS 错误 / console.error / 404', cdp.errors.length === 0, cdp.errors.join(' | '));
-    console.log(`\n════════════════════════════════════════\n  v5.1 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS}\n════════════════════════════════════════`);
+    console.log(`\n════════════════════════════════════════\n  v5.2 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS_V52}\n════════════════════════════════════════`);
   } finally {
     try { cdp?.ws?.close(); } catch {}
     try { child.kill(); } catch {}

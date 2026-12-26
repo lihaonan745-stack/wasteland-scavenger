@@ -28,6 +28,37 @@ export const BUILDING_SITES = {
   orbital_beacon: { id: 'orbital_beacon', name: '废土工业信号塔', x: 1000, y: 14, w: 44, h: 90 },
 };
 
+// v5.2 各可见建筑在逻辑像素世界中的屋顶锚点（只读，供高清 DOM 铭牌层与悬停提示定位）
+export const BUILDING_LABEL_ANCHORS = {
+  greenhouse: (st) => ({ x: 118, y: 120 }),
+  water_tower: (st) => {
+    const lv = st?.wonders?.water_tower || 0;
+    return { x: 209, y: 94 - Math.min(62, 42 + lv * 7) };
+  },
+  well: (st) => {
+    const lv = st?.buildings?.well || 1;
+    const h = 44 + Math.min(20, lv * 5);
+    return { x: 285, y: BUILDING_BASE_Y - h - 7 };
+  },
+  scrapyard: () => ({ x: 382, y: BUILDING_BASE_Y - 46 }),
+  warehouse: () => ({ x: 518, y: 54 }),
+  barracks: () => ({ x: 526, y: BUILDING_BASE_Y - 48 }),
+  fusion_grid: (st) => {
+    const lv = st?.wonders?.fusion_grid || 0;
+    return { x: 580, y: 88 - Math.min(48, 32 + lv * 6) };
+  },
+  partsFactory: () => ({ x: 647, y: BUILDING_BASE_Y - 56 }),
+  research: () => ({ x: 746, y: BUILDING_BASE_Y - 52 }),
+  tactical: () => ({ x: 845, y: BUILDING_BASE_Y - 45 }),
+  ark: () => ({ x: 948, y: BUILDING_BASE_Y - 90 }),
+  orbital_beacon: (st) => {
+    const lv = st?.wonders?.orbital_beacon || 0;
+    const top = 104 - Math.min(88, 66 + lv * 8);
+    return { x: 1024, y: top };
+  },
+  defense: () => ({ x: 1090, y: 52 }),
+};
+
 /* ───────── 废土写实调色板（零纯黑粗框、零儿童高饱和蓝绿） ───────── */
 const LINE = '#181b1f';      // 深炭建筑描边
 const LINE_RUST = '#221c18'; // 深铁锈描边
@@ -875,13 +906,27 @@ export function initTownCanvas(canvas, ctxObj) {
     canvas.setPointerCapture?.(e.pointerId);
   };
   const onMove = e => {
-    if (!state.dragging) return;
+    if (!state.dragging) {
+      const p = screenToWorld(state, e);
+      const hit = findBuildingAt(p);
+      if (state.hovered !== hit) {
+        state.hovered = hit;
+        api.onHover?.(hit);
+      }
+      return;
+    }
     const dx = e.clientX - state.startX;
     if (Math.abs(dx) > 4) state.moved = true;
     if (state.moved) {
       state.offset = state.startOffset - dx / state.zoom;
       state.targetOffset = state.offset;
       clampOffset(state);
+    }
+  };
+  const onLeave = () => {
+    if (state.hovered) {
+      state.hovered = null;
+      api.onHover?.(null);
     }
   };
   const onUp = e => {
@@ -891,6 +936,7 @@ export function initTownCanvas(canvas, ctxObj) {
   };
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerleave', onLeave);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointercancel', () => { state.dragging = false; });
   canvas.addEventListener('wheel', e => {
@@ -907,6 +953,11 @@ export function initTownCanvas(canvas, ctxObj) {
       state.offset += (state.targetOffset - state.offset) * Math.min(1, dt * 12);
       state.frames++;
       draw(state, api);
+      const tKey = `${Math.round(state.offset * 10)}|${Math.round(state.zoom * 1000)}|${Math.round(state.width)}|${Math.round(state.height)}`;
+      if (state.lastTransformKey !== tKey) {
+        state.lastTransformKey = tKey;
+        api.onTransform?.();
+      }
     }
     state.raf = requestAnimationFrame(state.loop);
   };
@@ -929,6 +980,15 @@ function screenToWorld(s, e) {
   const r = s.canvas.getBoundingClientRect();
   return { x: s.offset + (e.clientX - r.left) / s.zoom, y: (e.clientY - r.top) / s.zoom };
 }
+function findBuildingAt(p) {
+  const site = Object.values(BUILDING_SITES).find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
+  if (site) return site.id;
+  // 集装箱营房（地面主区域）
+  if (p.x >= 466 && p.x <= 594 && p.y >= 102 && p.y <= BUILDING_BASE_Y) return 'barracks';
+  // 右侧哨塔与自动机炮防线
+  if (p.x >= 1070 && p.x <= 1244 && p.y >= 52 && p.y <= BUILDING_BASE_Y) return 'defense';
+  return null;
+}
 function hitTest(e) {
   const s = api.state;
   const p = screenToWorld(s, e);
@@ -938,9 +998,9 @@ function hitTest(e) {
   if (api.getHorde?.().active) {
     if (Math.hypot(1030 - p.x, 185 - p.y) < 18) { api.onClaimAirdrop(); return; }
   }
-  const site = Object.values(BUILDING_SITES).find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
-  s.selected = site?.id || null;
-  api.onSelect(site?.id || null);
+  const hit = findBuildingAt(p);
+  s.selected = hit || null;
+  api.onSelect(hit || null);
 }
 export function getTownDebug(s = api?.state) {
   if (!s) return { offset: 0, frames: 0 };

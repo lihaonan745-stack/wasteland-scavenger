@@ -13,7 +13,7 @@ import { GOALS, goalDone } from './config/goals.js';
 import { RESOURCES } from './config/resources.js';
 import { createTownSim, getTownSimDebug } from './engine/town-sim.js';
 import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, triggerTownUltFx, setTownDefenseFocus, BUILDING_SITES } from './ui/town-canvas.js';
-import { initV5UI, renderPlaque, openDrawer, closeDrawer, openBuildingBubble, closeBubble, getOpenDrawer, setMode, setTransparent, positionBubble } from './ui/v5-ui.js';
+import { initV5UI, renderPlaque, openDrawer, closeDrawer, openBuildingBubble, closeBubble, getOpenDrawer, setMode, setTransparent, positionBubble, syncBuildingLabels, setHoveredBuilding, setLabelsVisible, getLabelsVisible } from './ui/v5-ui.js';
 import { initModals, showOfflineReport, showInbox, showSettings, showGuide, closeModal } from './ui/modals.js';
 import { initAudio, setSoundEnabled, resumeAudio, suspendAudio, sfx } from './ui/audio.js';
 
@@ -88,9 +88,9 @@ function boot() {
   initModals({ getState: () => state, dispatch: action, toast });
   town = initTownCanvas(document.getElementById('town-canvas'), {
     getState: () => state, createSim: () => createTownSim(state), getHorde: () => getHordeView(state),
-    getSimDebug: getTownSimDebug, onSelect: id => openBuildingBubble(id), onTapZombie: () => action('tapZombie'), onClaimAirdrop: () => action('claimAirdrop'),
+    getSimDebug: getTownSimDebug, onSelect: id => openBuildingBubble(id), onHover: id => setHoveredBuilding(id), onTransform: () => { syncBuildingLabels(); positionBubble(); }, onTapZombie: () => action('tapZombie'), onClaimAirdrop: () => action('claimAirdrop'),
   });
-  initV5UI({ getState: () => state, action, getHorde: () => getHordeView(state), getHeroics: () => getHeroicsView(state), getMods: () => getMods(state), pan: where => town.panTo(where === 'defense' ? 1110 : where === 'farm' ? 0 : 330), canvasDebug: () => getTownDebug(), refreshCanvas: positionBubble });
+  initV5UI({ getState: () => state, action, getHorde: () => getHordeView(state), getHeroics: () => getHeroicsView(state), getMods: () => getMods(state), pan: where => town.panTo(where === 'defense' ? 1110 : where === 'farm' ? 0 : 330), canvasDebug: () => getTownDebug(), refreshCanvas: () => { positionBubble(); syncBuildingLabels(); } });
   initAudio(state.settings.sound);
   booted = true;
   const elapsed = loadResult.loaded && loadResult.savedLastTick ? Math.floor((Date.now() - loadResult.savedLastTick) / 1000) : 0;
@@ -102,7 +102,7 @@ function boot() {
   window.addEventListener('beforeunload', saveNow); window.addEventListener('pagehide', saveNow); window.addEventListener('blur', saveNow);
   window.__WASTELAND__ = {
     version: '5.0.0', storageKey: SAVE_KEY, getState: () => state, saveNow, refresh, action,
-    openDrawer, closeDrawer, getOpenDrawer, setMode, setTransparent, selectBuilding: openBuildingBubble, closeBuildingBubble: closeBubble,
+    openDrawer, closeDrawer, getOpenDrawer, setMode, setTransparent, setLabelsVisible, getLabelsVisible, selectBuilding: openBuildingBubble, closeBuildingBubble: closeBubble,
     panTo: x => town.panTo(x), panDefense: () => setTownDefenseFocus(), getTown: () => getTownDebug(), getTownSim: () => town.getSim(),
     startHorde: () => action('startHorde'), useMolotov: () => action('useMolotov'), useFlare: () => action('useFlare'), getHorde: () => getHordeView(state), getHeroics: () => getHeroicsView(state),
     advanceHorde: sec => { for (let t = 0; t < Math.min(sec, 60); t += .25) tickHorde(state, .25); refresh(); return getHordeView(state); },

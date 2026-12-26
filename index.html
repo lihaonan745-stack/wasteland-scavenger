@@ -26,6 +26,7 @@
         <button type="button" data-mode="dark" title="纯暗桌面" aria-label="纯暗桌面"><span class="px-ic" data-icon="moon"></span></button>
         <button type="button" data-mode="full" title="全屏展开" aria-label="全屏展开"><span class="px-ic" data-icon="full"></span></button>
         <button type="button" id="btn-transparent" data-transparent="false" title="透明背景" aria-label="透明背景" aria-pressed="false"><span class="px-ic" data-icon="transparent"></span></button>
+        <button type="button" id="btn-labels" data-labels="true" title="显示/隐藏建筑名牌" aria-label="显示/隐藏建筑名牌" aria-pressed="true"><span class="px-ic" data-icon="label"></span></button>
       </div>
       <div id="drawer-host" class="drawer-host" aria-live="polite"></div>
     </section>
@@ -39,7 +40,9 @@
       </div>
       <span id="horde-banner" class="horde-banner" hidden>血月尸潮 <b id="horde-time">30</b>s · 防线 <b id="horde-defense">100</b>%</span>
       <canvas id="town-canvas" width="1344" height="264" aria-label="废土避难所横卷：拖拽或滚轮平移，点击建筑升级"></canvas>
+      <div id="building-labels" class="building-labels" aria-label="营地建筑铭牌"></div>
       <button id="building-bubble" class="building-bubble" type="button" hidden aria-label="建筑详情"></button>
+      <div id="building-hover-tip" class="building-hover-tip" role="tooltip" hidden></div>
       <div class="bottom-ui">
         <div class="sign-group left-signs">
           <button id="btn-workforce" class="hud-btn" type="button" data-drawer="workforce"><span class="sign-icon px-ic" data-icon="worker"></span><span>人力</span><b id="idle-badge" class="sign-badge">0</b></button>

@@ -173,6 +173,7 @@ body.drawer-open .title-sub { visibility: hidden; }
 .mode-capsule button:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
 .mode-capsule button.on { background: rgba(224, 159, 62, 0.18); color: var(--amber); }
 .mode-capsule button[data-transparent="true"] { background: rgba(107, 163, 104, 0.22); color: var(--green); }
+.mode-capsule button[data-labels="true"] { background: rgba(224, 159, 62, 0.16); color: var(--amber); }
 
 .px-ic { display: inline-flex; align-items: center; justify-content: center; line-height: 0; flex: none; }
 .px-icon { display: block; width: 20px; height: 20px; }
@@ -331,11 +332,138 @@ body.horde-active .town-nav { visibility: hidden; }
 .resource-plaque .shortage { animation: blink 0.8s steps(2) infinite; color: var(--red); }
 @keyframes blink { 50% { opacity: 0.38; } }
 
+/* ── 高清常驻建筑铭牌层（1:1 DPR DOM，绝不模糊，不阻塞画布拖拽） ── */
+.building-labels {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+.b-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 2px 6px 3px;
+  background: rgba(15, 19, 24, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+  color: #edf1f5;
+  text-align: center;
+  line-height: 1.15;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.12s ease, background 0.12s ease;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.b-label:hover,
+.b-label:focus-visible,
+.b-label.is-active {
+  background: rgba(22, 28, 36, 0.96);
+  border-color: rgba(224, 159, 62, 0.72);
+  z-index: 5;
+}
+.b-label.is-unbuilt {
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(15, 19, 24, 0.74);
+}
+.b-label-name {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: #edf1f5;
+}
+.b-label-lv {
+  margin-left: 3px;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #b7c2ce;
+  font-variant-numeric: tabular-nums;
+}
+.b-label-role {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--role-color, #95a0ad);
+}
+.b-stem {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.2);
+  pointer-events: none;
+}
+.b-stem::after {
+  content: "";
+  position: absolute;
+  left: -1.5px;
+  bottom: -1.5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.36);
+}
+body[data-labels="false"] .building-labels {
+  display: none;
+}
+
+/* 建筑悬停提示（清晰大白话） */
+.building-hover-tip {
+  position: absolute;
+  z-index: 8;
+  max-width: 240px;
+  padding: 8px 10px;
+  background: rgba(15, 19, 24, 0.96);
+  border: 1px solid var(--line-hi);
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #cfd6de;
+  pointer-events: none;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+}
+.building-hover-tip .bht-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #edf1f5;
+  margin-bottom: 3px;
+}
+.building-hover-tip .bht-lv {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+}
+.building-hover-tip .bht-desc {
+  color: #c5ced8;
+}
+.building-hover-tip .bht-stat {
+  margin-top: 4px;
+  padding-top: 3px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--role-color, #95a0ad);
+  font-variant-numeric: tabular-nums;
+}
+
 /* 地图建筑气泡 */
 .building-bubble {
   position: absolute;
   z-index: 9;
-  width: 248px;
+  width: 256px;
   padding: 12px;
   background: var(--bg-panel);
   border: 1px solid var(--line-hi);
@@ -347,6 +475,8 @@ body.horde-active .town-nav { visibility: hidden; }
 }
 .bubble-title { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 13px; margin-bottom: 5px; }
 .bubble-level { color: var(--amber); font-size: 11px; font-variant-numeric: tabular-nums; }
+.bubble-purpose { font-size: 11.5px; line-height: 1.5; color: #cfd6de; }
+.bubble-output { margin-top: 4px; font-size: 11px; font-weight: 600; color: var(--role-color, #95a0ad); font-variant-numeric: tabular-nums; }
 .bubble-btn {
   width: 100%;
   margin-top: 8px;
@@ -792,6 +922,10 @@ body.horde-active .sky-haze { background: radial-gradient(70% 90% at 72% 100%, r
   .resource-detail-grid b { font-size: 12px; }
   .town-nav button { padding: 4px 7px; font-size: 10px; }
   .building-bubble { width: 226px; }
+  .b-label { padding: 2px 5px 2px; }
+  .b-label-name { font-size: 9px; }
+  .b-label-lv { font-size: 8.5px; margin-left: 2px; }
+  .b-label-role { font-size: 8.5px; }
   #modal-root dialog.modal-box { width: calc(100vw - 20px); max-height: calc(100dvh - 32px); }
   .offline-grid { grid-template-columns: 1fr; }
 }

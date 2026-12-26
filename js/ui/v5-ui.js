@@ -11,7 +11,7 @@ import { JOBS, JOB_META, getMaxSurvivors } from '../engine/state.js';
 import { quoteBuilding, quoteWonder, idleSurvivors, getRates, getRecruitCost, getPhase, hasAuto } from '../engine/economy.js';
 import { checkPrestige, calcDustGain, getTechTreeState, getArkCoreStateList, getTalentStateList } from '../engine/game.js';
 import { canChooseEvent } from '../engine/events.js';
-import { BUILDING_SITES, addTownUpgrade, setTownSelection } from './town-canvas.js';
+import { BUILDING_SITES, BUILDING_LABEL_ANCHORS, addTownUpgrade, setTownSelection } from './town-canvas.js';
 import { itemName } from '../engine/loot.js';
 
 const NAMES = { food: '食物', water: '净水', scrap: '废料', power: '电力', parts: '零件', data: '数据', chips: '芯片', dust: '辐尘' };
@@ -37,6 +37,7 @@ const ICONS = {
   moon: ['....####....', '..##wwww##..', '.#wwww###...', '.#www##.....', '#wwww#......', '#wwww#......', '#wwww#......', '.#www##.....', '.#wwww###...', '..##wwww##..', '....####....', '............'],
   full: ['###......###', '#..........#', '#..........#', '............', '............', '............', '............', '............', '............', '#..........#', '#..........#', '###......###'],
   transparent: ['............', '.##.##.##.#.', '.##.##.##.#.', '............', '.##.##.##.#.', '.##.##.##.#.', '............', '.##.##.##.#.', '.##.##.##.#.', '............', '............', '............'],
+  label: ['............', '............', '.##########.', '#wwwwwwwwww#', '#w######www#', '#wwwwwwwwww#', '#w####wwwww#', '#wwwwwwwwww#', '.##########.', '............', '............', '............'],
 };
 function iconSvg(rows, px = 2) {
   const n = rows[0].length; let out = '';
@@ -44,7 +45,131 @@ function iconSvg(rows, px = 2) {
   return `<svg class="px-icon" viewBox="0 0 ${n} ${rows.length}" width="${n * px}" height="${rows.length * px}" shape-rendering="crispEdges" aria-hidden="true">${out}</svg>`;
 }
 function paintIcons() { document.querySelectorAll('[data-icon]').forEach(el => { const k = el.dataset.icon; if (ICONS[k]) el.innerHTML = iconSvg(ICONS[k]); }); }
-let ctx = null, openName = null, activeTab = {}, bubbleId = null;
+const LABEL_STORAGE_KEY = 'wasteland_v5_building_labels';
+
+// v5.2 营地建筑常驻铭牌与用途说明（严格对齐 js/config/buildings.js 与 js/config/wonders.js 真实效果）
+const BUILDING_LABEL_META = {
+  greenhouse: {
+    name: '温室菜棚',
+    role: '产食物',
+    color: '#7ec883',
+    purpose: '种植变异前老种子，持续产出食物；升级提高产量。',
+    kind: 'building',
+  },
+  water_tower: {
+    name: '净水循环塔',
+    unbuiltName: '待建 · 净水塔',
+    role: '食物净水+',
+    color: '#62c3e8',
+    purpose: '奇观：每阶提升食物与净水产出 +25%，并提升离线效率 +2%。',
+    kind: 'wonder',
+  },
+  well: {
+    name: '深井水站',
+    role: '产净水',
+    color: '#62c3e8',
+    purpose: '钻取并过滤地下水，持续产出净水；升级提高产量。',
+    kind: 'building',
+  },
+  scrapyard: {
+    name: '废料拆解场',
+    role: '产废料',
+    color: '#e09f3e',
+    purpose: '拆解残骸持续产出废料；Lv.4 进化营地至铁皮前哨。',
+    kind: 'building',
+  },
+  warehouse: {
+    name: '物资仓库',
+    role: '存物资',
+    color: '#b6c2cf',
+    purpose: '全镇物资汇集枢纽，幸存者搬运的补给都会送回这里。',
+    kind: 'info',
+  },
+  barracks: {
+    name: '集装箱营房',
+    role: '住人·休整',
+    color: '#d4be92',
+    purpose: '幸存者居住与休整营房，点击可管理人力与岗位分配。',
+    kind: 'info',
+    drawer: 'workforce',
+    cta: '管理人力与岗位',
+  },
+  fusion_grid: {
+    name: '聚变矩阵',
+    unbuiltName: '待建 · 聚变矩阵',
+    role: '供电·产出+',
+    color: '#f0c45c',
+    purpose: '奇观：每阶电力/废料/零件产出 +30%，小队攻击 +12%。',
+    kind: 'wonder',
+  },
+  partsFactory: {
+    name: '零件加工厂',
+    role: '造零件',
+    color: '#8cb4e0',
+    purpose: '消耗电力将废料加工为精密零件；Lv.2 进化为地下掩体。',
+    kind: 'building',
+  },
+  research: {
+    name: '科研观测站',
+    role: '研数据',
+    color: '#b695e8',
+    purpose: '消耗电力解算旧世界终端，持续产出科研数据。',
+    kind: 'building',
+  },
+  tactical: {
+    name: '战术整备室',
+    role: '战力·芯片',
+    color: '#e68a63',
+    purpose: '消耗电力，每级提升全队攻血 +8% 并缓慢产出强化芯片。',
+    kind: 'building',
+  },
+  ark: {
+    name: '方舟奇观',
+    unbuiltName: '待建 · 方舟奇观',
+    role: '全局产出+',
+    color: '#f0c45c',
+    purpose: '末日方舟：每级全局营地与小队产出 +25%，迁徙辐尘 +15%。',
+    kind: 'building',
+  },
+  orbital_beacon: {
+    name: '轨道信标塔',
+    unbuiltName: '待建 · 信标塔',
+    role: '数据·掉率+',
+    color: '#b695e8',
+    purpose: '奇观：每阶科研数据 +25%、装备掉率 +25%、迁徙辐尘 +15%。',
+    kind: 'wonder',
+  },
+  defense: {
+    name: '哨塔防线',
+    role: '自动射杀丧尸',
+    color: '#e68a63',
+    purpose: '哨塔探照灯与自动机炮台协同守卫，自动射杀来袭丧尸。',
+    kind: 'info',
+    drawer: 'combat',
+    cta: '查看战况与血月',
+  },
+};
+
+const LABEL_ORDER = [
+  'greenhouse',
+  'water_tower',
+  'well',
+  'scrapyard',
+  'warehouse',
+  'barracks',
+  'fusion_grid',
+  'partsFactory',
+  'research',
+  'tactical',
+  'ark',
+  'orbital_beacon',
+  'defense',
+];
+
+let ctx = null, openName = null, activeTab = {}, bubbleId = null, hoveredId = null;
+let labelsEnabled = true;
+const labelNodes = new Map();
+let lastLabelTextKey = '';
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -62,21 +187,48 @@ const costs = (cost = {}) => h('div', { class: 'costs' }, Object.entries(cost).m
   return h('span', { class: `cost-chip res-${k}${lack > 0 ? ' insufficient' : ''}`, title: lack ? `缺 ${fmt(lack)}` : '' }, `${NAMES[k] || k} ${fmt(n)}${lack > 0 ? ` · 缺 ${fmt(lack)}` : ''}`);
 }));
 const btn = (label, action, payload = {}, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: () => ctx.action(action, payload) }, label);
-export function initV5UI(context) { ctx = context; paintIcons(); bind(); }
+export function initV5UI(context) {
+  ctx = context;
+  paintIcons();
+  try {
+    const saved = localStorage.getItem(LABEL_STORAGE_KEY);
+    labelsEnabled = saved === null ? true : saved !== '0';
+  } catch { labelsEnabled = true; }
+  setLabelsVisible(labelsEnabled, false);
+  bind();
+  syncBuildingLabels();
+}
 function bind() {
   document.querySelectorAll('[data-drawer]').forEach(b => b.addEventListener('click', () => openDrawer(b.dataset.drawer)));
   document.querySelectorAll('[data-pan]').forEach(b => b.addEventListener('click', () => ctx.pan(b.dataset.pan)));
   document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
   document.getElementById('btn-transparent').addEventListener('click', () => setTransparent(document.body.dataset.transparent !== 'true'));
+  document.getElementById('btn-labels')?.addEventListener('click', () => setLabelsVisible(!labelsEnabled, true));
   document.getElementById('resource-plaque').addEventListener('click', () => {
     const pop = document.getElementById('resource-popover'); pop.hidden = !pop.hidden; if (!pop.hidden) renderResourcePopover();
   });
   document.addEventListener('pointerdown', e => {
     if (!e.target.closest('.drawer') && !e.target.closest('[data-drawer]')) closeDrawer();
     if (!e.target.closest('#resource-popover') && !e.target.closest('#resource-plaque')) document.getElementById('resource-popover').hidden = true;
+    if (!e.target.closest('#building-bubble') && !e.target.closest('#town-canvas') && !e.target.closest('.b-label')) closeBubble();
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawer(); closeBubble(); document.getElementById('resource-popover').hidden = true; } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawer(); closeBubble(); setHoveredBuilding(null); document.getElementById('resource-popover').hidden = true; } });
+  window.addEventListener('resize', () => { syncBuildingLabels(); positionBubble(); positionHoverTip(); });
 }
+export function setLabelsVisible(v, persist = true) {
+  labelsEnabled = !!v;
+  document.body.dataset.labels = String(labelsEnabled);
+  const b = document.getElementById('btn-labels');
+  if (b) {
+    b.dataset.labels = String(labelsEnabled);
+    b.setAttribute('aria-pressed', String(labelsEnabled));
+  }
+  if (persist) {
+    try { localStorage.setItem(LABEL_STORAGE_KEY, labelsEnabled ? '1' : '0'); } catch {}
+  }
+  if (labelsEnabled) syncBuildingLabels();
+}
+export function getLabelsVisible() { return labelsEnabled; }
 export function setMode(mode) { if (!['day', 'dusk', 'dark', 'full'].includes(mode)) return; document.body.dataset.mode = mode; document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode)); ctx.refreshCanvas(); }
 export function setTransparent(v) { document.body.dataset.transparent = String(!!v); const b = document.getElementById('btn-transparent'); b.dataset.transparent = String(!!v); b.setAttribute('aria-pressed', String(!!v)); }
 export function openDrawer(name) { openName = name; document.body.classList.add('drawer-open'); const host = document.getElementById('drawer-host'); host.textContent = ''; const titles = { workforce: '人力与营地运转', goals: '目标与物资转化', combat: '战况与血月', build: '建造与奇观', tech: '科技与迁徙' }; const d = h('section', { class: 'drawer', 'data-drawer-panel': name, role: 'dialog', 'aria-modal': 'false', 'aria-label': titles[name] }); d.append(h('header', { class: 'drawer-head' }, h('h2', { text: titles[name] }), h('button', { class: 'drawer-close', type: 'button', 'aria-label': '关闭抽屉', onclick: closeDrawer }, '×')), h('div', { class: 'drawer-body' })); host.append(d); renderDrawer(); }
@@ -169,22 +321,382 @@ export function renderPlaque() {
   const hv = ctx.getHorde(); document.body.classList.toggle('horde-active', !!hv?.active); const banner = document.getElementById('horde-banner'); banner.hidden = !hv?.active; if (hv?.active) { set('horde-time', Math.ceil(hv.timeLeft)); set('horde-defense', Math.max(0, Math.round(hv.defense / hv.defenseMax * 100))); }
   if (openName) renderDrawer(); if (!document.getElementById('resource-popover').hidden) renderResourcePopover();
   if (bubbleId) renderBubble();
+  syncBuildingLabels();
+  if (hoveredId) renderHoverTip();
 }
+
+function getBuildingSummary(id, s) {
+  const meta = BUILDING_LABEL_META[id];
+  if (!meta) return { name: id, lvText: '', role: '', color: '#95a0ad', purpose: '', stat: '', unbuilt: false };
+  const isWonder = meta.kind === 'wonder';
+  const isBuilding = meta.kind === 'building';
+  const lv = isWonder ? (s.wonders?.[id] || 0) : isBuilding ? (s.buildings?.[id] || 0) : -1;
+  const unbuilt = (isWonder || isBuilding) && lv <= 0;
+  const def = isWonder ? WONDERS.find(w => w.id === id) : isBuilding ? BUILDINGS.find(x => x.id === id) : null;
+  const lvText = isWonder ? (lv > 0 ? `${lv}/${def?.maxLv || 5}阶` : '') : isBuilding ? (lv > 0 ? `Lv.${lv}` : '') : '';
+
+  let stat = '';
+  if (isWonder) {
+    const q = quoteWonder(s, id);
+    stat = q?.currentText || (lv > 0 ? `当前 ${lv} 阶生效中` : `Phase ${def?.phase || 2} 解锁建造`);
+  } else if (id === 'ark') {
+    stat = lv > 0 ? `当前：全局产出 +${lv * 25}% · 迁徙辐尘 +${lv * 15}%` : '未建造：建成后全局产出 +25%';
+  } else if (id === 'tactical') {
+    const out = lv > 0 ? `芯片 +${((def?.output?.chips || 0.002) * lv).toFixed(3)}/s` : '未建造';
+    stat = lv > 0 ? `当前：全队攻血 +${lv * 8}% · ${out}` : '建成后每级全队攻血 +8%';
+  } else if (isBuilding && def) {
+    const outEntries = Object.entries(def.output || {});
+    if (outEntries.length && lv > 0) {
+      const rates = getRates(s);
+      stat = '当前：' + outEntries.map(([k, base]) => {
+        const net = rates.net?.[k];
+        const est = Number.isFinite(net) ? `${net >= 0 ? '+' : ''}${net.toFixed(2)}/s` : `+${(base * lv).toFixed(2)}/s`;
+        return `${NAMES[k] || k}净值 ${est}`;
+      }).join(' · ');
+    } else if (lv <= 0) {
+      stat = `Phase ${def.phase} 可建造 · 基础产出 ${(Object.entries(def.output || {}).map(([k]) => NAMES[k] || k).join('/')) || '全局加成'}`;
+    }
+  } else if (id === 'warehouse') {
+    stat = `当前人口 ${s.survivors}/${getMaxSurvivors(s)} · 汇总全镇物资`;
+  } else if (id === 'barracks') {
+    stat = `居住人数 ${s.survivors}/${getMaxSurvivors(s)} · 闲置 ${idleSurvivors(s)}`;
+  } else if (id === 'defense') {
+    const hv = ctx.getHorde?.();
+    stat = hv?.active ? `血月守城中 · 防线 ${Math.max(0, Math.round(hv.defense / hv.defenseMax * 100))}%` : `驻守小队 ${s.squad?.members?.length || 0} 人 · 自动机炮就绪`;
+  }
+
+  return {
+    id,
+    name: unbuilt && meta.unbuiltName ? meta.unbuiltName : meta.name,
+    fullName: meta.name,
+    lv,
+    lvText,
+    role: meta.role,
+    color: meta.color,
+    purpose: meta.purpose,
+    stat,
+    unbuilt,
+    kind: meta.kind,
+    drawer: meta.drawer,
+    cta: meta.cta,
+  };
+}
+
+function ensureLabelNodes() {
+  const host = document.getElementById('building-labels');
+  if (!host) return null;
+  if (labelNodes.size === LABEL_ORDER.length) return host;
+  host.textContent = '';
+  for (const id of LABEL_ORDER) {
+    const meta = BUILDING_LABEL_META[id];
+    const stem = document.createElement('i');
+    stem.className = 'b-stem';
+    stem.dataset.stemFor = id;
+    stem.hidden = true;
+
+    const btnEl = document.createElement('button');
+    btnEl.type = 'button';
+    btnEl.className = 'b-label';
+    btnEl.dataset.buildingLabel = id;
+    btnEl.style.setProperty('--role-color', meta.color);
+    btnEl.setAttribute('aria-label', `${meta.name}：${meta.role}`);
+
+    const nameRow = document.createElement('span');
+    nameRow.className = 'b-label-name';
+    const nameText = document.createElement('span');
+    nameText.className = 'b-label-title';
+    const lvText = document.createElement('span');
+    lvText.className = 'b-label-lv';
+    nameRow.append(nameText, lvText);
+
+    const roleRow = document.createElement('span');
+    roleRow.className = 'b-label-role';
+    roleRow.textContent = meta.role;
+
+    btnEl.append(nameRow, roleRow);
+    btnEl.addEventListener('click', e => {
+      e.stopPropagation();
+      openBuildingBubble(id);
+    });
+    btnEl.addEventListener('pointerenter', () => setHoveredBuilding(id));
+    btnEl.addEventListener('pointerleave', () => { if (hoveredId === id) setHoveredBuilding(null); });
+    btnEl.addEventListener('focus', () => setHoveredBuilding(id));
+    btnEl.addEventListener('blur', () => { if (hoveredId === id) setHoveredBuilding(null); });
+
+    host.append(stem, btnEl);
+    labelNodes.set(id, { btnEl, stem, nameText, lvText, w: 72, h: 30 });
+  }
+  return host;
+}
+
+const rectOverlap = (a, b, gx = 6, gy = 4) =>
+  a.x - gx < b.x + b.w && a.x + a.w + gx > b.x && a.y - gy < b.y + b.h && a.y + a.h + gy > b.y;
+
+export function syncBuildingLabels() {
+  if (!ctx || !labelsEnabled) return;
+  const host = ensureLabelNodes();
+  if (!host) return;
+  const s = ctx.getState();
+  const d = ctx.canvasDebug?.();
+  if (!d || !d.width || !d.zoom) return;
+
+  const strip = host.parentElement;
+  const stripW = d.width;
+  const stripH = d.height || strip.clientHeight || 320;
+  const z = d.zoom;
+  const off = d.offset;
+
+  // 1) 文本变更时更新 DOM 并测量真实宽高（避免每帧 layout thrash）
+  const textKey = LABEL_ORDER.map(id => `${id}:${s.buildings?.[id] || 0}:${s.wonders?.[id] || 0}`).join('|') + `|${stripW < 500 ? 'm' : 'd'}`;
+  const needMeasure = textKey !== lastLabelTextKey;
+  if (needMeasure) {
+    lastLabelTextKey = textKey;
+    for (const id of LABEL_ORDER) {
+      const node = labelNodes.get(id);
+      const info = getBuildingSummary(id, s);
+      node.nameText.textContent = info.name;
+      node.lvText.textContent = info.lvText;
+      node.lvText.hidden = !info.lvText;
+      node.btnEl.classList.toggle('is-unbuilt', !!info.unbuilt);
+      node.btnEl.setAttribute('aria-label', `${info.fullName}${info.lvText ? ' ' + info.lvText : ''}：${info.role}`);
+    }
+    for (const id of LABEL_ORDER) {
+      const node = labelNodes.get(id);
+      node.btnEl.hidden = false;
+      const r = node.btnEl.getBoundingClientRect();
+      if (r.width > 0) {
+        node.w = Math.ceil(r.width);
+        node.h = Math.ceil(r.height);
+      }
+    }
+  }
+
+  // 2) 计算左上快捷定位条 / 血月横幅避让区，以及底部操作栏安全上沿
+  const obstacles = [];
+  const nav = document.querySelector('.town-nav');
+  const hordeBanner = document.getElementById('horde-banner');
+  const stripRect = strip.getBoundingClientRect();
+  for (const el of [nav, hordeBanner]) {
+    if (!el || el.hidden) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      obstacles.push({ x: r.left - stripRect.left, y: r.top - stripRect.top, w: r.width, h: r.height });
+    }
+  }
+
+  const bottomSafe = stripW <= 760 ? stripH - 92 : stripH - 64;
+  const maxLabelBottom = Math.min(bottomSafe, Math.round(152 * z) - 24);
+  const minTop = 8;
+
+  // 3) 收集当前视口内的可见建筑锚点
+  const items = [];
+  for (const id of LABEL_ORDER) {
+    const node = labelNodes.get(id);
+    node.btnEl.classList.toggle('is-active', bubbleId === id || hoveredId === id);
+    const anchorFn = BUILDING_LABEL_ANCHORS[id];
+    if (!anchorFn) { node.btnEl.hidden = true; node.stem.hidden = true; continue; }
+    const pt = anchorFn(s);
+    const ax = (pt.x - off) * z;
+    const ay = pt.y * z;
+    if (ax < -10 || ax > stripW + 10) {
+      node.btnEl.hidden = true;
+      node.stem.hidden = true;
+      continue;
+    }
+    items.push({ id, node, ax, ay, w: node.w, h: node.h });
+  }
+
+  // 4) 贪心错层防碰撞排布：优先紧贴屋顶上方，遇碰撞自动上抬或微幅横向错位，确保 0 重叠
+  const placed = [];
+  const gapX = stripW <= 500 ? 4 : 6;
+  const gapY = 4;
+
+  // 按锚点 X 排序，但屋顶高的建筑（如方舟/净水塔）优先占位
+  items.sort((a, b) => a.ax - b.ax || a.ay - b.ay);
+
+  for (const it of items) {
+    const stemBase = 10;
+    const idealX = Math.max(4, Math.min(stripW - it.w - 4, Math.round(it.ax - it.w / 2)));
+    const idealY = Math.max(minTop, Math.min(maxLabelBottom - it.h, Math.round(it.ay - it.h - stemBase)));
+
+    let chosen = null;
+    const xOffsets = [0, -14, 14, -28, 28, -42, 42];
+    const yStep = it.h + gapY;
+
+    outer:
+    for (let tier = 0; tier < 6; tier++) {
+      const cy = idealY - tier * yStep;
+      if (cy < minTop) continue;
+      for (const dx of xOffsets) {
+        const cx = Math.max(4, Math.min(stripW - it.w - 4, idealX + dx));
+        const rect = { x: cx, y: cy, w: it.w, h: it.h };
+        if (obstacles.some(o => rectOverlap(rect, o, 4, 4))) continue;
+        if (placed.some(p => rectOverlap(rect, p, gapX, gapY))) continue;
+        chosen = rect;
+        break outer;
+      }
+    }
+
+    // 兜底：若上方已满，向下一层安全空位找
+    if (!chosen) {
+      for (let cy = minTop; cy <= maxLabelBottom - it.h; cy += 4) {
+        for (const dx of [0, -18, 18, -36, 36, -54, 54, -72, 72]) {
+          const cx = Math.max(4, Math.min(stripW - it.w - 4, idealX + dx));
+          const rect = { x: cx, y: cy, w: it.w, h: it.h };
+          if (obstacles.some(o => rectOverlap(rect, o, 3, 3))) continue;
+          if (placed.some(p => rectOverlap(rect, p, 3, 2))) continue;
+          chosen = rect;
+          break;
+        }
+        if (chosen) break;
+      }
+    }
+
+    if (!chosen) {
+      // 极窄屏极端拥挤时隐藏超额铭牌，宁可少显也绝不叠字
+      it.node.btnEl.hidden = true;
+      it.node.stem.hidden = true;
+      continue;
+    }
+
+    placed.push(chosen);
+    it.node.btnEl.hidden = false;
+    it.node.btnEl.style.transform = `translate3d(${chosen.x}px, ${chosen.y}px, 0)`;
+
+    const stemX = Math.round(Math.max(chosen.x + 6, Math.min(chosen.x + chosen.w - 6, it.ax)));
+    const stemTop = chosen.y + chosen.h;
+    const stemH = Math.max(0, Math.round(it.ay - stemTop));
+    if (stemH >= 3 && stemH <= 140) {
+      it.node.stem.hidden = false;
+      it.node.stem.style.transform = `translate3d(${stemX}px, ${stemTop}px, 0)`;
+      it.node.stem.style.height = `${stemH}px`;
+    } else {
+      it.node.stem.hidden = true;
+    }
+  }
+}
+
+export function setHoveredBuilding(id) {
+  if (hoveredId === id) return;
+  hoveredId = id || null;
+  const tip = document.getElementById('building-hover-tip');
+  if (!tip) return;
+  if (!hoveredId || bubbleId === hoveredId) {
+    tip.hidden = true;
+    syncBuildingLabels();
+    return;
+  }
+  renderHoverTip();
+  positionHoverTip();
+  syncBuildingLabels();
+}
+
+function renderHoverTip() {
+  const tip = document.getElementById('building-hover-tip');
+  if (!tip || !hoveredId || !ctx) return;
+  const info = getBuildingSummary(hoveredId, ctx.getState());
+  tip.textContent = '';
+  tip.style.setProperty('--role-color', info.color);
+  tip.append(
+    h('div', { class: 'bht-head' },
+      h('span', { text: info.fullName }),
+      info.lvText ? h('span', { class: 'bht-lv', text: info.lvText }) : null
+    ),
+    h('div', { class: 'bht-desc', text: info.purpose }),
+    info.stat ? h('div', { class: 'bht-stat', text: info.stat }) : null
+  );
+  tip.hidden = false;
+}
+
+function positionHoverTip() {
+  const tip = document.getElementById('building-hover-tip');
+  if (!tip || tip.hidden || !hoveredId || !ctx) return;
+  const anchorFn = BUILDING_LABEL_ANCHORS[hoveredId];
+  const d = ctx.canvasDebug?.();
+  if (!anchorFn || !d) return;
+  const pt = anchorFn(ctx.getState());
+  const strip = tip.parentElement;
+  const stripW = d.width || strip.clientWidth;
+  const stripH = d.height || strip.clientHeight;
+  const x = (pt.x - d.offset) * d.zoom;
+  const y = pt.y * d.zoom;
+  const tw = tip.offsetWidth || 210;
+  const th = tip.offsetHeight || 72;
+  tip.style.left = Math.max(8, Math.min(stripW - tw - 8, Math.round(x - tw / 2))) + 'px';
+  const preferTop = y - th - 14;
+  tip.style.top = Math.max(8, Math.min(stripH - th - 66, preferTop < 8 ? Math.round(y + 18) : Math.round(preferTop))) + 'px';
+}
+
 export function openBuildingBubble(id) {
-  bubbleId = id; const b = document.getElementById('building-bubble'); b.hidden = !id; setTownSelection(id); if (id) { renderBubble(); positionBubble(); }
+  bubbleId = id;
+  if (id) setHoveredBuilding(null);
+  const b = document.getElementById('building-bubble');
+  b.hidden = !id;
+  setTownSelection(id);
+  if (id) { renderBubble(); positionBubble(); }
+  syncBuildingLabels();
 }
-export function closeBubble() { bubbleId = null; setTownSelection(null); document.getElementById('building-bubble').hidden = true; }
+export function closeBubble() {
+  bubbleId = null;
+  setTownSelection(null);
+  document.getElementById('building-bubble').hidden = true;
+  syncBuildingLabels();
+}
 function positionBubble() {
-  const b = document.getElementById('building-bubble'), site = BUILDING_SITES[bubbleId], d = ctx.canvasDebug(); if (!site || !b || b.hidden) return;
-  const x = (site.x + site.w / 2) * d.zoom - d.offset * d.zoom, y = site.y * d.zoom;
-  b.style.left = Math.max(8, Math.min(window.innerWidth - b.offsetWidth - 8, x - b.offsetWidth / 2)) + 'px'; b.style.top = Math.max(50, Math.min(b.parentElement.clientHeight - b.offsetHeight - 60, y + 8)) + 'px';
+  const b = document.getElementById('building-bubble'), d = ctx.canvasDebug();
+  if (!b || b.hidden || !bubbleId || !d) return;
+  const anchorFn = BUILDING_LABEL_ANCHORS[bubbleId];
+  const site = BUILDING_SITES[bubbleId];
+  const pt = anchorFn ? anchorFn(ctx.getState()) : site ? { x: site.x + site.w / 2, y: site.y } : null;
+  if (!pt) return;
+  const x = (pt.x - d.offset) * d.zoom;
+  const y = pt.y * d.zoom;
+  const bw = b.offsetWidth || 256;
+  const bh = b.offsetHeight || 120;
+  b.style.left = Math.max(8, Math.min(window.innerWidth - bw - 8, Math.round(x - bw / 2))) + 'px';
+  const preferTop = y - bh - 14;
+  const top = preferTop >= 8 ? preferTop : y + 14;
+  b.style.top = Math.max(8, Math.min(b.parentElement.clientHeight - bh - 62, Math.round(top))) + 'px';
 }
 function renderBubble() {
-  const s = ctx.getState(), b = document.getElementById('building-bubble'); if (!bubbleId) return; b.textContent = '';
-  const isWonder = ['water_tower', 'fusion_grid', 'orbital_beacon'].includes(bubbleId), def = isWonder ? WONDERS.find(w => w.id === bubbleId) : BUILDINGS.find(x => x.id === bubbleId) || { name: '物资仓库', desc: '全镇资源在这里汇集，小人头顶货物沿路送回。', phase: 1 };
-  const lv = isWonder ? s.wonders[bubbleId] || 0 : bubbleId === 'warehouse' ? 1 : s.buildings[bubbleId] || 0;
-  const q = isWonder ? quoteWonder(s, bubbleId) : bubbleId === 'warehouse' ? null : quoteBuilding(s, bubbleId, 'x1');
-  b.append(h('div', { class: 'bubble-title' }, h('span', { text: `${def.name}` }), h('span', { class: 'bubble-level', text: lv ? isWonder ? `${lv}/${def.maxLv} 阶` : `Lv.${lv}` : '未建造' })), h('div', { text: def.desc || '物资仓库' }), q ? (q.available || isWonder && q.available ? costs(q.cost) : h('div', { class: 'hint', text: `Phase ${def.phase} 解锁` })) : null, h('button', { type: 'button', class: 'bubble-btn', disabled: bubbleId === 'warehouse' || q && (!q.available || !q.affordable || q.maxed), onclick: () => { const r = ctx.action(isWonder ? 'buyWonder' : 'buyBuilding', { id: bubbleId }); if (r?.ok) addTownUpgrade(bubbleId, r.level || r.lv); } }, bubbleId === 'warehouse' ? '仓库运转中' : q?.maxed ? '已满阶' : lv ? '升级建筑' : '建造建筑'));
+  const s = ctx.getState(), b = document.getElementById('building-bubble');
+  if (!bubbleId) return;
+  b.textContent = '';
+  const info = getBuildingSummary(bubbleId, s);
+  b.style.setProperty('--role-color', info.color);
+
+  const isWonder = info.kind === 'wonder';
+  const isBuilding = info.kind === 'building';
+  const isInfo = info.kind === 'info';
+  const def = isWonder ? WONDERS.find(w => w.id === bubbleId) : isBuilding ? BUILDINGS.find(x => x.id === bubbleId) : null;
+  const lv = info.lv;
+  const q = isWonder ? quoteWonder(s, bubbleId) : isBuilding ? quoteBuilding(s, bubbleId, 'x1') : null;
+  const lvBadge = isWonder ? (lv ? `${lv}/${def?.maxLv || 5} 阶` : '未建造') : isBuilding ? (lv ? `Lv.${lv}` : '未建造') : info.role;
+
+  b.append(
+    h('div', { class: 'bubble-title' },
+      h('span', { text: info.fullName }),
+      h('span', { class: 'bubble-level', text: lvBadge })
+    ),
+    h('div', { class: 'bubble-purpose', text: info.purpose }),
+    info.stat ? h('div', { class: 'bubble-output', text: info.stat }) : null,
+    q ? ((q.available || (isWonder && q.available)) ? costs(q.cost || q.total) : h('div', { class: 'hint', text: `Phase ${def.phase} 解锁` })) : null,
+    h('button', {
+      type: 'button',
+      class: 'bubble-btn',
+      disabled: isInfo ? !info.drawer : q && (!q.available || !q.affordable || q.maxed),
+      onclick: () => {
+        if (isInfo) {
+          if (info.drawer) { openDrawer(info.drawer); closeBubble(); }
+          return;
+        }
+        const r = ctx.action(isWonder ? 'buyWonder' : 'buyBuilding', { id: bubbleId });
+        if (r?.ok) addTownUpgrade(bubbleId, r.level || r.lv);
+      },
+    }, isInfo ? (info.cta || '仓库运转中') : q?.maxed ? '已满阶' : lv ? '升级建筑' : '建造建筑')
+  );
   b.onclick = e => e.stopPropagation();
 }
 export { positionBubble };
