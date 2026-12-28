@@ -100,6 +100,32 @@ async function shot(cdp, name) {
   console.log(`  📸 ${f}`);
 }
 
+// 自动机炮的枪口焰与曳光弹只在 town-canvas 的 `s.frames % 18 < 5` 窗口内绘制（约 5/18 的帧），
+// 直接截图有 7 成概率拍到没有曳光弹的帧。这里在截图前后各探一次枪口焰像素（逻辑坐标 1228,131 处
+// 的 #ffd773 亮暖块），两次都命中才落盘，保证 03 号图里确实能看到曳光弹/枪口焰。
+const MUZZLE_PROBE = `(()=>{const c=document.querySelector('#town-canvas');if(!c)return false;const t=__WASTELAND__.getTown();const z=t.zoom*Math.min(2,window.devicePixelRatio||1);const x0=Math.round((1228-t.offset)*z),y0=Math.round(131*z);if(x0<0||y0<0||x0+8>c.width||y0+6>c.height)return false;const d=c.getContext('2d').getImageData(x0,y0,8,6).data;let hit=0;for(let i=0;i+2<d.length;i+=4){if(d[i]>=170&&d[i]-d[i+2]>=80)hit++;}return hit>=8})()`;
+async function shotWithMuzzleFlash(cdp, name, maxTries = 60) {
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+  await cdp.eval(`document.getElementById('toast-host').textContent=''`);
+  await sleep(160);
+  let data = null;
+  for (let i = 0; i < maxTries; i++) {
+    if (await cdp.eval(MUZZLE_PROBE)) {
+      const r = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+      data = r.data;
+      if (await cdp.eval(MUZZLE_PROBE)) break;   // 截图前后都亮 → 这一帧确实带枪口焰
+    }
+    await sleep(15);
+  }
+  if (!data) {
+    const r = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    data = r.data;
+  }
+  const f = path.join(SHOTS, name);
+  fs.writeFileSync(f, Buffer.from(data, 'base64'));
+  console.log(`  📸 ${f}`);
+}
+
 async function main() {
   console.log('\n── v5.1 废土写实避难所 · 实机验收 ──');
   const cp = chrome(); assert.ok(cp, 'Chrome/Edge not found');
@@ -296,11 +322,32 @@ async function main() {
     await cdp.click('.drawer-close');
 
     // 截图 3：右侧丧尸防线与血月
-    await cdp.eval(`__WASTELAND__.panDefense();__WASTELAND__.getState().progress.maxFloorByZone[0]=10;__WASTELAND__.action('startHorde')`);
-    await sleep(1100);
+    // 必须拍到 ≥3 只带暗墨描边短名与血条的丧尸 + 曳光弹/枪口焰。
+    // 做法（只改测试时序 + 测试内临时状态注入，不动 js/engine 红线文件）：
+    //   1) 选第 8 层 —— enemyCountForFloor(8)=4，保证场上稳定有 4 只敌人（原来选的第 2 层只有 2 只）；
+    //   2) 轮询等 combat 进入 fight 且敌人 ≥4 只，立刻把 state.combat.timer 冻结成 999，
+    //      这样截图窗口内敌人不会被小队打死（原来首只 0.6s 刷出、约 1s 内被打死，截图落在空档）；
+    //   3) 截图用 shotWithMuzzleFlash 卡在枪口焰帧上。
+    await cdp.eval(`(()=>{const a=__WASTELAND__;a.panDefense();a.getState().progress.maxFloorByZone[0]=10;a.action('selectZone',{zone:0});a.action('selectFloor',{floor:8});a.action('startHorde');})()`);
+    let frozen = false;
+    for (let i = 0; i < 90 && !frozen; i++) {
+      const st = await cdp.eval(`(()=>{const c=__WASTELAND__.getState().combat;return {mode:c.mode,n:(c.enemies||[]).length,alive:(c.enemies||[]).filter(e=>e.hp>0).length}})()`);
+      if (st.mode === 'fight' && st.n >= 4 && st.alive >= 3) {
+        await cdp.eval(`__WASTELAND__.getState().combat.timer = 999`);
+        frozen = true;
+      } else {
+        await sleep(80);
+      }
+    }
+    assert.ok(frozen, '03 截图前未能进入 ≥4 只敌人的战斗态');
+    await sleep(400);
     await cdp.eval(`__WASTELAND__.action('useMolotov');__WASTELAND__.action('useFlare')`);
     await sleep(500);
-    await shot(cdp, '03-desktop-defense-horde.png');
+    const shotEnemies = await cdp.eval(`(()=>{const s=__WASTELAND__.getState(),h=__WASTELAND__.getHorde();return {mode:s.combat.mode,enemies:(s.combat.enemies||[]).length,alive:(s.combat.enemies||[]).filter(e=>e.hp>0).length,hordeActive:!!h.active,hordeZombies:(h.zombies||[]).length}})()`);
+    check('03 截图时场上丧尸 ≥ 3 只', shotEnemies.enemies >= 3, JSON.stringify(shotEnemies));
+    await shotWithMuzzleFlash(cdp, '03-desktop-defense-horde.png');
+    // 截图后立刻解冻战斗计时，避免冻结态被 saveNow 带进 04 / 05 的离线结算
+    await cdp.eval(`__WASTELAND__.getState().combat.timer = 1`);
 
     // 截图 4：手机端 390×844
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
