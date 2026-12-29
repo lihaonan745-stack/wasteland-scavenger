@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#141920">
   <meta name="description" content="《废土拾荒》v5.1 桌面底边活体废土避难所">
-  <title>废土拾荒 v5.1 · 末世避难所</title>
+  <title>废土拾荒 v5.3 · 末世避难所</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23161b21'/%3E%3Cpath d='M16 6l8 18H8z' fill='none' stroke='%23e09f3e' stroke-width='2.4'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
 </head>
@@ -39,6 +39,18 @@
         <button type="button" data-pan="defense">右侧防线</button>
       </div>
       <span id="horde-banner" class="horde-banner" hidden>血月尸潮 <b id="horde-time">30</b>s · 防线 <b id="horde-defense">100</b>%</span>
+      <div id="defense-skill-bar" class="defense-skill-bar" role="toolbar" aria-label="防线快捷技能" hidden>
+        <span id="dsb-stage" class="dsb-stage">T1·1层</span>
+        <button type="button" id="dsb-molotov" class="dsb-btn" data-dskill="molotov" title="燃烧瓶（灼烧杀伤带）">
+          <span class="dsb-ico" aria-hidden="true">🔥</span><span class="dsb-lbl">燃烧瓶</span><b class="dsb-cd" id="dsb-molotov-cd"></b>
+        </button>
+        <button type="button" id="dsb-flare" class="dsb-btn" data-dskill="flare" title="照明弹（全队伤害×2）">
+          <span class="dsb-ico" aria-hidden="true">✨</span><span class="dsb-lbl">照明弹</span><b class="dsb-cd" id="dsb-flare-cd"></b>
+        </button>
+        <button type="button" id="dsb-ult" class="dsb-btn is-ult" data-dskill="ult" title="释放小队怒气大招">
+          <span class="dsb-ico" aria-hidden="true">⚡</span><span class="dsb-lbl">大招</span><b class="dsb-cd" id="dsb-ult-cd"></b>
+        </button>
+      </div>
       <canvas id="town-canvas" width="1344" height="264" aria-label="废土避难所横卷：拖拽或滚轮平移，点击建筑升级"></canvas>
       <div id="building-labels" class="building-labels" aria-label="营地建筑铭牌"></div>
       <button id="building-bubble" class="building-bubble" type="button" hidden aria-label="建筑详情"></button>

@@ -204,6 +204,23 @@ function bind() {
   document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
   document.getElementById('btn-transparent').addEventListener('click', () => setTransparent(document.body.dataset.transparent !== 'true'));
   document.getElementById('btn-labels')?.addEventListener('click', () => setLabelsVisible(!labelsEnabled, true));
+  document.querySelectorAll('[data-dskill]').forEach(b => b.addEventListener('click', e => {
+    e.stopPropagation();
+    const skill = b.dataset.dskill;
+    if (skill === 'molotov') ctx.action('useMolotov');
+    else if (skill === 'flare') ctx.action('useFlare');
+    else if (skill === 'ult') {
+      const hero = ctx.getHeroics?.();
+      const members = ctx.getState().squad?.members || [];
+      let bestIdx = 0, bestRage = -1;
+      members.forEach((m, i) => {
+        const r = hero?.rage?.[m.id] || 0;
+        if (r > bestRage) { bestRage = r; bestIdx = i; }
+      });
+      ctx.action('triggerUltimate', { target: bestIdx });
+    }
+    syncDefenseSkillBar();
+  }));
   document.getElementById('resource-plaque').addEventListener('click', () => {
     const pop = document.getElementById('resource-popover'); pop.hidden = !pop.hidden; if (!pop.hidden) renderResourcePopover();
   });
@@ -319,6 +336,7 @@ export function renderPlaque() {
   const rates = getRates(s);
   for (const k of ['food', 'water', 'power']) document.querySelector(`#resource-plaque .res-${k}`)?.classList.toggle('shortage', rates.tiers[k] < 1);
   const hv = ctx.getHorde(); document.body.classList.toggle('horde-active', !!hv?.active); const banner = document.getElementById('horde-banner'); banner.hidden = !hv?.active; if (hv?.active) { set('horde-time', Math.ceil(hv.timeLeft)); set('horde-defense', Math.max(0, Math.round(hv.defense / hv.defenseMax * 100))); }
+  syncDefenseSkillBar();
   if (openName) renderDrawer(); if (!document.getElementById('resource-popover').hidden) renderResourcePopover();
   if (bubbleId) renderBubble();
   syncBuildingLabels();
@@ -475,8 +493,9 @@ export function syncBuildingLabels() {
   const obstacles = [];
   const nav = document.querySelector('.town-nav');
   const hordeBanner = document.getElementById('horde-banner');
+  const skillBar = document.getElementById('defense-skill-bar');
   const stripRect = strip.getBoundingClientRect();
-  for (const el of [nav, hordeBanner]) {
+  for (const el of [nav, hordeBanner, skillBar]) {
     if (!el || el.hidden) continue;
     const cs = getComputedStyle(el);
     if (cs.visibility === 'hidden' || cs.display === 'none') continue;
@@ -699,4 +718,53 @@ function renderBubble() {
   );
   b.onclick = e => e.stopPropagation();
 }
+export function syncDefenseSkillBar() {
+  const bar = document.getElementById('defense-skill-bar');
+  if (!bar || !ctx) return;
+  const s = ctx.getState();
+  const d = ctx.canvasDebug?.();
+  const hv = ctx.getHorde?.();
+  const hero = ctx.getHeroics?.();
+  // 当防线进入视野（BARRICADE_X 1142 可见）或血月尸潮进行中时显示
+  const viewRight = d ? d.offset + d.width / (d.zoom || 1) : 1344;
+  const show = !!hv?.active || viewRight >= 1110;
+  bar.hidden = !show;
+  if (!show) return;
+
+  const stageEl = document.getElementById('dsb-stage');
+  if (stageEl) {
+    const z = (s.progress?.zone || 0) + 1;
+    const f = s.progress?.floor || 1;
+    stageEl.textContent = hv?.active ? `血月 T${z}·${f}层` : `T${z}·${f}层`;
+  }
+
+  const updateBtn = (btnId, cdId, cdLeft, cdMax, activeLeft, isReady) => {
+    const b = document.getElementById(btnId);
+    const cd = document.getElementById(cdId);
+    if (!b || !cd) return;
+    const cooling = cdLeft > 0.05;
+    b.classList.toggle('is-active', activeLeft > 0.05);
+    b.classList.toggle('is-cooling', cooling);
+    b.classList.toggle('is-ready', !cooling && isReady);
+    const pct = cooling && cdMax > 0 ? Math.max(0, Math.min(100, (1 - cdLeft / cdMax) * 100)) : (isReady ? 100 : 0);
+    b.style.setProperty('--cd-pct', `${pct.toFixed(0)}%`);
+    cd.textContent = cooling ? `${Math.ceil(cdLeft)}s` : (activeLeft > 0.05 ? '生效' : '');
+  };
+
+  updateBtn('dsb-molotov', 'dsb-molotov-cd', hv?.molotovCd || 0, hv?.molotovCdMax || 12, hv?.molotovLeft || 0, !!hv?.active);
+  updateBtn('dsb-flare', 'dsb-flare-cd', hv?.flareCd || 0, hv?.flareCdMax || 15, hv?.flareLeft || 0, !!hv?.active);
+
+  const members = s.squad?.members || [];
+  let maxRage = 0;
+  for (const m of members) maxRage = Math.max(maxRage, hero?.rage?.[m.id] || 0);
+  const ultReady = maxRage >= (hero?.rageMax || 100) - 0.1;
+  const ultBtn = document.getElementById('dsb-ult');
+  const ultCd = document.getElementById('dsb-ult-cd');
+  if (ultBtn && ultCd) {
+    ultBtn.classList.toggle('is-ready', ultReady);
+    ultBtn.style.setProperty('--cd-pct', `${Math.min(100, maxRage).toFixed(0)}%`);
+    ultCd.textContent = ultReady ? '就绪' : `${Math.floor(maxRage)}%`;
+  }
+}
+
 export { positionBubble };

@@ -15,7 +15,18 @@ export const ROAD_H = 38;
 export const ROAD_LANE_TOP = 168;
 export const ROAD_LANE_BOT = 186;
 
+// v5.3 三段式防线坐标常量（左守 · 中交火 · 右涌入，严禁混站与穿墙）
+export const DEFENSE_TOWER_X = 1054;   // 哨塔左沿
+export const BARRICADE_X = 1142;       // 沙袋防爆墙硬边界中心线
+export const WIRE_X = 1226;            // 中区杀伤带右沿（铁丝网拒马）
+export const GUARD_MIN_X = 1094;       // 我方守卫阵地左沿
+export const GUARD_MAX_X = BARRICADE_X - 10; // 我方守卫硬右界（严格 < BARRICADE_X）
+export const ZOMBIE_MIN_X = BARRICADE_X + 16; // 丧尸硬左界（严格 > BARRICADE_X + 12，绝不穿墙）
+export const ZOMBIE_MAX_X = TOWN_WIDTH - 10;
+
 export const clampFootY = (y) => Math.max(WALKABLE_Y_MIN, Math.min(WALKABLE_Y_MAX, y));
+export const clampGuardX = (x) => Math.max(GUARD_MIN_X, Math.min(GUARD_MAX_X, x));
+export const clampZombieX = (x) => Math.max(ZOMBIE_MIN_X, Math.min(ZOMBIE_MAX_X, x));
 
 // 建筑底部地面门洞锚点（所有 y 均在 WALKABLE_Y_MIN..WALKABLE_Y_MIN+4 内）
 export const DOOR_ANCHORS = {

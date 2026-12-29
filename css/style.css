@@ -175,6 +175,7 @@ body.drawer-open .title-sub { visibility: hidden; }
 .mode-capsule button[data-transparent="true"] { background: rgba(107, 163, 104, 0.22); color: var(--green); }
 .mode-capsule button[data-labels="true"] { background: rgba(224, 159, 62, 0.16); color: var(--amber); }
 
+.mode-capsule svg { width: 16px; height: 16px; max-width: 16px; max-height: 16px; flex: 0 0 auto; }
 .px-ic { display: inline-flex; align-items: center; justify-content: center; line-height: 0; flex: none; }
 .px-icon { display: block; width: 20px; height: 20px; }
 .mode-capsule .px-icon { width: 16px; height: 16px; }
@@ -251,6 +252,86 @@ body.horde-active .town-nav { visibility: hidden; }
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+/* ── v5.3 右侧防线快捷技能条（暗色紧凑单行，零遮挡建筑铭牌与手机视野） ── */
+.defense-skill-bar {
+  position: absolute;
+  z-index: 6;
+  right: 14px;
+  top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  background: rgba(15, 19, 24, 0.9);
+  border: 1px solid var(--line-hi);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  white-space: nowrap;
+  max-width: calc(100% - 20px);
+}
+.dsb-stage {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--amber);
+  padding: 0 5px 0 2px;
+  border-right: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+}
+.dsb-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line-hi);
+  border-radius: 4px;
+  background: rgba(28, 34, 42, 0.92);
+  color: #dce2e8;
+  font-size: 11px;
+  font-weight: 600;
+  overflow: hidden;
+  transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+.dsb-btn::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: var(--cd-pct, 0%);
+  background: rgba(224, 159, 62, 0.65);
+  transition: width 0.2s linear;
+}
+.dsb-btn:hover { border-color: var(--amber); background: rgba(38, 46, 56, 0.96); }
+.dsb-btn.is-ready {
+  border-color: rgba(224, 159, 62, 0.72);
+  background: rgba(66, 48, 22, 0.72);
+  color: #ffe3a8;
+  box-shadow: inset 0 0 8px rgba(224, 159, 62, 0.18);
+}
+.dsb-btn.is-ult.is-ready {
+  border-color: rgba(120, 210, 232, 0.85);
+  background: rgba(26, 60, 74, 0.82);
+  color: #d6f7ff;
+  box-shadow: inset 0 0 10px rgba(120, 210, 232, 0.22);
+}
+.dsb-btn.is-active {
+  border-color: #f08a3e;
+  background: rgba(120, 48, 22, 0.82);
+  color: #ffebd2;
+}
+.dsb-btn.is-cooling { opacity: 0.72; }
+.dsb-ico { font-size: 12px; line-height: 1; }
+.dsb-cd {
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--amber);
+}
+.dsb-cd:empty { display: none; }
 
 /* ── 底部操作栏与资源条 ── */
 .bottom-ui {
@@ -907,7 +988,20 @@ body.horde-active .sky-haze { background: radial-gradient(70% 90% at 72% 100%, r
   .resource-plaque { gap: 6px; padding: 0 9px; font-size: 10px; min-height: 32px; bottom: 52px; }
   .resource-plaque .px-icon { width: 13px; height: 13px; }
   .resource-plaque i { height: 13px; }
-  .horde-banner { top: 46px; left: 8px; padding: 4px 10px; font-size: 11px; }
+  .horde-banner { top: 44px; left: 8px; padding: 3px 8px; font-size: 10.5px; }
+  .defense-skill-bar {
+    right: 8px;
+    top: 44px;
+    left: 8px;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 3px 5px;
+    max-width: calc(100% - 16px);
+  }
+  body.horde-active .defense-skill-bar { top: 72px; }
+  .dsb-stage { font-size: 10px; padding: 0 4px 0 2px; }
+  .dsb-btn { flex: 1 1 auto; justify-content: center; height: 24px; padding: 0 5px; font-size: 10px; gap: 3px; }
+  .dsb-ico { font-size: 11px; }
   .right-signs .hud-btn span:nth-child(2) { display: none; }
   .right-signs .hud-btn { padding: 0 8px; }
   .drawer { top: 10px; width: calc(100% - 16px); max-height: calc(100% - 16px); }

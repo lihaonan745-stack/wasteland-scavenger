@@ -20,8 +20,10 @@ const MIME = {
 };
 const SHOTS = path.join(ROOT, 'docs', 'v5.1-wasteland');
 const SHOTS_V52 = path.join(ROOT, 'docs', 'v5.2-labels');
+const SHOTS_V53 = path.join(ROOT, 'docs', 'v5.3-combat');
 fs.mkdirSync(SHOTS, { recursive: true });
 fs.mkdirSync(SHOTS_V52, { recursive: true });
+fs.mkdirSync(SHOTS_V53, { recursive: true });
 
 let count = 0;
 function check(name, ok, detail = '') {
@@ -435,8 +437,130 @@ async function main() {
     check('v5.2 手机 390×844 铭牌 0 重叠且不压底栏', lblMob.count >= 2 && lblMob.overlaps.length === 0 && lblMob.navHits.length === 0 && lblMob.bottomHits.length === 0, JSON.stringify({ count: lblMob.count, ids: lblMob.ids, overlaps: lblMob.overlaps, navHits: lblMob.navHits, bottomHits: lblMob.bottomHits }));
     await shot(cdp, '04-mobile-labels.png', SHOTS_V52);
 
+    // ── v5.3 右侧防线战斗场面与打击感重塑（方案 A）实机验收 ──
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await cdp.eval(`(()=>{
+      const a=__WASTELAND__,s=a.getState();
+      a.closeDrawer();a.closeBuildingBubble();a.setLabelsVisible(true,true);a.setMode('day');a.advanceHorde(60);
+      Object.assign(s.buildings,{greenhouse:5,well:4,scrapyard:5,wind:3,partsFactory:3,research:2,tactical:2,ark:2});
+      s.wonders={water_tower:2,fusion_grid:1,orbital_beacon:1};
+      s.survivors=12;
+      s.jobs={farmer:4,water:2,scavenger:3,technician:2};
+      s.squad.members=[
+        {id:'m1',name:'林烬',cls:'ranger',gear:{}},
+        {id:'m2',name:'老K',cls:'tank',gear:{}},
+        {id:'m3',name:'阿禾',cls:'medic',gear:{}},
+        {id:'m4',name:'小满',cls:'scavenger',gear:{}},
+      ];
+      s.combat.mode='fight';
+      s.combat.enemies=[
+        {id:'z1',name:'疯咬丧尸',hp:4200,maxHp:5000,atk:2,boss:false},
+        {id:'z2',name:'腐烂胖尸',hp:8500,maxHp:10000,atk:3,boss:false},
+        {id:'z3',name:'行尸',hp:4800,maxHp:5000,atk:2,boss:false},
+        {id:'z4',name:'铁甲巨汉尸',hp:6200,maxHp:7000,atk:3,boss:false},
+        {id:'z5',name:'腐烂胖尸',hp:9000,maxHp:10000,atk:3,boss:false},
+      ];
+      for(const m of s.squad.members){s.combat.hp[m.id]=9999;}
+      a.setHeroRage(undefined,100);
+      a.panDefense();
+      a.refresh();
+    })()`);
+    await sleep(2200);
+
+    // 1) 敌我阵地严格分离断言：所有守卫 x < barricadeX，所有活跃丧尸 x > barricadeX
+    const dbg = await cdp.eval(`window.__v5TownDebug?.()`);
+    check('v5.3 敌我阵地严格分离（所有守卫在沙袋左、所有丧尸在沙袋右，0 穿墙混站）',
+      dbg && dbg.guards.length >= 2 && dbg.zombies.length >= 3 &&
+      dbg.guards.every(g => g.x < dbg.barricadeX) &&
+      dbg.zombies.every(z => z.x > dbg.barricadeX + 12),
+      JSON.stringify({ barricadeX: dbg?.barricadeX, guardMaxX: Math.max(...(dbg?.guards||[]).map(g=>g.x)), zombieMinX: Math.min(...(dbg?.zombies||[]).map(z=>z.x)) }));
+
+    // 2) 体型差异断言：胖尸渲染宽度明显大于普通行尸（≥1.5×）
+    const fatZ = dbg.zombies.find(z => z.kind === 'fat');
+    const walkerZ = dbg.zombies.find(z => z.kind === 'walker');
+    check('v5.3 胖尸渲染宽大臃肿显著大于普通行尸（≥1.5×）',
+      !!fatZ && !!walkerZ && fatZ.renderW >= walkerZ.renderW * 1.5,
+      JSON.stringify({ fatW: fatZ?.renderW, walkerW: walkerZ?.renderW, fatH: fatZ?.renderH, walkerH: walkerZ?.renderH }));
+
+    // 3) 去大黑框断言：普通杂兵不再绘制旧版大黑框文字标签
+    const regularZombies = dbg.zombies.filter(z => !z.boss);
+    check('v5.3 普通杂兵彻底砍掉大黑框标签（仅 Boss/精英显示紧凑名牌）',
+      regularZombies.length > 0 && regularZombies.every(z => z.hasBigLabel === false),
+      JSON.stringify({ regularCount: regularZombies.length }));
+
+    // 4) 打击感断言：产生曳光弹、伤害飘字、击杀掉落粒子
+    check('v5.3 战斗产出曳光弹、伤害飘字与击杀掉落粒子',
+      dbg.fxCounts.totalTracersSpawned > 0 && dbg.fxCounts.totalDmgTextsSpawned > 0 && dbg.fxCounts.totalLootOrbsSpawned > 0,
+      JSON.stringify(dbg.fxCounts));
+
+    // 5) 桌面防线快捷技能条可见、可点击且零报错
+    const dsbDesk = await cdp.eval(`(()=>{const b=document.getElementById('defense-skill-bar');return {visible:!!(b&&!b.hidden),btns:[...document.querySelectorAll('#defense-skill-bar .dsb-btn')].length};})()`);
+    check('v5.3 桌面端防线快捷技能条可见且含 3 枚技能按钮',
+      dsbDesk.visible && dsbDesk.btns === 3,
+      JSON.stringify(dsbDesk));
+
+    await shot(cdp, '01-desktop-combat-live.png', SHOTS_V53);
+
+    // 截图 2：血月尸潮 + 燃烧瓶/照明弹大场面 + 点击快捷技能条按钮
+    await cdp.eval(`__WASTELAND__.action('startHorde');__WASTELAND__.getState().combat.enemies.push({id:'boss1',name:'巨力暴走尸',hp:12000,maxHp:15000,atk:4,boss:true});`);
+    await sleep(900);
+    await cdp.click('#dsb-molotov');
+    await cdp.click('#dsb-flare');
+    await sleep(300);
+    const cdCheck = await cdp.eval(`({molotovCd:document.getElementById('dsb-molotov-cd')?.textContent,flareCd:document.getElementById('dsb-flare-cd')?.textContent,effects:__WASTELAND__.getTown().effects})`);
+    check('v5.3 点击防线快捷技能条按钮可触发燃烧瓶与照明弹并进入冷却/生效',
+      cdCheck.effects > 0 && (cdCheck.molotovCd.length > 0 || cdCheck.flareCd.length > 0),
+      JSON.stringify(cdCheck));
+    await shot(cdp, '02-desktop-bloodmoon-skill.png', SHOTS_V53);
+
+    // 截图 3：390×844 手机竖屏「右侧防线」黄金一屏视野
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await sleep(300);
+    await cdp.eval(`(()=>{
+      const a=__WASTELAND__,s=a.getState();
+      a.advanceHorde(60);a.setMode('day');
+      s.combat.mode='fight';
+      s.combat.enemies=[
+        {id:'mz1',name:'疯咬丧尸',hp:4100,maxHp:5000,atk:2,boss:false},
+        {id:'mz2',name:'腐烂胖尸',hp:8200,maxHp:10000,atk:3,boss:false},
+        {id:'mz3',name:'行尸',hp:4600,maxHp:5000,atk:2,boss:false},
+        {id:'mz4',name:'铁甲巨汉尸',hp:6300,maxHp:7000,atk:3,boss:false},
+      ];
+      for(const m of s.squad.members){s.combat.hp[m.id]=9999;}
+      a.setHeroRage(undefined,100);
+      a.refresh();
+    })()`);
+    await sleep(200);
+    await cdp.click('[data-pan="defense"]');
+    await sleep(1400);
+    const mobCombat = await cdp.eval(`(()=>{
+      const d=window.__v5TownDebug();
+      const toScreen=x=>(x-d.offset)*d.zoom;
+      return {
+        offset:Math.round(d.offset),
+        width:Math.round(d.width),
+        viewRight:Math.round(d.offset+d.width/d.zoom),
+        overflow:document.documentElement.scrollWidth-innerWidth,
+        towerInView:toScreen(d.towerX)>=0 && toScreen(d.towerX+36)<=d.width,
+        barricadeInView:toScreen(d.barricadeX)>=0 && toScreen(d.barricadeX)<=d.width,
+        guardsInView:d.guards.every(g=>toScreen(g.x)>=0 && toScreen(g.x)<=d.width),
+        zombiesInView:d.zombies.filter(z=>toScreen(z.x)>=0 && toScreen(z.x)<=d.width).length,
+        skillBarVisible:!document.getElementById('defense-skill-bar').hidden,
+      };
+    })()`);
+    check('v5.3 手机 390×844 点「右侧防线」后哨塔、沙袋、守卫与丧尸同屏可见且零横向溢出',
+      mobCombat.overflow === 0 && mobCombat.towerInView && mobCombat.barricadeInView && mobCombat.guardsInView && mobCombat.zombiesInView >= 2 && mobCombat.skillBarVisible,
+      JSON.stringify(mobCombat));
+    await shot(cdp, '03-mobile-combat-view.png', SHOTS_V53);
+
+    // 截图 4：桌面 1440×900 营地全景确认 v5.2 建筑铭牌与小人接地零回归
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await cdp.eval(`__WASTELAND__.panTo(0);__WASTELAND__.setLabelsVisible(true,true);__WASTELAND__.refresh()`);
+    await sleep(600);
+    await shot(cdp, '04-desktop-camp-labels.png', SHOTS_V53);
+
     check('全程零 JS 错误 / console.error / 404', cdp.errors.length === 0, cdp.errors.join(' | '));
-    console.log(`\n════════════════════════════════════════\n  v5.2 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS_V52}\n════════════════════════════════════════`);
+    console.log(`\n════════════════════════════════════════\n  v5.3 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS_V53}\n════════════════════════════════════════`);
   } finally {
     try { cdp?.ws?.close(); } catch {}
     try { child.kill(); } catch {}

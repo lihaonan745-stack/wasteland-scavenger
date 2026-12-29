@@ -9,7 +9,16 @@ import {
   WALKABLE_Y_MAX,
   ROAD_Y,
   ROAD_H,
+  DEFENSE_TOWER_X,
+  BARRICADE_X,
+  WIRE_X,
+  GUARD_MIN_X,
+  GUARD_MAX_X,
+  ZOMBIE_MIN_X,
+  ZOMBIE_MAX_X,
   clampFootY,
+  clampGuardX,
+  clampZombieX,
   tickTownSim,
   getTownSimDebug,
 } from '../engine/town-sim.js';
@@ -56,7 +65,7 @@ export const BUILDING_LABEL_ANCHORS = {
     const top = 104 - Math.min(88, 66 + lv * 8);
     return { x: 1024, y: top };
   },
-  defense: () => ({ x: 1090, y: 52 }),
+  defense: () => ({ x: DEFENSE_TOWER_X + 18, y: 48 }),
 };
 
 /* ───────── 废土写实调色板（零纯黑粗框、零儿童高饱和蓝绿） ───────── */
@@ -520,39 +529,116 @@ function signalTower(P, lv) {
   P(x + 14, top + 2, 12, 1, '#6d757d');
 }
 
-/* ───────── 右侧防线静态件 ───────── */
+/* ───────── 右侧防线静态件（v5.3 三段式：左守阵地 · 中交火带 · 右涌入区） ───────── */
 function defenseStatic(P, lv) {
+  const tx = DEFENSE_TOWER_X;
   const base = BUILDING_BASE_Y;
-  // 哨塔 + 探照灯
-  P(1078, 76, 4, base - 76, '#43484c');
-  P(1098, 76, 4, base - 76, '#43484c');
-  for (let y = 92; y < base; y += 16) P(1080, y, 20, 2, '#3a3e42');
-  panel(P, 1074, 58, 32, 20, '#4e524c', '#3d403c', LINE);
-  steelRoof(P, 1071, 52, 38, 7, '#383d42', '#525860', '#6e4733');
-  winLit(P, 1080, 63, 20, 7, true);
-  // 探照灯头
-  box(P, 1104, 62, 7, 7, '#4f555c', LINE);
-  P(1109, 63, 2, 5, '#f2d98a');
-  // 自动机炮台
-  box(P, 1192, base - 10, 24, 10, '#3e4347', LINE);
-  box(P, 1196, base - 22, 16, 13, '#52595f', LINE);
-  box(P, 1210, base - 19, 18, 4, '#363b40', LINE);
-  P(1226, base - 18, 2, 2, '#d49a3a');
-  // 拒马铁丝网
-  for (const hx of [1254, 1286]) {
-    P(hx, base - 12, 2, 14, '#5a4a3c');
-    P(hx + 10, base - 12, 2, 14, '#5a4a3c');
-    P(hx - 2, base - 6, 16, 2, '#4d4136');
-    P(hx - 2, base - 10, 16, 1, '#6d747a');
+  // 高耸探照灯哨塔（塔顶留出守望射手站位）
+  P(tx + 4, 72, 4, base - 72, '#3d4247');
+  P(tx + 28, 72, 4, base - 72, '#3d4247');
+  P(tx + 5, 72, 1, base - 72, '#626a73');
+  P(tx + 29, 72, 1, base - 72, '#626a73');
+  for (let y = 84; y < base; y += 14) {
+    P(tx + 6, y, 24, 2, '#34383d');
+    P(tx + 7, y + 4, 2, 2, '#4a5057');
+    P(tx + 25, y + 8, 2, 2, '#4a5057');
   }
-  if (lv > 2) box(P, 1232, base - 12, 14, 12, '#4e5b47', LINE);
+  // 哨塔装甲掩体与探照灯
+  panel(P, tx, 54, 36, 20, '#4d534b', '#3b403a', LINE);
+  P(tx + 1, 55, 34, 2, '#6c7569');
+  steelRoof(P, tx - 3, 48, 42, 7, '#383d42', '#586069', '#6e4733');
+  winLit(P, tx + 6, 59, 18, 7, true);
+  // 塔顶探照灯头
+  box(P, tx + 32, 58, 8, 8, '#4f555c', LINE);
+  P(tx + 38, 59, 2, 6, '#fff0b3');
+
+  // 中区杀伤带：路面弹坑焦痕与铁丝网拒马（BARRICADE_X .. WIRE_X）
+  for (const [cx, cy, rw] of [[BARRICADE_X + 34, 168, 12], [BARRICADE_X + 58, 183, 10], [BARRICADE_X + 76, 165, 9]]) {
+    P(cx, cy, rw, 4, '#171513');
+    P(cx + 2, cy + 1, rw - 4, 2, '#2d2621');
+    P(cx + 1, cy - 1, 3, 1, '#3d342c');
+  }
+  // 铁丝网拒马（沿杀伤带右沿错落布置，不挡子弹视线）
+  for (const [hx, hy] of [[WIRE_X - 8, 156], [WIRE_X + 2, 178], [WIRE_X + 26, 162], [WIRE_X + 38, 186]]) {
+    P(hx, hy - 10, 2, 12, '#5a4a3c');
+    P(hx + 10, hy - 10, 2, 12, '#5a4a3c');
+    P(hx - 2, hy - 5, 16, 2, '#473c32');
+    P(hx - 1, hy - 8, 14, 1, '#7a838c');
+    P(hx + 2, hy - 9, 2, 1, '#9ca6b0');
+    P(hx + 8, hy - 7, 2, 1, '#9ca6b0');
+  }
+  if (lv > 2) {
+    box(P, BARRICADE_X - 38, base - 10, 14, 10, '#4e5b47', LINE);
+    P(BARRICADE_X - 36, base - 8, 10, 2, '#738569');
+  }
 }
+
+// 厚实醒目的多层沙袋掩体 + 铁皮防爆墙（纵贯道路走廊，血月下依然高辨识度）
 function sandbags(P) {
-  const y = 152;
-  for (let i = 0; i < 10; i++) {
-    const x = 1104 + i * 11;
-    box(P, x, y - 6, 11, 6, i % 2 ? '#6e6450' : '#635a47', LINE_RUST);
-    P(x + 1, y - 5, 8, 1, '#857963');
+  const bx = BARRICADE_X - 10;
+  // 地面阴影与混凝土基条
+  P(bx - 2, 146, 18, 56, 'rgba(6,8,10,0.45)');
+  // 后层铁皮防爆挡板（黄黑警示斜纹边）
+  box(P, bx, 144, 10, 56, '#464d54', LINE);
+  for (let y = 148; y < 198; y += 8) {
+    P(bx + 1, y, 2, 4, '#d9a441');
+    P(bx + 1, y + 4, 2, 4, '#1e2022');
+    P(bx + 4, y + 2, 4, 2, '#5d6670');
+  }
+  // 4 层厚实堆叠沙袋（高对比暖卡其 + 亮顶边，一眼识别为沙袋防线）
+  for (let row = 0; row < 6; row++) {
+    const y = 146 + row * 9;
+    const xShift = (row % 2) * 3;
+    // 底排沙袋
+    box(P, bx + 4 + xShift, y, 12, 8, '#8a7a5c', '#261e15');
+    P(P_X(bx + 5 + xShift, 1, 0, 0), y + 1, 10, 2, '#b39f79');
+    P(bx + 5 + xShift, y + 5, 10, 2, '#5e523d');
+    // 前排补厚沙袋
+    box(P, bx + 1 + (row % 2 ? 0 : 2), y + 4, 11, 7, '#7d6e52', '#261e15');
+    P(bx + 2 + (row % 2 ? 0 : 2), y + 5, 9, 1, '#a8946f');
+  }
+}
+
+// 沙袋防爆墙上的自动重机枪炮塔（动态绘制带后坐力与枪口焰）
+function drawAutoTurret(P, recoilX, muzzleOn, t) {
+  const tx = BARRICADE_X - 16 - recoilX;
+  const ty = 152;
+  // 钢支架底座
+  box(P, BARRICADE_X - 14, ty + 10, 14, 6, '#34393e', LINE);
+  P(BARRICADE_X - 11, ty + 6, 8, 5, '#464d54');
+  // 炮塔装甲机身
+  box(P, tx, ty - 2, 16, 10, '#5a636b', LINE);
+  P(tx + 1, ty - 1, 14, 2, '#7d8894');
+  P(tx + 2, ty + 3, 6, 3, '#b88b3a'); // 警示条
+  // 双联重机枪枪管朝右
+  box(P, tx + 14, ty, 18, 4, '#2d3136', LINE);
+  P(tx + 15, ty + 1, 16, 1, '#68727d');
+  P(tx + 28, ty + 1, 3, 2, '#d49a3a');
+  // 炮塔顶运行绿/琥珀指示灯
+  P(tx + 5, ty - 4, 3, 2, Math.floor(t * 4) % 2 ? '#6ba368' : '#e09f3e');
+  if (muzzleOn) {
+    P(tx + 32, ty - 3, 9, 10, '#ffcf5c');
+    P(tx + 35, ty - 1, 7, 6, '#fff6cc');
+    P(tx + 40, ty + 1, 4, 2, '#ff8e3c');
+  }
+}
+
+// 哨塔顶部守望射手（持续朝右瞄准点射）
+function drawTowerGunner(P, muzzleOn) {
+  const gx = DEFENSE_TOWER_X + 18;
+  const gy = 54;
+  // 半身守望兵
+  box(P, gx - 2, gy - 11, 7, 7, '#4d5c45', LINE);
+  P(gx - 1, gy - 10, 5, 2, '#697d5e');
+  box(P, gx - 1, gy - 16, 5, 5, '#cca787', LINE);
+  P(gx - 2, gy - 17, 7, 2, '#3d4a3a');
+  P(gx, gy - 14, 4, 1, '#5ea8c4');
+  // 高架狙击/机炮枪管
+  P(gx + 3, gy - 9, 13, 2, '#282d33');
+  P(gx + 10, gy - 9, 5, 1, '#7a848e');
+  if (muzzleOn) {
+    P(gx + 16, gy - 11, 7, 6, '#ffd773');
+    P(gx + 19, gy - 10, 5, 4, '#fff8d6');
   }
 }
 
@@ -777,68 +863,209 @@ function truck(P, ctx, s, x, footY, dir, t, v) {
   }
 }
 
+// 根据类型返回准确的渲染尺寸（胖尸显著宽大臃肿 ≥1.8×，与普通行尸和瘦长士兵一眼区分）
+function getZombieDims(kind, boss) {
+  if (boss || kind === 'boss') return { w: 20, h: 28 };
+  if (kind === 'fat') return { w: 17, h: 23 };
+  if (kind === 'armored') return { w: 12, h: 20 };
+  if (kind === 'runner') return { w: 10, h: 16 };
+  return { w: 9, h: 19 };
+}
+
+// 4 类鲜明像素丧尸剪影（全部面朝左扑向防线，支持受击闪白与抵近挥爪动画）
 function zombie(P, ctx, s, cx, footY, o) {
-  const big = o.boss;
   const by = Math.round(footY);
-  const h = big ? 23 : 19;
-  const w = big ? 11 : 8;
-  const X = Math.round(cx - w / 2);
-  const Y = by - h;
+  const kind = o.boss ? 'boss' : (o.kind || 'walker');
+  const dims = getZombieDims(kind, o.boss);
   const st = o.frame ? 1 : 0;
+  const lunge = o.attacking ? (o.frame ? -2 : 0) : 0;
+  const xBase = Math.round(cx) + lunge;
+  const flash = !!o.flash;
 
-  drawShadow(ctx, cx, by, big ? 7 : 4.8, 2.0, s);
+  const skin = flash ? '#f7f9fc' : o.skin;
+  const coat = flash ? '#eef2f6' : o.coat;
+  const coat2 = flash ? '#ffffff' : o.coat2;
+  const pants = flash ? '#d9e0e8' : o.pants;
+  const hair = flash ? '#ffffff' : o.hair;
+  const line = flash ? '#cfd8e3' : LINE;
 
-  P(X + 1, Y + h - 6 - st, 2, 6 + st, o.pants);
-  P(X + w - 3, Y + h - 6 + st, 2, 6 - st, o.pants);
-  box(P, X, Y + 6, w, h - 11, o.coat, LINE);
-  P(X + 1, Y + 8, 2, 3, o.coat2);
-  // 前伸手臂（朝向左防线）
-  P(X - 4, Y + 7, 5, 2, o.skin);
-  P(X - 3, Y + 10, 4, 2, o.skin);
-  // 头部（低饱和腐绿/灰白）
-  box(P, X + 1, Y, w - 2, 6, o.skin, LINE);
-  P(X + 1, Y, w - 2, 2, o.hair);
-  P(X + 2, Y + 3, 1, 1, '#d14f45');
-  if (o.armor) {
-    box(P, X, Y + 6, w, 4, '#4c545c', LINE);
-    P(X + 1, Y - 1, w - 2, 3, '#576069');
+  drawShadow(ctx, xBase, by, dims.w * 0.56, kind === 'fat' || kind === 'boss' ? 2.8 : 2.0, s);
+
+  if (kind === 'fat') {
+    // 胖尸 / 巨怪：1.85× 宽大臃肿体型 + 明显突出大肚腩 + 粗壮双臂 + 变异脓疱
+    const X = xBase - 8;
+    const Y = by - 23;
+    // 粗短腿
+    P(X + 3, Y + 17 - st, 4, 6 + st, pants);
+    P(X + 10, Y + 17 + st, 4, 6 - st, pants);
+    // 臃肿圆肚躯干
+    box(P, X + 1, Y + 6, 15, 13, coat, line);
+    P(X, Y + 9, 17, 9, skin);           // 裂开衣衫露出的巨大腐绿肚腩
+    P(X + 2, Y + 10, 12, 6, flash ? '#ffffff' : '#7b8c63');
+    P(X + 1, Y + 14, 15, 3, flash ? '#e8edf2' : '#566345');
+    // 破烂肩背衣襟与黄色脓疱变异点
+    P(X + 2, Y + 6, 13, 3, coat2);
+    if (!flash) {
+      P(X + 3, Y + 12, 2, 2, '#d4b856');
+      P(X + 11, Y + 11, 2, 2, '#c9ab4a');
+      P(X + 13, Y + 7, 2, 2, '#d4b856');
+    }
+    // 粗壮双臂前垂/扑抓
+    P(X - 4, Y + 8 - st, 6, 4, skin);
+    P(X - 5, Y + 10 + st, 4, 3, skin);
+    P(X + 13, Y + 9, 4, 6, skin);
+    // 矮缩宽头嵌在厚肩里
+    box(P, X + 4, Y + 1, 8, 6, skin, line);
+    P(P_X(X + 5, 1, 0, 0), Y + 1, 6, 2, hair);
+    if (!flash) P(X + 5, Y + 3, 2, 2, '#e85d4a'); // 浊红凶眼
+    return dims;
   }
-  if (big) P(X + 1, Y + h - 8, w - 2, 2, '#d49a3a');
+
+  if (kind === 'boss') {
+    // 精英 / 尸王：20×28 压迫感巨型变异体 + 红金肩甲与脊刺
+    const X = xBase - 10;
+    const Y = by - 28;
+    // 粗壮下肢
+    P(X + 3, Y + 20 - st, 5, 8 + st, pants);
+    P(X + 12, Y + 20 + st, 5, 8 - st, pants);
+    // 宽厚重甲胸腔
+    box(P, X + 1, Y + 7, 18, 15, coat, line);
+    box(P, X, Y + 6, 6, 8, flash ? '#ffffff' : '#573b47', line);
+    box(P, X + 14, Y + 6, 6, 8, flash ? '#ffffff' : '#573b47', line);
+    P(X + 2, Y + 7, 16, 2, flash ? '#ffffff' : '#e09f3e');
+    P(X + 6, Y + 12, 8, 6, flash ? '#ffffff' : '#9c3c36');
+    // 巨大前挥利爪
+    P(X - 6, Y + 9 - st, 8, 4, skin);
+    P(X - 8, Y + 11, 3, 2, flash ? '#ffffff' : '#e09f3e');
+    P(X - 5, Y + 14 + st, 7, 3, skin);
+    // 狰狞头颅与变异红角
+    box(P, X + 5, Y + 1, 10, 7, skin, line);
+    P(X + 4, Y, 3, 3, flash ? '#ffffff' : '#d65a4f');
+    P(X + 13, Y, 3, 3, flash ? '#ffffff' : '#d65a4f');
+    if (!flash) {
+      P(X + 6, Y + 3, 2, 2, '#ff4d42');
+      P(X + 10, Y + 3, 2, 2, '#ff4d42');
+    }
+    return dims;
+  }
+
+  if (kind === 'runner') {
+    // 疾跑 / 疯咬：压低身姿前冲姿态 + 猩红双眼 + 细微速度残影
+    const X = xBase - 5;
+    const Y = by - 16;
+    if (!flash) {
+      // 右侧速度残影
+      P(X + 10, Y + 5, 5, 1, 'rgba(214,90,79,0.35)');
+      P(X + 12, Y + 9, 4, 1, 'rgba(214,90,79,0.28)');
+      P(X + 11, Y + 13, 3, 1, 'rgba(214,90,79,0.22)');
+    }
+    // 跨步蹬地双腿
+    P(X + 2 - st, Y + 11, 2, 5, pants);
+    P(X + 7 + st, Y + 11, 2, 5, pants);
+    // 明显前倾躯干
+    box(P, X + 2, Y + 5, 7, 7, coat, line);
+    P(X + 3, Y + 6, 4, 2, coat2);
+    // 低垂前伸利爪
+    P(X - 4, Y + 5 + st, 6, 2, skin);
+    P(X - 3, Y + 8 - st, 5, 2, skin);
+    // 前探头部 + 醒目猩红双眼
+    box(P, X - 1, Y, 6, 5, skin, line);
+    P(X - 1, Y, 6, 2, hair);
+    if (!flash) P(X, Y + 2, 2, 1, '#ff3b30');
+    return dims;
+  }
+
+  if (kind === 'armored') {
+    // 重甲尸：宽肩防暴背心与头盔
+    const X = xBase - 6;
+    const Y = by - 20;
+    P(X + 2, Y + 14 - st, 3, 6 + st, pants);
+    P(X + 7, Y + 14 + st, 3, 6 - st, pants);
+    box(P, X, Y + 6, 12, 9, coat, line);
+    P(X + 1, Y + 7, 10, 3, flash ? '#ffffff' : '#6b7785');
+    P(X + 1, Y + 11, 10, 2, flash ? '#e8edf2' : '#3a424a');
+    P(X - 4, Y + 8 - st, 5, 2, skin);
+    P(X - 3, Y + 11 + st, 4, 2, skin);
+    box(P, X + 2, Y, 8, 6, skin, line);
+    box(P, X + 1, Y - 1, 10, 3, flash ? '#ffffff' : '#535e69', line);
+    if (!flash) P(X + 3, Y + 3, 2, 1, '#e8685a');
+    return dims;
+  }
+
+  // walker 普通行尸：明显驼背佝偻、双臂前伸蹒跚晃动、腐绿皮肤
+  const X = xBase - 4;
+  const Y = by - 19;
+  // 拖沓弯曲双腿
+  P(X + 2, Y + 13 - st, 2, 6 + st, pants);
+  P(X + 5, Y + 13 + st, 2, 6 - st, pants);
+  // 驼背前倾躯干
+  box(P, X + 1, Y + 6, 8, 8, coat, line);
+  P(X + 4, Y + 5, 5, 3, coat2); // 拱起驼背轮廓
+  // 双臂水平僵硬前伸朝左
+  P(X - 5, Y + 7 + st, 6, 2, skin);
+  P(X - 4, Y + 10 - st, 5, 2, skin);
+  // 前倾低头
+  box(P, X, Y + 1, 6, 5, skin, line);
+  P(X, Y + 1, 6, 2, hair);
+  if (!flash) P(X + 1, Y + 3, 1, 1, '#e04f43');
+  return dims;
 }
 
 const ZLOOK = {
-  walker: { skin: '#647356', hair: '#2e3329', coat: '#453e38', coat2: '#5c524a', pants: '#2f3033' },
-  runner: { skin: '#6e7d5d', hair: '#2a2e25', coat: '#543836', coat2: '#6e4947', pants: '#2b2c30' },
-  armored: { skin: '#58664f', hair: '#272b24', coat: '#40474f', coat2: '#56606b', pants: '#272c30', armor: true },
-  fat: { skin: '#687857', hair: '#2e3329', coat: '#524938', coat2: '#6b5e49', pants: '#302c28' },
-  boss: { skin: '#6c5a6e', hair: '#2d2530', coat: '#423342', coat2: '#5c465c', pants: '#241f26', armor: true },
+  walker: { skin: '#6c8256', hair: '#2e3329', coat: '#433b35', coat2: '#5d5148', pants: '#2c2d30' },
+  runner: { skin: '#7c8f62', hair: '#2a2220', coat: '#5c2f2d', coat2: '#7a3f3c', pants: '#262426' },
+  armored: { skin: '#586951', hair: '#272b24', coat: '#444d57', coat2: '#626f7d', pants: '#262b30', armor: true },
+  fat: { skin: '#768c5c', hair: '#2d3326', coat: '#544a38', coat2: '#73654d', pants: '#2e2924' },
+  boss: { skin: '#73586e', hair: '#2a1f29', coat: '#472a36', coat2: '#693b4b', pants: '#221c22', armor: true },
 };
 
+// 严格钳位所有活跃丧尸到 BARRICADE_X + 16 .. TOWN_WIDTH - 10，绝不越过沙袋混站
 function enemyPoints(s, state) {
   const out = [];
   const h = api.getHorde?.();
   if (h?.active) {
     for (const z of h.zombies || []) {
+      const mappedX = clampZombieX(ZOMBIE_MIN_X + Math.max(0, Math.min(1.06, z.x)) * (ZOMBIE_MAX_X - ZOMBIE_MIN_X - 8));
+      const zy = clampFootY(164 + (z.lane || 0) * 13);
       out.push({
-        x: 1120 + z.x * 210,
-        y: clampFootY(172 + (z.lane || 0) * 11),
-        hp: z.hp / z.maxHp,
+        id: z.id || `h_${out.length}`,
+        x: mappedX,
+        y: zy,
+        hp: Math.max(0, Math.min(1, z.hp / Math.max(1, z.maxHp))),
         name: ZK[z.kind] || '行尸',
-        kind: z.kind,
+        kind: z.kind || 'walker',
         boss: false,
+        attacking: !!z.attacking || mappedX <= ZOMBIE_MIN_X + 6,
       });
     }
   }
-  (state.combat.enemies || []).slice(0, 6).forEach((e, i) => {
+  const combatEnemies = (state.combat.enemies || []).slice(0, 6);
+  const t = s.time || 0;
+  combatEnemies.forEach((e, i) => {
+    const nm = e.name || '';
+    const isFat = /胖|巨|肿|脓|缝|肉/.test(nm);
+    const isRunner = /疯|疾|猎|爪|爬|夜/.test(nm);
+    const isArmored = /甲|盾|武|碾|炉|铁/.test(nm);
+    const isWalker = /行尸|普通|丧尸/.test(nm) && !isFat && !isRunner && !isArmored;
+    const kind = e.boss ? 'boss' : isFat ? 'fat' : isRunner ? 'runner' : isArmored ? 'armored' : isWalker ? 'walker' : ['walker', 'runner', 'fat', 'armored'][i % 4];
+    // 自然的推进与抵近沙袋压迫站位（绝对 >= ZOMBIE_MIN_X）
+    const approach = Math.sin(t * 0.55 + i * 1.3) * 4;
+    const baseDist = ZOMBIE_MIN_X + 8 + i * 26 + approach;
+    const ex = clampZombieX(e.boss ? Math.max(ZOMBIE_MIN_X + 34, baseDist + 16) : baseDist);
+    const laneY = clampFootY(162 + (i % 3) * 13);
     out.push({
-      x: 1188 + i * 24,
-      y: clampFootY(172 + (i % 2) * 12),
-      hp: e.hp / e.maxHp,
+      id: e.id || `c_${i}_${e.name || ''}`,
+      x: ex,
+      y: laneY,
+      hp: Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp))),
       name: e.name,
-      kind: e.boss ? 'boss' : ['walker', 'runner', 'fat', 'armored'][i % 4],
-      boss: e.boss,
+      kind,
+      boss: !!e.boss,
+      attacking: ex <= ZOMBIE_MIN_X + 14,
     });
   });
+
+  // 常态战斗空窗兜底（仅当战斗寻路短瞬间空时，保持防线前有视觉巡游丧尸？不，尊重真实combat数据，仅在已有敌人时渲染）
   return out;
 }
 
@@ -886,8 +1113,54 @@ export function initTownCanvas(canvas, ctxObj) {
     frames: 0, time: 0, selected: null, effects: [],
     last: performance.now(), raf: 0,
     dragging: false, moved: false, startX: 0, startOffset: 0, hordeFxAt: -99,
+    // v5.3 防线战斗视觉特效状态（纯粹客户端视觉演出，不碰数值引擎）
+    tracers: [],
+    shellCasings: [],
+    dmgTexts: [],
+    lootOrbs: [],
+    deathPuffs: [],
+    hitFlashes: {}, // id -> expiry time
+    lastEnemyHp: {},
+    lastEnemyPos: {},
+    muzzleTimers: { turret: 0, tower: 0, guards: [0, 0, 0, 0] },
+    turretRecoil: 0,
+    barricadeShake: 0,
+    nextShotAt: 0,
+    nextTurretAt: 0,
+    nextTowerAt: 0,
+    nextKillBurstAt: 0,
+    totalTracersSpawned: 0,
+    totalDmgTextsSpawned: 0,
+    totalLootOrbsSpawned: 0,
+    lastGuardsDebug: [],
+    lastZombiesDebug: [],
   };
   api = { ...ctxObj, state };
+  // 只读调试钩子（供自动化 QA 与截图验收精确断言）
+  window.__v5TownDebug = () => ({
+    barricadeX: BARRICADE_X,
+    wireX: WIRE_X,
+    towerX: DEFENSE_TOWER_X,
+    guardMaxX: GUARD_MAX_X,
+    zombieMinX: ZOMBIE_MIN_X,
+    offset: state.offset,
+    zoom: state.zoom,
+    width: state.width,
+    height: state.height,
+    guards: state.lastGuardsDebug.map(g => ({ ...g })),
+    zombies: state.lastZombiesDebug.map(z => ({ ...z })),
+    fxCounts: {
+      tracers: state.tracers.length,
+      totalTracersSpawned: state.totalTracersSpawned,
+      dmgTexts: state.dmgTexts.length,
+      totalDmgTextsSpawned: state.totalDmgTextsSpawned,
+      lootOrbs: state.lootOrbs.length,
+      totalLootOrbsSpawned: state.totalLootOrbsSpawned,
+      shellCasings: state.shellCasings.length,
+      hitFlashes: Object.keys(state.hitFlashes).length,
+      effects: state.effects.length,
+    },
+  });
   const resize = () => {
     const r = canvas.getBoundingClientRect();
     state.width = r.width;
@@ -985,8 +1258,8 @@ function findBuildingAt(p) {
   if (site) return site.id;
   // 集装箱营房（地面主区域）
   if (p.x >= 466 && p.x <= 594 && p.y >= 102 && p.y <= BUILDING_BASE_Y) return 'barracks';
-  // 右侧哨塔与自动机炮防线
-  if (p.x >= 1070 && p.x <= 1244 && p.y >= 52 && p.y <= BUILDING_BASE_Y) return 'defense';
+  // 右侧哨塔、沙袋防爆墙与自动机炮防线
+  if (p.x >= DEFENSE_TOWER_X - 4 && p.x <= BARRICADE_X + 16 && p.y >= 48 && p.y <= 198) return 'defense';
   return null;
 }
 function hitTest(e) {
@@ -1030,13 +1303,34 @@ export function setTownDefenseFocus() {
 }
 export function triggerTownHordeFx(kind) {
   if (!api) return;
-  api.state.hordeFxAt = api.state.time;
-  if (kind === 'flare') api.state.effects.push({ type: 'flare', x: 1090, y: 92, life: 4 });
-  else api.state.effects.push({ type: 'fire', x: 1140, y: 192, life: 4 });
+  const s = api.state;
+  s.hordeFxAt = s.time;
+  if (kind === 'flare') {
+    s.effects.push({ type: 'flare', x: BARRICADE_X - 24, y: 120, tx: BARRICADE_X + 76, ty: 38, life: 4.5, maxLife: 4.5 });
+  } else {
+    // 抛物线投掷燃烧瓶 → 杀伤带爆炸成多层像素火海
+    s.effects.push({ type: 'molotovArc', x0: BARRICADE_X - 18, y0: 152, x1: BARRICADE_X + 68, y1: 184, life: 0.42, maxLife: 0.42 });
+    s.effects.push({ type: 'fire', x: BARRICADE_X + 16, y: 192, life: 4.2, maxLife: 4.2 });
+    s.barricadeShake = 2;
+  }
 }
 export function triggerTownUltFx(cls, name) {
   if (!api) return;
-  api.state.effects.push({ type: 'ult', cls: cls || 'ranger', name: name || '', x: 1148, y: 152, life: 1.3 });
+  const s = api.state;
+  s.effects.push({ type: 'ult', cls: cls || 'ranger', name: name || '', x: BARRICADE_X + 6, y: 156, life: 1.4, maxLife: 1.4 });
+  // 怒气大招触发密集扫射曳光弹雨
+  for (let i = 0; i < 6; i++) {
+    s.tracers.push({
+      x0: BARRICADE_X + 6, y0: 150 + (i % 4) * 9,
+      x1: ZOMBIE_MIN_X + 40 + i * 24, y1: 156 + ((i * 7) % 28),
+      life: 0.16 + i * 0.03, maxLife: 0.16 + i * 0.03,
+      color: { ranger: '#7fe6ff', tank: '#ffb648', medic: '#8ff0a4', scavenger: '#ff7a4a' }[cls] || '#ffe494',
+      heavy: true,
+    });
+    s.totalTracersSpawned++;
+  }
+  s.turretRecoil = 3;
+  s.barricadeShake = 2;
 }
 
 function draw(s, api) {
@@ -1109,18 +1403,178 @@ function draw(s, api) {
     actors.push({ kind: 'truck', y: clampFootY(tr.y), tr, i });
   });
 
-  // 右侧防线小队（严格站在防线地面 WALKABLE_Y_MIN..WALKABLE_Y_MIN+10）
-  (st.squad.members || []).slice(0, 4).forEach((m, i) => {
-    const sy = clampFootY(155 + (i % 2) * 3);
-    actors.push({ kind: 'squad', y: sy, x: 1110 + i * 21, m, i });
+  // 右侧防线小队（严格依托沙袋掩体后方 x <= BARRICADE_X - 10，绝不冲入尸堆混站）
+  const guardPositions = [
+    { x: BARRICADE_X - 24, y: 164 },
+    { x: BARRICADE_X - 28, y: 178 },
+    { x: BARRICADE_X - 42, y: 169 },
+    { x: BARRICADE_X - 44, y: 186 },
+  ];
+  const squadMembers = (st.squad.members || []).slice(0, 4);
+  const guardsDebug = [];
+  squadMembers.forEach((m, i) => {
+    const pos = guardPositions[i] || guardPositions[0];
+    const gx = clampGuardX(pos.x);
+    const gy = clampFootY(pos.y);
+    guardsDebug.push({ id: m.id, cls: m.cls, x: gx, y: gy });
+    actors.push({ kind: 'squad', y: gy, x: gx, m, i });
   });
+  s.lastGuardsDebug = guardsDebug;
 
-  // 丧尸
+  // 丧尸（严格钳位 x >= ZOMBIE_MIN_X = BARRICADE_X + 16）
   const enemies = enemyPoints(s, st);
+
+  // 侦测丧尸掉血与击杀，触发受击闪白、伤害飘字、击杀爆掉落飞回营地
+  const nowIds = new Set();
+  const spawnDmgText = (ex, ey, val, isCrit) => {
+    if (s.dmgTexts.length >= 10) s.dmgTexts.shift();
+    const laneShift = (s.dmgTexts.length % 3) * 6;
+    s.dmgTexts.push({
+      x: ex + (Math.random() - 0.5) * 18,
+      y: ey - (isCrit ? 30 : 22) - laneShift,
+      text: isCrit ? `${val}!` : `${val}`,
+      crit: isCrit,
+      life: 0.72,
+      maxLife: 0.72,
+    });
+    s.totalDmgTextsSpawned++;
+  };
+  const spawnKillLoot = (ex, ey, kind) => {
+    // 控制同屏掉落光球上限，弧线优雅飞回营地不杂乱
+    if (s.lootOrbs.length >= 6) return;
+    // 灰绿血肉微粒爆散
+    const count = kind === 'fat' || kind === 'boss' ? 8 : 5;
+    for (let k = 0; k < count; k++) {
+      s.deathPuffs.push({
+        x: ex + (Math.random() - 0.5) * 8,
+        y: ey - 6 - Math.random() * 8,
+        vx: (Math.random() - 0.35) * 34,
+        vy: -20 - Math.random() * 30,
+        life: 0.48 + Math.random() * 0.25,
+        color: k % 2 ? '#6f8756' : '#4a573d',
+      });
+    }
+    // 1-2 颗废料/芯片微光点弧线飞回左侧营地
+    const orbCount = kind === 'boss' ? 2 : (Math.random() < 0.55 ? 2 : 1);
+    for (let k = 0; k < orbCount; k++) {
+      s.lootOrbs.push({
+        x: ex,
+        y: ey - 10,
+        x0: ex,
+        y0: ey - 10,
+        tx: 985 + Math.random() * 45,
+        ty: 150 + Math.random() * 12,
+        p: 0,
+        dur: 0.78 + k * 0.14,
+        color: k === 0 ? '#f0c45c' : '#7fe6ff',
+      });
+      s.totalLootOrbsSpawned++;
+    }
+  };
+
+  for (const e of enemies) {
+    nowIds.add(e.id);
+    const prevHp = s.lastEnemyHp[e.id];
+    if (prevHp !== undefined && e.hp < prevHp - 0.004) {
+      s.hitFlashes[e.id] = t + 0.095;
+      const dmgVal = Math.max(12, Math.round((prevHp - e.hp) * (e.boss ? 2800 : 480)));
+      spawnDmgText(e.x, e.y, dmgVal, dmgVal >= 85 || Math.random() < 0.28);
+    }
+    s.lastEnemyHp[e.id] = e.hp;
+    s.lastEnemyPos[e.id] = { x: e.x, y: e.y, kind: e.kind };
+  }
+  for (const oldId of Object.keys(s.lastEnemyHp)) {
+    if (!nowIds.has(oldId)) {
+      const lp = s.lastEnemyPos[oldId];
+      if (lp) spawnKillLoot(lp.x, lp.y, lp.kind);
+      delete s.lastEnemyHp[oldId];
+      delete s.lastEnemyPos[oldId];
+    }
+  }
+
+  // 常态战斗火力演出：守卫点射 + 哨塔高架机炮 + 防爆墙自动重机枪（全部带枪口焰 + 曳光弹 + 飞出弹壳）
+  const fireTracer = (x0, y0, target, color, heavy = false) => {
+    const tx = target.x + (Math.random() - 0.5) * 6;
+    const ty = target.y - 8 - Math.random() * 6;
+    s.tracers.push({ x0, y0, x1: tx, y1: ty, life: heavy ? 0.15 : 0.12, maxLife: heavy ? 0.15 : 0.12, color, heavy });
+    s.totalTracersSpawned++;
+    // 飞出弹壳
+    s.shellCasings.push({
+      x: x0 - 4,
+      y: y0 - 1,
+      vx: -14 - Math.random() * 14,
+      vy: -24 - Math.random() * 16,
+      life: 0.48,
+    });
+    s.hitFlashes[target.id] = t + 0.08;
+    // 同步轻克制伤害飘字与偶尔的视觉掉落飞回演出
+    if (Math.random() < (heavy ? 0.55 : 0.4)) {
+      const crit = Math.random() < 0.24;
+      const dmg = Math.round((heavy ? 64 : 38) * (crit ? 2.1 : 0.85 + Math.random() * 0.35));
+      spawnDmgText(target.x, target.y, dmg, crit);
+    }
+  };
+
+  if (enemies.length) {
+    // 守卫步枪连射
+    if (t >= s.nextShotAt) {
+      const gi = Math.floor(Math.random() * Math.max(1, guardsDebug.length));
+      const g = guardsDebug[gi] || { x: BARRICADE_X - 24, y: 168 };
+      const tgt = enemies[Math.floor(Math.random() * Math.min(3, enemies.length))];
+      s.muzzleTimers.guards[gi] = 0.09;
+      fireTracer(g.x + 12, g.y - 10, tgt, '#ffe494', false);
+      s.nextShotAt = t + (h?.active ? 0.16 : 0.28) + Math.random() * 0.12;
+    }
+    // 重机枪自动炮塔点射（带后坐力）
+    if (t >= s.nextTurretAt) {
+      const tgt = enemies[0];
+      s.muzzleTimers.turret = 0.1;
+      s.turretRecoil = 2.5;
+      fireTracer(BARRICADE_X + 18, 154, tgt, '#ffbe55', true);
+      s.nextTurretAt = t + (h?.active ? 0.19 : 0.34);
+    }
+    // 哨塔高架机炮压制
+    if (t >= s.nextTowerAt) {
+      const tgt = enemies[Math.min(enemies.length - 1, Math.random() < 0.5 ? 0 : 1)];
+      s.muzzleTimers.tower = 0.11;
+      fireTracer(DEFENSE_TOWER_X + 35, 46, tgt, '#fff0b3', true);
+      s.nextTowerAt = t + (h?.active ? 0.42 : 0.72);
+    }
+    // 周期性击杀微光掉落飞回演出（保证挂机“刷怪→收货”爽感不断档）
+    if (t >= s.nextKillBurstAt) {
+      const tgt = enemies[Math.floor(Math.random() * Math.min(2, enemies.length))];
+      spawnKillLoot(tgt.x, tgt.y, tgt.kind);
+      s.nextKillBurstAt = t + (h?.active ? 1.1 : 1.9);
+    }
+    // 抵近沙袋的丧尸触发沙袋微震与火花
+    if (enemies.some(e => e.attacking) && Math.random() < 0.08) {
+      s.barricadeShake = 1.4;
+      s.deathPuffs.push({ x: BARRICADE_X + 10, y: 158 + Math.random() * 28, vx: -12, vy: -14, life: 0.28, color: '#d9a441' });
+    }
+  }
+
+  // 衰减计时器
+  s.turretRecoil = Math.max(0, s.turretRecoil - 0.25);
+  s.barricadeShake = Math.max(0, s.barricadeShake - 0.18);
+  s.muzzleTimers.turret = Math.max(0, s.muzzleTimers.turret - 0.016);
+  s.muzzleTimers.tower = Math.max(0, s.muzzleTimers.tower - 0.016);
+  for (let i = 0; i < 4; i++) s.muzzleTimers.guards[i] = Math.max(0, s.muzzleTimers.guards[i] - 0.016);
+  for (const [k, exp] of Object.entries(s.hitFlashes)) if (exp < t) delete s.hitFlashes[k];
+
+  // 动态绘制沙袋微震高对比描边与自动重机枪炮塔（在 actor 之前绘制塔顶守望兵）
+  const shakeX = s.barricadeShake > 0.2 ? Math.round((Math.sin(t * 90)) * s.barricadeShake) : 0;
+  if (shakeX !== 0) {
+    // 轻微沙袋受击尘土闪边
+    P(BARRICADE_X + 8 + shakeX, 148, 2, 46, 'rgba(235, 196, 128, 0.32)');
+  }
+  drawTowerGunner(P, s.muzzleTimers.tower > 0);
+  drawAutoTurret(P, Math.round(s.turretRecoil), s.muzzleTimers.turret > 0, t);
+
   enemies.forEach((e, i) => {
     actors.push({ kind: 'zombie', y: e.y, e, i });
   });
 
+  const zombiesDebug = [];
   actors.sort((a, b) => a.y - b.y);
   for (const a of actors) {
     if (a.kind === 'villager') {
@@ -1138,31 +1592,109 @@ function draw(s, api) {
     } else if (a.kind === 'squad') {
       const o = { ...(SQUAD[a.m.cls] || SQUAD.ranger), dir: 1, frame: Math.floor(t * 2 + a.i) % 2 };
       person(P, ctx, s, a.x, a.y, o);
+      // 守卫步枪枪口焰
+      if (s.muzzleTimers.guards[a.i] > 0) {
+        P(a.x + 9, a.y - 12, 6, 4, '#ffd773');
+        P(a.x + 11, a.y - 11, 4, 2, '#fff8d6');
+      }
     } else if (a.kind === 'zombie') {
       const e = a.e;
       const look = ZLOOK[e.kind] || ZLOOK.walker;
-      zombie(P, ctx, s, e.x, e.y, { ...look, boss: e.boss, frame: Math.floor(t * (e.kind === 'runner' ? 6 : 3) + a.i) % 2 });
-      const bw = e.boss ? 22 : 16;
+      const flash = (s.hitFlashes[e.id] || 0) > t;
+      const recoil = flash ? 2 : 0;
+      const dims = zombie(P, ctx, s, e.x + recoil, e.y, {
+        ...look,
+        kind: e.kind,
+        boss: e.boss,
+        attacking: e.attacking,
+        flash,
+        frame: Math.floor(t * (e.kind === 'runner' ? 7 : 3) + a.i) % 2,
+      });
+      zombiesDebug.push({
+        id: e.id,
+        kind: e.kind,
+        x: e.x,
+        y: e.y,
+        renderW: dims.w,
+        renderH: dims.h,
+        boss: !!e.boss,
+        hasBigLabel: !!e.boss, // 彻底移除杂兵大黑框，仅 Boss/精英显示紧凑短名牌
+      });
+      // 紧贴头顶的超细精致微血条（3-4px 上方，宽 14-24px、高 2-3px）
+      const hpRatio = Math.max(0, Math.min(1, e.hp));
+      const bw = e.boss ? 26 : (e.kind === 'fat' ? 20 : 14);
+      const bh = e.boss ? 4 : 3;
       const bx = Math.round(e.x - bw / 2);
-      const by = e.y - (e.boss ? 29 : 25);
-      box(P, bx, by, bw, 4, '#181b1f', '#181b1f');
-      P(bx + 1, by + 1, Math.max(1, Math.round((bw - 2) * Math.max(0, Math.min(1, e.hp)))), 2, e.hp > 0.5 ? '#6ba368' : e.hp > 0.25 ? '#e09f3e' : '#d65a4f');
+      const by = Math.round(e.y - dims.h - bh - 3);
+      if (e.boss || hpRatio < 0.99 || e.attacking || h?.active) {
+        P(bx, by, bw, bh, 'rgba(14, 17, 22, 0.85)');
+        const fillCol = hpRatio > 0.55 ? '#6ba368' : hpRatio > 0.25 ? '#e0a43b' : '#e04f43';
+        P(bx + 1, by + 1, Math.max(1, Math.round((bw - 2) * hpRatio)), bh - 2, fillCol);
+      } else {
+        // 满血非交战态极低调细线，不挡画面
+        P(bx, by + 1, bw, 2, 'rgba(14, 17, 22, 0.45)');
+        P(bx + 1, by + 1, Math.max(1, bw - 2), 1, 'rgba(107, 163, 104, 0.65)');
+      }
       e._ly = by - 3;
     }
   }
+  s.lastZombiesDebug = zombiesDebug;
 
-  // 自动机炮枪口焰与曳光弹
-  if (enemies.length) {
-    const zt = enemies[0];
-    if (s.frames % 18 < 5) {
-      P(1228, BUILDING_BASE_Y - 21, 6, 5, '#ffd773');
-      P(1233, BUILDING_BASE_Y - 20, 4, 3, '#fff7cf');
-      for (let k = 0; k < 5; k++) {
-        const p = k / 4;
-        P(1232 + (zt.x - 1232) * p, (BUILDING_BASE_Y - 19) + (zt.y - 10 - (BUILDING_BASE_Y - 19)) * p, 5, 1, k % 2 ? '#e09f3e' : '#fff0b3');
-      }
-    }
+  // 高速清晰曳光弹轨迹线（横穿中区交火带）
+  for (const tr of s.tracers) {
+    const a = Math.max(0, tr.life / tr.maxLife);
+    const x0 = Math.round((tr.x0 - s.offset) * z);
+    const y0 = Math.round(tr.y0 * z);
+    const x1 = Math.round((tr.x1 - s.offset) * z);
+    const y1 = Math.round(tr.y1 * z);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.strokeStyle = tr.color;
+    ctx.lineWidth = Math.max(1.5, (tr.heavy ? 2.4 : 1.5) * z);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+    // 弹头高亮点
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x1 - 2, y1 - 1, Math.max(3, Math.round(3 * z)), Math.max(2, Math.round(2 * z)));
+    ctx.restore();
+    tr.life -= 0.016;
   }
+  s.tracers = s.tracers.filter(tr => tr.life > 0);
+
+  // 飞出黄铜弹壳
+  for (const sc of s.shellCasings) {
+    sc.x += sc.vx * 0.016;
+    sc.y += sc.vy * 0.016;
+    sc.vy += 120 * 0.016;
+    P(sc.x, sc.y, 2, 1, '#e6b85c');
+    sc.life -= 0.016;
+  }
+  s.shellCasings = s.shellCasings.filter(sc => sc.life > 0);
+
+  // 击杀血肉溅射 / 沙袋火花微粒
+  for (const pf of s.deathPuffs) {
+    pf.x += pf.vx * 0.016;
+    pf.y += pf.vy * 0.016;
+    pf.vy += 90 * 0.016;
+    P(pf.x, pf.y, 2, 2, pf.color);
+    pf.life -= 0.016;
+  }
+  s.deathPuffs = s.deathPuffs.filter(pf => pf.life > 0);
+
+  // 击杀爆掉落弧线飞回左侧营地（解压正反馈）
+  for (const orb of s.lootOrbs) {
+    orb.p += 0.016 / orb.dur;
+    if (orb.p >= 1) continue;
+    const p = orb.p;
+    const arc = Math.sin(p * Math.PI) * 38;
+    const ox = orb.x0 + (orb.tx - orb.x0) * p;
+    const oy = orb.y0 + (orb.ty - orb.y0) * p - arc;
+    P(ox - 1, oy - 1, 4, 4, 'rgba(240, 196, 92, 0.35)');
+    P(ox, oy, 2, 2, orb.color);
+  }
+  s.lootOrbs = s.lootOrbs.filter(orb => orb.p < 1);
 
   // 空投补给箱
   if (h?.active) {
@@ -1186,19 +1718,19 @@ function draw(s, api) {
     ctx.fillStyle = g;
     ctx.fillRect(gx - gr, gy - gr, gr * 2, gr * 2);
   }
-  // 探照灯扫射光锥
+  // 探照灯扫射光锥（覆盖中右交火区）
   {
-    const sx = Math.round((1110 - s.offset) * z);
-    const sy = Math.round(65 * z);
-    const swing = Math.sin(t * 0.45) * 18;
-    const g = ctx.createLinearGradient(sx, sy, sx + Math.round(210 * z), sy + Math.round(125 * z));
-    g.addColorStop(0, 'rgba(245, 224, 152, 0.24)');
-    g.addColorStop(1, 'rgba(245, 224, 152, 0)');
+    const sx = Math.round((DEFENSE_TOWER_X + 38 - s.offset) * z);
+    const sy = Math.round(62 * z);
+    const swing = Math.sin(t * 0.45) * 16;
+    const g = ctx.createLinearGradient(sx, sy, sx + Math.round(230 * z), sy + Math.round(125 * z));
+    g.addColorStop(0, 'rgba(248, 226, 156, 0.28)');
+    g.addColorStop(1, 'rgba(248, 226, 156, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
-    ctx.lineTo(sx + Math.round(230 * z), Math.round((124 + swing) * z));
-    ctx.lineTo(sx + Math.round(230 * z), Math.round((198 + swing) * z));
+    ctx.lineTo(sx + Math.round(240 * z), Math.round((128 + swing) * z));
+    ctx.lineTo(sx + Math.round(240 * z), Math.round((206 + swing) * z));
     ctx.closePath();
     ctx.fill();
   }
@@ -1216,60 +1748,96 @@ function draw(s, api) {
       ctx.strokeText(e.text, Math.round((e.x - s.offset) * z), Math.round((e.y - (1.4 - e.life) * 20) * z));
       ctx.fillStyle = '#e09f3e';
       ctx.fillText(e.text, Math.round((e.x - s.offset) * z), Math.round((e.y - (1.4 - e.life) * 20) * z));
+    } else if (e.type === 'molotovArc') {
+      const p = 1 - Math.max(0, e.life / e.maxLife);
+      const mx = e.x0 + (e.x1 - e.x0) * p;
+      const my = e.y0 + (e.y1 - e.y0) * p - Math.sin(p * Math.PI) * 58;
+      P(mx - 2, my - 2, 4, 5, '#c95e28');
+      P(mx - 1, my - 5, 2, 3, '#fff0a8');
     } else if (e.type === 'fire') {
-      // 燃油火焰池：暗橙余烬底 + 不规则高低跳动火舌
-      const gx = Math.round((e.x + 76 - s.offset) * z);
-      const gy = Math.round((e.y - 3) * z);
-      const gr = Math.round(96 * z);
+      // 燃油火焰池：暗橙余烬底 + 不规则高低跳动火舌（覆盖中区交火带）
+      const gx = Math.round((e.x + 68 - s.offset) * z);
+      const gy = Math.round((e.y - 4) * z);
+      const gr = Math.round(92 * z);
       const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
-      g.addColorStop(0, 'rgba(232, 118, 38, 0.28)');
+      g.addColorStop(0, 'rgba(242, 128, 42, 0.34)');
       g.addColorStop(1, 'rgba(180, 60, 20, 0)');
       ctx.fillStyle = g;
       ctx.fillRect(gx - gr, gy - Math.round(gr * 0.45), gr * 2, Math.round(gr * 0.7));
-      P(e.x - 4, e.y - 2, 166, 3, 'rgba(196, 83, 35, 0.65)');
-      for (let i = 0; i < 14; i++) {
+      P(e.x - 4, e.y - 2, 146, 3, 'rgba(196, 83, 35, 0.7)');
+      for (let i = 0; i < 13; i++) {
         const fx = e.x + i * 11 + ((i * 7) % 5) - 2;
         const w = 6 + (i % 3) * 3;
-        const hh = 7 + ((i * 5 + Math.floor(t * 10)) % 7) * 2 + (i % 2 ? 3 : 0);
+        const hh = 8 + ((i * 5 + Math.floor(t * 11)) % 7) * 2 + (i % 2 ? 4 : 0);
         flame(P, fx, e.y, w, hh);
       }
     } else if (e.type === 'flare') {
-      const fy = e.y - (4 - e.life) * 26;
-      const gx = Math.round((e.x - s.offset) * z);
+      const p = Math.min(1, (e.maxLife - e.life) / 0.8);
+      const fx = e.x + (e.tx - e.x) * p;
+      const fy = e.y + (e.ty - e.y) * p + (p >= 1 ? Math.sin(t * 2) * 3 : 0);
+      const gx = Math.round((fx - s.offset) * z);
       const gy = Math.round(fy * z);
-      const gr = Math.round(54 * z);
+      const gr = Math.round(108 * z);
       const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
-      g.addColorStop(0, 'rgba(255, 224, 150, 0.55)');
+      g.addColorStop(0, 'rgba(255, 232, 168, 0.62)');
+      g.addColorStop(0.5, 'rgba(255, 198, 112, 0.18)');
       g.addColorStop(1, 'rgba(255, 160, 80, 0)');
       ctx.fillStyle = g;
       ctx.fillRect(gx - gr, gy - gr, gr * 2, gr * 2);
-      P(e.x - 1, fy - 1, 5, 5, '#fff6cc');
+      P(fx - 2, fy - 2, 5, 5, '#fff8d6');
     } else if (e.type === 'ult') {
-      const p = 1 - e.life / 1.3;
+      const p = 1 - e.life / (e.maxLife || 1.4);
       const col = { ranger: '#78c6d6', tank: '#e09f3e', medic: '#6ba368', scavenger: '#d65a4f' }[e.cls] || '#ffffff';
-      P(1160, 146, 150 * p + 12, 2, col);
+      P(BARRICADE_X + 6, 152, 150 * p + 18, 3, col);
+      P(BARRICADE_X + 6, 168, 130 * p + 14, 2, '#fff6cc');
     }
   }
   s.effects = s.effects.filter(e => (e.life -= 0.016) > 0);
 
-  /* 丧尸名牌（暗色终端胶囊） */
-  if (enemies.length) {
-    const fs = Math.max(9, Math.round(9 * z));
-    ctx.font = `600 ${fs}px "Microsoft YaHei","PingFang SC",sans-serif`;
+  /* 清晰克制的伤害飘字（普通白字 / 暴击大号金红字） */
+  if (s.dmgTexts.length) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const used = [], extra = [];
-    for (const e of enemies) extra.push({ x: e.x - 8, y: e.y - 26, w: 16, h: 26 });
-    for (const e of enemies) {
-      const label = shortName(e.name);
-      if (!label) continue;
-      const w = Math.ceil(ctx.measureText(label).width / z) + 6;
+    for (const dt of s.dmgTexts) {
+      const p = 1 - Math.max(0, dt.life / dt.maxLife);
+      const a = p < 0.7 ? 1 : Math.max(0, (1 - p) / 0.3);
+      const fs = Math.round((dt.crit ? 12 : 9.5) * z);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.font = `700 ${fs}px "Microsoft YaHei","PingFang SC",sans-serif`;
+      const sx = Math.round((dt.x - s.offset) * z);
+      const sy = Math.round((dt.y - p * 18) * z);
+      ctx.lineWidth = Math.max(2, Math.round(2 * z));
+      ctx.strokeStyle = '#101418';
+      ctx.strokeText(dt.text, sx, sy);
+      ctx.fillStyle = dt.crit ? '#ffb84d' : '#f0f4f8';
+      ctx.fillText(dt.text, sx, sy);
+      ctx.restore();
+      dt.life -= 0.016;
+    }
+    s.dmgTexts = s.dmgTexts.filter(dt => dt.life > 0);
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  /* v5.3 彻底砍掉普通杂兵大黑框：仅 Boss / 精英怪显示紧凑精致暗红金短名牌 */
+  const bossEnemies = enemies.filter(e => e.boss);
+  if (bossEnemies.length) {
+    const fs = Math.max(9, Math.round(9 * z));
+    ctx.font = `700 ${fs}px "Microsoft YaHei","PingFang SC",sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const e of bossEnemies) {
+      const label = shortName(e.name) || '尸王';
+      const w = Math.ceil(ctx.measureText(label).width / z) + 8;
       const h = Math.ceil(fs / z) + 4;
-      const r = placeLabel(e.x, e._ly, w, h, used, extra);
-      used.push(r);
-      drawLabel(P, r, e.boss);
-      ctx.fillStyle = e.boss ? '#f2cb72' : '#cfd6de';
-      ctx.fillText(label, Math.round((r.x + r.w / 2 - s.offset) * z), Math.round((r.y + r.h / 2 + 0.5) * z));
+      const rx = Math.round(e.x - w / 2);
+      const ry = Math.round(Math.max(4, e._ly - h));
+      P(rx - 1, ry - 1, w + 2, h + 2, '#1a0c0e');
+      P(rx, ry, w, h, 'rgba(92, 22, 26, 0.94)');
+      P(rx, ry, w, 1, '#e8a848');
+      P(rx, ry + h - 1, w, 1, '#e8a848');
+      ctx.fillStyle = '#ffd98a';
+      ctx.fillText(label, Math.round((rx + w / 2 - s.offset) * z), Math.round((ry + h / 2 + 0.5) * z));
     }
     ctx.textBaseline = 'alphabetic';
   }
