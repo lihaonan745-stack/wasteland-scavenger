@@ -4,11 +4,11 @@ import { WONDERS } from '../config/wonders.js';
 import { TECHS, TECH_BRANCHES } from '../config/tech.js';
 import { ZONES } from '../config/zones.js';
 import { RESOURCES } from '../config/resources.js';
-import { GOALS, goalDone } from '../config/goals.js';
-import { CLASSES, SLOTS, itemScore, getItemStats } from '../config/gear.js';
+import { CLASSES, SLOTS, STAT_LABELS, itemScore, getItemStats } from '../config/gear.js';
 import { TALENTS } from '../config/prestige.js';
 import { JOBS, JOB_META, getMaxSurvivors } from '../engine/state.js';
-import { quoteBuilding, quoteWonder, idleSurvivors, getRates, getRecruitCost, getPhase, hasAuto } from '../engine/economy.js';
+import { quoteBuilding, quoteWonder, idleSurvivors, getRates, getRecruitCost, getPhase, hasAuto, totalAssigned, addJobCount } from '../engine/economy.js';
+import { getGoalView, GOAL_STATUS } from './goal-state.js';
 import { checkPrestige, calcDustGain, getTechTreeState, getArkCoreStateList, getTalentStateList } from '../engine/game.js';
 import { canChooseEvent } from '../engine/events.js';
 import { BUILDING_SITES, BUILDING_LABEL_ANCHORS, addTownUpgrade, setTownSelection } from './town-canvas.js';
@@ -16,6 +16,16 @@ import { getBuildingUnlockState } from './unlock-state.js';
 import { itemName } from '../engine/loot.js';
 
 const NAMES = { food: '食物', water: '净水', scrap: '废料', power: '电力', parts: '零件', data: '数据', chips: '芯片', dust: '辐尘' };
+// v5.7 装备界面彻底中文化：槽位与词条一律走中文名，绝不漏出 weapon / armor / trinket / chip 等英文 key
+const SLOT_NAME_CN = { weapon: '武器', armor: '防具', trinket: '饰品', chip: '芯片' };
+function statTextCn(stats) {
+  return Object.entries(stats || {}).filter(([, v]) => v).map(([k, v]) => {
+    const meta = STAT_LABELS[k];
+    if (!meta) return null;
+    const val = meta.fmt === 'pct' ? `${(v * 100).toFixed(1)}%` : `${Math.round(v * 100) / 100}`;
+    return `${meta.name} +${val}`;
+  }).filter(Boolean).join(' · ') || '无词条';
+}
 // 奇观配置的 icon 是主题 key（water / bolt / satellite），直接渲染会泄漏英文，这里统一换成像素风图标。
 const ICON_FIX = { water: '💧', bolt: '⚡', satellite: '📡', power: '⚡', data: '📡', food: '🌾', scrap: '⚙️' };
 const iconOf = def => ICON_FIX[def?.icon] || def?.icon || '📦';
@@ -39,6 +49,7 @@ const ICONS = {
   full: ['###......###', '#..........#', '#..........#', '............', '............', '............', '............', '............', '............', '#..........#', '#..........#', '###......###'],
   transparent: ['............', '.##.##.##.#.', '.##.##.##.#.', '............', '.##.##.##.#.', '.##.##.##.#.', '............', '.##.##.##.#.', '.##.##.##.#.', '............', '............', '............'],
   label: ['............', '............', '.##########.', '#wwwwwwwwww#', '#w######www#', '#wwwwwwwwww#', '#w####wwwww#', '#wwwwwwwwww#', '.##########.', '............', '............', '............'],
+  eye: ['............', '..########..', '.#wwwwwwww#.', '#www####www#', '#ww#yy##www#', '#ww#yy##www#', '#www####www#', '.#wwwwwwww#.', '..########..', '............', '............', '............'],
 };
 function iconSvg(rows, px = 2) {
   const n = rows[0].length; let out = '';
@@ -175,6 +186,21 @@ const LABEL_ORDER = [
 
 let ctx = null, openName = null, activeTab = {}, bubbleId = null, hoveredId = null;
 let labelsEnabled = true;
+/* v5.7 抽屉重绘防吞点击：指针按下期间 / 点击后 300ms 内不整块重建 DOM */
+let drawerPointerDown = false;
+let drawerLastInteract = 0;
+let drawerInGesture = false;
+let drawerPending = false;
+let drawerFlushTimer = 0;
+let lastDrawerSig = '';
+/* v5.7「尚未解锁」展开态：模块级持久，跨 tick 重绘不再被重置 */
+let lockedSectionExpanded = false;
+/* v5.7 人力面板：最近一次 +/− 被拒绝的大白话原因 */
+let jobBlockReason = { job: null, text: '' };
+const ZOOM_STORAGE_KEY = 'wasteland_v5_zoom_scale';
+const WATCH_STORAGE_KEY = 'wasteland_v5_watch_mode';
+let zoomScale = 1;
+let watchMode = false;
 const labelNodes = new Map();
 let lastLabelTextKey = '';
 function h(tag, attrs = {}, ...kids) {
@@ -188,12 +214,30 @@ function h(tag, attrs = {}, ...kids) {
   for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
   return el;
 }
-const fmt = n => n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : Math.floor(n).toLocaleString('zh-CN');
+// v5.7 资源数字统一向下取整：屏幕上显示够 = 一定能立刻建造/升级（与引擎 canAfford 的 1e-9 容差完全同向）
+// 53.6 → 53；54.0 → 54；12,345 → 12.3k（同样向下截断，绝不向上进位）
+export const fmtHold = n => {
+  const v = Number.isFinite(Number(n)) ? Number(n) : 0;
+  const a = Math.abs(v);
+  let s;
+  if (a >= 1e9) s = (Math.floor(a / 1e8 + 1e-9) / 10).toFixed(1) + 'B';
+  else if (a >= 1e6) s = (Math.floor(a / 1e5 + 1e-9) / 10).toFixed(1) + 'M';
+  else if (a >= 1e4) s = (Math.floor(a / 1e3 + 1e-9) / 10).toFixed(1) + 'k';
+  else s = Math.floor(a + 1e-9).toLocaleString('zh-CN');
+  return (v < 0 ? '-' : '') + s;
+};
+// 造价 / 缺口一律用精确向下取整整数（不做 k/M 缩写），彻底杜绝「看起来够其实不够」
+export const fmtExact = n => {
+  const v = Number.isFinite(Number(n)) ? Number(n) : 0;
+  return (v < 0 ? '-' : '') + Math.floor(Math.abs(v) + 1e-9).toLocaleString('zh-CN');
+};
+const fmt = fmtHold;
 const costs = (cost = {}) => h('div', { class: 'costs' }, Object.entries(cost).map(([k, n]) => {
   const lack = Math.max(0, n - (ctx.getState().resources[k] || 0));
-  return h('span', { class: `cost-chip res-${k}${lack > 0 ? ' insufficient' : ''}`, title: lack ? `缺 ${fmt(lack)}` : '' }, `${NAMES[k] || k} ${fmt(n)}${lack > 0 ? ` · 缺 ${fmt(lack)}` : ''}`);
+  return h('span', { class: `cost-chip res-${k}${lack > 0 ? ' insufficient' : ''}`, title: lack ? `缺 ${fmtExact(lack)}` : '资源充足' }, `${NAMES[k] || k} ${fmtExact(n)}${lack > 0 ? ` · 缺 ${fmtExact(lack)}` : ''}`);
 }));
-const btn = (label, action, payload = {}, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: () => ctx.action(action, payload) }, label);
+// v5.7：按钮动作执行后立即强制重绘一次抽屉（点击已发生，不会再吞事件）
+const btn = (label, action, payload = {}, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: () => { const r = ctx.action(action, payload); renderDrawer(true); return r; } }, label);
 export function initV5UI(context) {
   ctx = context;
   paintIcons();
@@ -203,6 +247,10 @@ export function initV5UI(context) {
   } catch { labelsEnabled = true; }
   setLabelsVisible(labelsEnabled, false);
   bind();
+  let z = 1, w = false;
+  try { z = Number(localStorage.getItem(ZOOM_STORAGE_KEY)) === 1.5 ? 1.5 : 1; w = localStorage.getItem(WATCH_STORAGE_KEY) === '1'; } catch {}
+  setZoomScale(z, false);
+  setWatchMode(w, false);
   syncBuildingLabels();
 }
 function bind() {
@@ -211,6 +259,48 @@ function bind() {
   document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
   document.getElementById('btn-transparent').addEventListener('click', () => setTransparent(document.body.dataset.transparent !== 'true'));
   document.getElementById('btn-labels')?.addEventListener('click', () => setLabelsVisible(!labelsEnabled, true));
+  document.getElementById('btn-zoom')?.addEventListener('click', () => setZoomScale(zoomScale === 1.5 ? 1 : 1.5));
+  document.getElementById('btn-watch')?.addEventListener('click', () => setWatchMode(!watchMode));
+  // v5.7 抽屉防吞点击：指针按下期间 / 点击后 300ms 内不整块重建 DOM
+  document.addEventListener('pointerdown', e => { if (e.target?.closest?.('.drawer')) drawerPointerDown = true; }, true);
+  const release = () => { if (drawerPointerDown) { drawerPointerDown = false; drawerLastInteract = performance.now(); scheduleDrawerFlush(); } };
+  document.addEventListener('pointerup', release, true);
+  document.addEventListener('pointercancel', release, true);
+  document.addEventListener('click', e => {
+    if (!e.target?.closest?.('.drawer')) return;
+    drawerLastInteract = performance.now();
+    // 点击手势内的同步重绘一律放行（不会吞掉正在派发的这次点击）；手势结束后再恢复 300ms 保护窗口
+    drawerInGesture = true;
+    setTimeout(() => { drawerInGesture = false; scheduleDrawerFlush(); }, 0);
+  }, true);
+  // v5.7 电力为 0 的轻提示（悬停 / 点击电力数值）
+  const powerEl = document.querySelector('#resource-plaque .res-power');
+  const tip = document.getElementById('power-tip');
+  const showPowerTip = () => {
+    if (!tip || !powerEl) return;
+    if (powerEl.dataset.zero !== 'true') { tip.hidden = true; return; }
+    tip.textContent = '电力为 0 · 建造风能电站后开始供电';
+    tip.hidden = false;
+  };
+  const hidePowerTip = () => { if (tip) tip.hidden = true; };
+  powerEl?.addEventListener('pointerenter', showPowerTip);
+  powerEl?.addEventListener('pointerleave', hidePowerTip);
+  powerEl?.addEventListener('click', e => { e.stopPropagation(); if (tip && !tip.hidden) hidePowerTip(); else showPowerTip(); });
+  // v5.7 极简观赏模式：H 键切换 + 鼠标移入屏幕最底部边缘平滑展开操作栏
+  document.addEventListener('keydown', e => {
+    if (e.key === 'h' || e.key === 'H') {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      setWatchMode(!watchMode);
+    }
+  });
+  document.addEventListener('pointermove', e => {
+    if (!watchMode) return;
+    const nearBottom = e.clientY >= window.innerHeight - 44;
+    const inBar = !!e.target?.closest?.('.bottom-ui');
+    document.body.classList.toggle('watch-peek', nearBottom || inBar);
+  }, { passive: true });
   document.querySelectorAll('[data-dskill]').forEach(b => b.addEventListener('click', e => {
     e.stopPropagation();
     const skill = b.dataset.dskill;
@@ -257,23 +347,115 @@ export function setLabelsVisible(v, persist = true) {
 export function getLabelsVisible() { return labelsEnabled; }
 export function setMode(mode) { if (!['day', 'dusk', 'dark', 'full'].includes(mode)) return; document.body.dataset.mode = mode; document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode)); ctx.refreshCanvas(); }
 export function setTransparent(v) { document.body.dataset.transparent = String(!!v); const b = document.getElementById('btn-transparent'); b.dataset.transparent = String(!!v); b.setAttribute('aria-pressed', String(!!v)); }
-export function openDrawer(name) { openName = name; document.body.classList.add('drawer-open'); const host = document.getElementById('drawer-host'); host.textContent = ''; const titles = { workforce: '人力与营地运转', goals: '目标与物资转化', combat: '战况与血月', build: '建造与奇观', tech: '科技与迁徙' }; const d = h('section', { class: 'drawer', 'data-drawer-panel': name, role: 'dialog', 'aria-modal': 'false', 'aria-label': titles[name] }); d.append(h('header', { class: 'drawer-head' }, h('h2', { text: titles[name] }), h('button', { class: 'drawer-close', type: 'button', 'aria-label': '关闭抽屉', onclick: closeDrawer }, '×')), h('div', { class: 'drawer-body' })); host.append(d); renderDrawer(); }
-export function closeDrawer() { openName = null; document.body.classList.remove('drawer-open'); document.getElementById('drawer-host').textContent = ''; }
+export function openDrawer(name) { openName = name; lockedSectionExpanded = false; jobBlockReason = { job: null, text: '' }; lastDrawerSig = ''; document.body.classList.add('drawer-open'); const host = document.getElementById('drawer-host'); host.textContent = ''; const titles = { workforce: '人力与营地运转', goals: '目标与物资转化', combat: '战况与血月', build: '建造与奇观', tech: '科技与迁徙' }; const d = h('section', { class: 'drawer', 'data-drawer-panel': name, role: 'dialog', 'aria-modal': 'false', 'aria-label': titles[name] }); d.append(h('header', { class: 'drawer-head' }, h('h2', { text: titles[name] }), h('button', { class: 'drawer-close', type: 'button', 'aria-label': '关闭抽屉', onclick: closeDrawer }, '×')), h('div', { class: 'drawer-body' })); host.append(d); renderDrawer(true); }
+export function closeDrawer() { openName = null; drawerPending = false; document.body.classList.remove('drawer-open'); document.getElementById('drawer-host').textContent = ''; }
 export function getOpenDrawer() { return openName; }
 function tabs(names, current, set) { return h('div', { class: 'drawer-tabs' }, names.map(([id, text]) => h('button', { type: 'button', class: id === current ? 'on' : '', onclick: () => { activeTab[openName] = id; set(id); } }, text))); }
-function renderDrawer() { const host = document.querySelector('.drawer-body'); if (!host || !openName) return; host.textContent = ''; if (openName === 'workforce') renderWorkforce(host); if (openName === 'goals') renderGoals(host); if (openName === 'combat') renderCombat(host); if (openName === 'build') renderBuild(host); if (openName === 'tech') renderTech(host); }
+
+/* v5.7 抽屉状态签名：只有真正影响当前抽屉内容的数据变了才重建 DOM */
+function drawerSignature() {
+  const s = ctx.getState();
+  const res = Object.keys(s.resources || {}).map(k => `${k}:${fmtHold(s.resources[k])}`).join(',');
+  const gv = getGoalView(s);
+  const goalSig = `${gv.status}|${gv.index}|${gv.conditions.map(c => `${c.text}:${c.cur}/${c.need}`).join(',')}`;
+  const base = [
+    openName, activeTab[openName] || '', lockedSectionExpanded ? 'L1' : 'L0', goalSig,
+    s.survivors, JSON.stringify(s.jobs), s.campMode, s.settings?.buyAmount, s.settings?.autoAdvance,
+    (s.techs || []).length, JSON.stringify(s.buildings), JSON.stringify(s.wonders),
+    JSON.stringify(s.converter), JSON.stringify(s.goals), JSON.stringify(s.arkCore), JSON.stringify(s.meta?.talents || {}),
+    s.progress?.zone, s.progress?.floor, s.progress?.unlockedZones, JSON.stringify(s.progress?.bossCleared || []),
+    (s.inventory || []).length, (s.squad?.members || []).length, s.squad?.nextId,
+    JSON.stringify((s.squad?.members || []).map(m => [m.id, m.cls, JSON.stringify(m.gear || {})])),
+    (s.combat?.enemies || []).map(e => `${e.id}:${Math.ceil(e.hp)}`).join(','),
+    (s.events?.inbox || []).length, (s.log || []).length, JSON.stringify(s.settings || {}),
+  ].join('|');
+  // 只有建造 / 科技抽屉会把资源数字画进卡片，其余抽屉的签名不含资源，避免无谓重绘
+  return openName === 'build' || openName === 'tech' ? `${base}|${res}` : base;
+}
+function scheduleDrawerFlush() {
+  if (drawerFlushTimer) return;
+  drawerFlushTimer = setTimeout(() => { drawerFlushTimer = 0; if (drawerPending) renderDrawer(true); }, 320);
+}
+function renderDrawer(force = false) {
+  const host = document.querySelector('.drawer-body');
+  if (!host || !openName) return;
+  if (!force && !drawerInGesture) {
+    if (drawerPointerDown || performance.now() - drawerLastInteract < 300) { drawerPending = true; scheduleDrawerFlush(); return; }
+    const sig = drawerSignature();
+    if (sig === lastDrawerSig) { drawerPending = false; return; }
+    lastDrawerSig = sig;
+  } else {
+    lastDrawerSig = drawerSignature();
+  }
+  drawerPending = false;
+  const keepScroll = host.scrollTop;
+  host.textContent = '';
+  if (openName === 'workforce') renderWorkforce(host);
+  if (openName === 'goals') renderGoals(host);
+  if (openName === 'combat') renderCombat(host);
+  if (openName === 'build') renderBuild(host);
+  if (openName === 'tech') renderTech(host);
+  host.scrollTop = keepScroll;
+}
 function renderWorkforce(root) {
-  const s = ctx.getState(), idle = idleSurvivors(s);
-  root.append(h('div', { class: 'row' }, h('strong', { text: `人口 ${s.survivors}/${getMaxSurvivors(s)} · 闲置 ${idle}` }), btn('广播招募 +1', 'recruitSurvivor'), h('span', { class: 'hint' }, `消耗 ${getRecruitCost(s)} 食物；动态扩编随营地阶段与奇观提升`), btn('一键均衡', 'autoBalance')));
-  const grid = h('div', { class: 'grid', style: 'margin-top:12px' });
-  for (const j of JOBS) grid.append(h('article', { class: 'card' }, h('h3', {}, `${JOB_META[j].icon} ${JOB_META[j].name}`, h('b', { text: s.jobs[j] || 0 })), h('p', { text: JOB_META[j].desc }), h('div', { class: 'actions' }, btn('−', 'jobDelta', { job: j, delta: -1 }, 'btn mini-btn'), btn('+', 'jobDelta', { job: j, delta: 1 }, 'btn mini-btn'), h('span', { class: 'hint' }, '点击加减即时分配'))));
+  const s = ctx.getState(), idle = idleSurvivors(s), assigned = totalAssigned(s), max = getMaxSurvivors(s);
+  root.append(h('div', { class: 'row' },
+    h('strong', { text: `人口 ${s.survivors}/${max} · 已分配 ${assigned} · 闲置 ${idle}` }),
+    btn('广播招募 +1', 'recruitSurvivor'),
+    h('span', { class: 'hint' }, `消耗 ${getRecruitCost(s)} 食物；动态扩编随营地阶段与奇观提升`),
+    h('button', { type: 'button', class: 'btn', 'data-action': 'manual-balance', onclick: () => { ctx.action('manualBalance'); renderDrawer(true); } }, '一键均衡'),
+    h('span', { class: 'hint' }, '手动一键均衡 · 科技可解锁自动'),
+  ));
+  root.append(h('p', { class: 'hint', style: 'margin:6px 0 0' }, `岗位总人数永远不会超过当前总人口：已分配 ${assigned} 人 ≤ 人口 ${s.survivors} 人。`));
+  const grid = h('div', { class: 'grid', style: 'margin-top:10px' });
+  for (const j of JOBS) {
+    const count = s.jobs[j] || 0;
+    const plusBlocked = idle <= 0;
+    const minusBlocked = count <= 0;
+    const plusReason = plusBlocked ? '没有闲置人口，先招募幸存者' : '';
+    const minusReason = minusBlocked ? '该岗位已无人可减' : '';
+    const blocked = jobBlockReason.job === j ? jobBlockReason.text : '';
+    grid.append(h('article', { class: 'card job-card', 'data-job-card': j },
+      h('h3', {}, `${JOB_META[j].icon} ${JOB_META[j].name}`, h('b', { text: `${count}/${count + idle} 人` })),
+      h('p', { text: JOB_META[j].desc }),
+      h('p', { class: 'hint', text: j === 'technician' ? '上限来源：营地闲置人口（Phase 2 起才有产出）' : '上限来源：营地闲置人口' }),
+      h('div', { class: 'actions' },
+        h('button', {
+          type: 'button', class: 'btn mini-btn' + (minusBlocked ? ' is-off' : ''), 'aria-disabled': String(minusBlocked), title: minusReason || '减少 1 人',
+          onclick: () => { if (minusBlocked) { jobBlockReason = { job: j, text: minusReason }; renderDrawer(true); return; } jobBlockReason = { job: null, text: '' }; ctx.action('jobDelta', { job: j, delta: -1 }); renderDrawer(true); },
+        }, '−'),
+        h('button', {
+          type: 'button', class: 'btn mini-btn' + (plusBlocked ? ' is-off' : ''), 'aria-disabled': String(plusBlocked), title: plusReason || '增加 1 人',
+          onclick: () => { if (plusBlocked) { jobBlockReason = { job: j, text: plusReason }; renderDrawer(true); return; } jobBlockReason = { job: null, text: '' }; ctx.action('jobDelta', { job: j, delta: 1 }); renderDrawer(true); },
+        }, '+'),
+        h('span', { class: 'hint' }, blocked || (plusBlocked ? plusReason : '点击加减即时分配')),
+      )));
+  }
   root.append(grid, h('h3', { text: '营地运转策略' }), h('div', { class: 'row' }, [['normal', '标准 · 产出/消耗 100%'], ['overdrive', '超频 · 产出 +35% / 消耗 +25%'], ['eco', '节能 · 产出 −15% / 消耗 −30%']].map(([id, t]) => btn(t, 'setCampMode', { mode: id }, 'btn' + (s.campMode === id ? ' primary' : '')))));
   const tree = getTechTreeState(s); const auto = Object.values(tree).flat().filter(t => ['auto_farm', 'auto_balance', 'auto_advance', 'auto_dismantle', 'radio_ai'].includes(t.def.id));
   root.append(h('h3', { text: '自动化总控' }), h('div', { class: 'grid' }, auto.map(t => h('div', { class: 'card' }, h('h3', {}, t.def.name), h('p', { text: t.researched ? '已研究并生效' : '在「科技与迁徙」研究后解锁' })))));
 }
 function renderGoals(root) {
-  const s = ctx.getState(), i = Math.min(GOALS.length - 1, s.goals.current || 0), g = GOALS[i];
-  root.append(h('div', { class: 'card' }, h('h3', {}, `阶段 ${i + 1}/${GOALS.length} · ${g?.name || '全部目标完成'}`), h('p', { text: g?.desc || '营地已经步入正轨，继续发展并准备大迁徙。' }), g ? h('div', { class: 'row' }, btn(goalDone(g, s) ? '领取目标奖励' : '目标尚未达成', 'claimGoal', {}, 'btn primary'), h('span', { class: 'hint' }, `奖励：${fmt(g.reward?.amount || 0)} ${NAMES[g.reward?.key] || ''}`)) : null));
+  const s = ctx.getState();
+  const view = getGoalView(s);
+  const list = h('ul', { class: 'goal-list' }, view.conditions.map(c => h('li', { class: c.done ? 'is-done' : 'is-pending', 'data-goal-cond': 'true' },
+    h('span', { class: 'goal-mark', text: c.done ? '✓' : '·' }),
+    h('span', { class: 'goal-text', text: c.text }),
+    h('span', { class: 'goal-prog', text: `${c.cur}/${c.need}` }),
+  )));
+  const card = h('div', { class: 'card goal-card', 'data-goal-status': view.status },
+    h('h3', {}, `阶段 ${view.stageNo}/${view.total} · ${view.title}`, h('span', { class: 'hint', text: view.status === GOAL_STATUS.ALL_DONE ? '已全部完成' : view.status === GOAL_STATUS.READY_TO_CLAIM ? '可领取' : `还差 ${view.pending} 项` })),
+    view.conditions.length ? list : h('p', { text: '全部 18 个阶段目标均已完成，营地已经步入正轨，继续发展并准备大迁徙。' }),
+    h('div', { class: 'row', style: 'margin-top:8px' },
+      h('button', {
+        type: 'button', class: 'btn primary goal-claim-btn', 'data-goal-claim': 'true', 'aria-disabled': String(!view.buttonEnabled),
+        onclick: () => { if (!view.buttonEnabled) { ctx.toast?.(view.buttonText, 'bad'); return; } ctx.action('claimGoal'); renderDrawer(true); },
+      }, view.buttonText),
+      view.reward ? h('span', { class: 'hint', text: `奖励：${fmtExact(view.reward.amount)} ${NAMES[view.reward.key] || ''}` }) : null,
+    ),
+    view.nextTitle ? h('p', { class: 'hint goal-next', text: `下一阶段预告：${view.nextTitle}` }) : h('p', { class: 'hint goal-next', text: '已是最后一个阶段' }),
+  );
+  root.append(card);
   root.append(h('h3', { text: '物资精炼转化', style: 'margin-top:14px' }), h('p', { class: 'hint' }, getPhase(s) < 2 ? 'Phase 2 解锁物资精炼转化' : '500 废料 → 20 零件；2,000 食物 + 2,000 净水 → 2 芯片。'), h('div', { class: 'grid' },
     h('article', { class: 'card' }, h('h3', {}, '⚙️ 废料精炼'), btn('精炼 ×1', 'refineScrap', { times: 1 }), ' ', btn('精炼 ×10', 'refineScrap', { times: 10 }), h('label', {}, h('input', { type: 'checkbox', checked: !!s.converter.autoScrap, onchange: e => ctx.action('setConverterAuto', { key: 'autoScrap', enabled: e.target.checked }) }), ' 自动转化')),
     h('article', { class: 'card' }, h('h3', {}, '💠 补给换芯片'), btn('转化 ×1', 'convertChips', { times: 1 }), ' ', btn('转化 ×10', 'convertChips', { times: 10 }), h('label', {}, h('input', { type: 'checkbox', checked: !!s.converter.autoChips, onchange: e => ctx.action('setConverterAuto', { key: 'autoChips', enabled: e.target.checked }) }), ' 自动转化'))));
@@ -291,21 +473,23 @@ function renderCombat(root) {
     root.append(h('div', { class: 'row', style: 'margin-bottom:9px' }, btn('一键穿戴最强', 'equipBest', {}, 'btn primary'), btn('分解次品', 'dismantleJunk'), h('span', { class: 'hint' }, '点击背包装备穿戴到最合适队员；绿色为提升，红色为下降')));
     root.append(h('div', { class: 'grid' }, s.squad.members.map(m => {
       const c = CLASSES[m.cls];
-      return h('article', { class: 'card member-card' }, h('h3', {}, `${c.icon} ${m.name}`, h('span', { class: 'hint', text: c.name })), h('p', { text: `怒气 ${Math.floor(hero?.rage?.[m.id] || 0)}/100` }), btn('释放大招', 'triggerUltimate', { target: s.squad.members.indexOf(m) }), ...SLOTS.map(slot => {
-        const it = m.gear[slot]; return h('div', { class: 'gear-line' }, h('span', { text: slot }), h('span', { text: it ? `${itemName(it)} +${it.enh}` : '未装备' }));
-      }), ...['ranger', 'tank', 'medic', 'scavenger'].map(cls => btn(CLASSES[cls].name, 'changeClass', { memberId: m.id, cls }, 'btn ghost mini-btn')));
+      return h('article', { class: 'card member-card' }, h('h3', {}, `${c.icon} ${m.name}`, h('span', { class: 'hint', text: c.name })), h('p', { text: `怒气 ${Math.floor(hero?.rage?.[m.id] || 0)}/100` }),
+        h('div', { class: 'actions' }, btn('释放大招', 'triggerUltimate', { target: s.squad.members.indexOf(m) })),
+        ...SLOTS.map(slot => {
+          const it = m.gear[slot];
+          return h('div', { class: 'gear-line' }, h('span', { class: 'gear-slot', text: SLOT_NAME_CN[slot] || slot }), h('span', { text: it ? `${itemName(it)} +${it.enh}` : '未装备' }));
+        }),
+        h('div', { class: 'actions' }, ['ranger', 'tank', 'medic', 'scavenger'].map(cls => btn(CLASSES[cls].name, 'changeClass', { memberId: m.id, cls }, 'btn ghost'))));
     })));
     root.append(h('h3', { text: `背包 ${s.inventory.length}/60` }), h('div', { class: 'grid' }, s.inventory.map(it => {
       let best = s.squad.members.map(mm => { const cur = mm.gear[it.slot]; return { mm, gain: itemScore(it, mm.cls, mods.enhancePowerMult) - (cur ? itemScore(cur, mm.cls, mods.enhancePowerMult) : 0) }; }).sort((a, b) => b.gain - a.gain)[0];
-      return h('button', { type: 'button', class: 'card inventory-item', onclick: () => ctx.action('equipItem', { itemId: it.id }) }, h('h3', {}, itemName(it), h('span', { class: 'hint', text: `+${it.enh}` })), h('div', { class: `gear-compare${best.gain < 0 ? ' neg' : ''}`, text: `${best.mm.name} ${best.gain >= 0 ? '提升' : '下降'} ${Math.round(best.gain)} 分` }), h('p', { text: Object.entries(getItemStats(it)).filter(([, v]) => v).map(([k, v]) => `${k} +${Math.round(v)}`).join(' · ') }));
+      return h('button', { type: 'button', class: 'card inventory-item', onclick: () => { ctx.action('equipItem', { itemId: it.id }); renderDrawer(true); } }, h('h3', {}, itemName(it), h('span', { class: 'hint', text: `+${it.enh}` })), h('div', { class: `gear-compare${best.gain < 0 ? ' neg' : ''}`, text: `${best.mm.name} ${best.gain >= 0 ? '提升' : '下降'} ${Math.round(best.gain)} 分` }), h('p', { text: statTextCn(getItemStats(it)) }));
     })));
   }
 }
 function renderBuild(root) {
   const s = ctx.getState();
-  const prevDetails = root.querySelector('.locked-disclosure');
-  const keepOpen = prevDetails ? prevDetails.open : false;
-  root.append(h('div', { class: 'row' }, h('span', { class: 'hint', text: '也可直接点击小镇建筑/施工基座；升级即时扣料并触发焊接火花。' }), h('span', {}, '购买数量：'), ...['x1', 'x10', 'max'].map(m => btn(m === 'max' ? 'MAX' : `×${m.slice(1)}`, 'setBuyMode', { mode: m }, 'btn' + (s.settings.buyAmount === m ? ' primary' : 'ghost')))));
+  root.append(h('div', { class: 'row' }, h('span', { class: 'hint', text: '也可直接点击小镇建筑/施工基座；升级即时扣料并触发焊接火花。' }), h('span', {}, '购买数量：'), ...['x1', 'x10', 'max'].map(m => btn(m === 'max' ? '最大' : `×${m.slice(1)}`, 'setBuyMode', { mode: m }, 'btn' + (s.settings.buyAmount === m ? ' primary' : 'ghost')))));
   const grid = h('div', { class: 'grid', style: 'margin-top:10px' });
   const lockedItems = [];
 
@@ -343,11 +527,18 @@ function renderBuild(root) {
         h('span', { class: 'locked-reason', text: item.u.reason })
       ));
     }
-    const details = h('details', { class: 'locked-disclosure' },
-      h('summary', { class: 'locked-summary', text: `尚未解锁（${lockedItems.length} 项）· 达成前置条件后自动开放` }),
-      list
+    // v5.7：展开态存模块级 lockedSectionExpanded，跨 tick 重绘不再被重置；点击立即切换
+    const summary = h('summary', { class: 'locked-summary' },
+      h('span', { text: `尚未解锁（${lockedItems.length} 项）· 达成前置条件后自动开放` }),
+      h('span', { class: 'locked-toggle', text: lockedSectionExpanded ? '收起' : '展开' }),
     );
-    if (keepOpen) details.open = true;
+    const details = h('details', { class: 'locked-disclosure' }, summary, list);
+    details.open = lockedSectionExpanded;
+    summary.addEventListener('click', e => {
+      e.preventDefault();
+      lockedSectionExpanded = !lockedSectionExpanded;
+      renderDrawer(true);
+    });
     root.append(details);
   }
 }
@@ -373,20 +564,108 @@ function renderResourcePopover() {
   for (const [k, meta] of Object.entries(RESOURCES)) { if (meta.isCount) continue; const net = rates.net[k] || 0; grid.append(h('div', { class: `card res-${k}${k === 'food' || k === 'water' ? (rates.tiers[k] < 1 ? ' shortage' : '') : ''}` }, h('span', {}, meta.icon || '•', ' ', meta.name), h('b', { text: fmt(s.resources[k] || 0) }), h('small', { text: `${net >= 0 ? '+' : ''}${net.toFixed(2)}/s` }))); }
   pop.append(grid, h('p', { class: 'hint', style: 'margin:8px 0 0' }, `人口 ${s.survivors}/${getMaxSurvivors(s)} · 闲置 ${idleSurvivors(s)} · 阶段 Phase ${rates.phase} · 点击铭牌可收起`));
 }
+/* v5.7 血月倒计时（极简三态：进行中红标 / 就绪 / 倒计时；「天」沿用底栏第 N 天的同一 300 秒口径） */
+export function bloodMoonInfo(hv) {
+  if (!hv) return null;
+  if (hv.active) return { state: 'active', text: `血月 ${Math.ceil(hv.timeLeft)}s`, tone: 'active', secondsLeft: 0 };
+  const remain = Math.max(0, (hv.chargeMax || 180) - (hv.charge || 0));
+  if (remain <= 0.05) return { state: 'ready', text: '今晚血月', tone: 'ready', secondsLeft: 0 };
+  const DAY = 300;
+  if (remain >= DAY) return { state: 'count', text: `距血月 ${Math.ceil(remain / DAY)}天`, tone: 'count', secondsLeft: Math.ceil(remain) };
+  return { state: 'count', text: `距血月 ${Math.max(1, Math.ceil(remain / 60))}分`, tone: 'count', secondsLeft: Math.ceil(remain) };
+}
+
+/* v5.7 展示层兜底：任何来源导致的岗位总数越界都在渲染前用合法引擎动作回收，绝不让界面显示「已分配 > 人口」 */
+function reconcileJobs(s) {
+  let guard = 0;
+  while (totalAssigned(s) > s.survivors && guard++ < 64) {
+    const j = ['technician', 'scavenger', 'water', 'farmer'].find(k => (s.jobs[k] || 0) > 0);
+    if (!j) break;
+    addJobCount(s, j, -1);
+  }
+}
+
 export function renderPlaque() {
-  const s = ctx.getState(), set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
-  set('day-line', Math.floor(s.runStats.playSec / 300) + 1); set('plaque-pop', `${s.survivors}/${getMaxSurvivors(s)}`); set('idle-badge', idleSurvivors(s));
-  for (const k of ['scrap', 'food', 'water', 'power']) set(`plaque-${k}`, fmt(s.resources[k] || 0));
-  const g = GOALS[Math.min(GOALS.length - 1, s.goals.current || 0)]; set('goal-badge', g ? `${goalDone(g, s) ? '✓' : s.goals.current + 1}/${GOALS.length}` : '✓');
+  const s = ctx.getState(), set = (id, text) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
+  reconcileJobs(s);
+  set('day-line', String(Math.floor(s.runStats.playSec / 300) + 1)); set('plaque-pop', `${s.survivors}/${getMaxSurvivors(s)}`); set('idle-badge', String(idleSurvivors(s)));
+  for (const k of ['scrap', 'food', 'water', 'power']) {
+    const el = document.getElementById(`plaque-${k}`);
+    if (el) { el.textContent = fmt(s.resources[k] || 0); el.title = `${NAMES[k]} ${fmtExact(s.resources[k] || 0)}`; }
+  }
+  // 目标角标：与面板 / 主按钮 100% 同源（getGoalView）
+  const gv = getGoalView(s);
+  const badge = document.getElementById('goal-badge');
+  if (badge) { badge.textContent = gv.badgeText; badge.dataset.tone = gv.badgeTone; badge.title = gv.status === GOAL_STATUS.ALL_DONE ? '全部阶段已完成' : gv.status === GOAL_STATUS.READY_TO_CLAIM ? '阶段奖励可领取' : `当前阶段 ${gv.stageNo}/${gv.total}：${gv.title}`; }
   const rates = getRates(s);
   for (const k of ['food', 'water', 'power']) document.querySelector(`#resource-plaque .res-${k}`)?.classList.toggle('shortage', rates.tiers[k] < 1);
-  const hv = ctx.getHorde(); document.body.classList.toggle('horde-active', !!hv?.active); const banner = document.getElementById('horde-banner'); banner.hidden = !hv?.active; if (hv?.active) { set('horde-time', Math.ceil(hv.timeLeft)); set('horde-defense', Math.max(0, Math.round(hv.defense / hv.defenseMax * 100))); }
+  // v5.7 电力为 0 的轻提示（悬停 / 点击电力数值即可看到）
+  const powerZero = (s.resources.power || 0) < 0.5;
+  const powerEl = document.querySelector('#resource-plaque .res-power');
+  if (powerEl) { powerEl.dataset.zero = String(powerZero); powerEl.title = powerZero ? '电力为 0 · 建造风能电站后开始供电' : `电力 ${fmtExact(s.resources.power || 0)}`; }
+  if (!powerZero) { const tip = document.getElementById('power-tip'); if (tip && !tip.hidden) tip.hidden = true; }
+  const hv = ctx.getHorde(); document.body.classList.toggle('horde-active', !!hv?.active); const banner = document.getElementById('horde-banner'); banner.hidden = !hv?.active; if (hv?.active) { set('horde-time', String(Math.ceil(hv.timeLeft))); set('horde-defense', String(Math.max(0, Math.round(hv.defense / hv.defenseMax * 100)))); }
+  // v5.7 血月倒计时（顶部栏极简胶囊）
+  const moon = bloodMoonInfo(hv);
+  const pill = document.getElementById('moon-pill');
+  if (pill) {
+    pill.hidden = !moon;
+    if (moon) { pill.textContent = moon.text; pill.dataset.tone = moon.tone; pill.title = moon.state === 'active' ? '血月守城进行中' : moon.state === 'ready' ? '血月已充能完毕，可在「战况与血月」拉响警报' : `约 ${moon.secondsLeft} 秒后血月充能完毕`; }
+  }
+  // v5.7 怒气大招满充能：右侧防线导航 + 快捷条大招按钮加克制琥珀呼吸
+  const hero = ctx.getHeroics?.();
+  let maxRage = 0;
+  for (const m of s.squad?.members || []) maxRage = Math.max(maxRage, hero?.rage?.[m.id] || 0);
+  const ultReady = maxRage >= (hero?.rageMax || 100) - 0.1;
+  document.querySelector('[data-pan="defense"]')?.classList.toggle('is-ult-ready', ultReady);
+  document.getElementById('dsb-ult')?.classList.toggle('is-ult-ready', ultReady);
   syncDefenseSkillBar();
+  syncMicroBar(s, moon);
   if (openName) renderDrawer(); if (!document.getElementById('resource-popover').hidden) renderResourcePopover();
   if (bubbleId) renderBubble();
   syncBuildingLabels();
   if (hoveredId) renderHoverTip();
 }
+
+/* ───────── v5.7 桌面陪伴：1× / 1.5× 拉近缩放 + 极简观赏模式 ───────── */
+function syncMicroBar(s, moon) {
+  const bar = document.getElementById('micro-bar');
+  if (!bar) return;
+  bar.hidden = !watchMode;
+  if (!watchMode) return;
+  const parts = [
+    `人口 ${s.survivors}/${getMaxSurvivors(s)}`,
+    `废料 ${fmt(s.resources.scrap || 0)}`,
+    `食物 ${fmt(s.resources.food || 0)}`,
+    `净水 ${fmt(s.resources.water || 0)}`,
+    `电力 ${fmt(s.resources.power || 0)}`,
+  ];
+  if (moon) parts.push(moon.text);
+  const key = parts.join('|');
+  if (bar.dataset.key === key) return;
+  bar.dataset.key = key;
+  bar.textContent = '';
+  for (const p of parts) bar.append(h('span', { text: p }));
+}
+export function setZoomScale(v, persist = true) {
+  zoomScale = v === 1.5 ? 1.5 : 1;
+  document.body.dataset.zoom = String(zoomScale);
+  const b = document.getElementById('btn-zoom');
+  if (b) { b.textContent = zoomScale === 1.5 ? '1.5×' : '1×'; b.setAttribute('aria-pressed', String(zoomScale === 1.5)); b.dataset.zoom = String(zoomScale); }
+  if (persist) { try { localStorage.setItem(ZOOM_STORAGE_KEY, String(zoomScale)); } catch {} }
+  ctx?.refreshCanvas?.();
+}
+export function getZoomScale() { return zoomScale; }
+export function setWatchMode(v, persist = true) {
+  watchMode = !!v;
+  document.body.classList.toggle('watch-mode', watchMode);
+  if (!watchMode) document.body.classList.remove('watch-peek');
+  const b = document.getElementById('btn-watch');
+  if (b) { b.setAttribute('aria-pressed', String(watchMode)); b.dataset.watch = String(watchMode); }
+  if (persist) { try { localStorage.setItem(WATCH_STORAGE_KEY, watchMode ? '1' : '0'); } catch {} }
+  if (ctx) { syncMicroBar(ctx.getState(), bloodMoonInfo(ctx.getHorde?.())); syncBuildingLabels(); }
+}
+export function getWatchMode() { return watchMode; }
 
 function getBuildingSummary(id, s) {
   const meta = BUILDING_LABEL_META[id];
@@ -550,8 +829,10 @@ export function syncBuildingLabels() {
   const nav = document.querySelector('.town-nav');
   const hordeBanner = document.getElementById('horde-banner');
   const skillBar = document.getElementById('defense-skill-bar');
+  const moonPill = document.getElementById('moon-pill');
+  const microBar = document.getElementById('micro-bar');
   const stripRect = strip.getBoundingClientRect();
-  for (const el of [nav, hordeBanner, skillBar]) {
+  for (const el of [nav, hordeBanner, skillBar, moonPill, microBar]) {
     if (!el || el.hidden) continue;
     const cs = getComputedStyle(el);
     if (cs.visibility === 'hidden' || cs.display === 'none') continue;

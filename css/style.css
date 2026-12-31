@@ -176,6 +176,18 @@ body.drawer-open .title-sub { visibility: hidden; }
 .mode-capsule button[data-labels="true"] { background: rgba(224, 159, 62, 0.16); color: var(--amber); }
 
 .mode-capsule svg { width: 16px; height: 16px; max-width: 16px; max-height: 16px; flex: 0 0 auto; }
+.mode-capsule .capsule-text {
+  width: auto;
+  min-width: 34px;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  letter-spacing: 0.2px;
+}
+.mode-capsule button[data-zoom="1.5"] { background: rgba(224, 159, 62, 0.18); color: var(--amber); }
+.mode-capsule button[data-watch="true"] { background: rgba(224, 159, 62, 0.18); color: var(--amber); }
 .px-ic { display: inline-flex; align-items: center; justify-content: center; line-height: 0; flex: none; }
 .px-icon { display: block; width: 20px; height: 20px; }
 .mode-capsule .px-icon { width: 16px; height: 16px; }
@@ -252,6 +264,89 @@ body.horde-active .town-nav { visibility: hidden; }
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+/* ── v5.7 血月倒计时胶囊（极简，顶部栏） ── */
+.moon-pill {
+  position: absolute;
+  z-index: 5;
+  left: 14px;
+  top: 44px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: #cfd6de;
+  background: rgba(15, 19, 24, 0.9);
+  border: 1px solid var(--line-hi);
+  border-radius: 5px;
+}
+.moon-pill[data-tone="ready"] { color: #ffe3a8; border-color: rgba(224, 159, 62, 0.72); background: rgba(66, 48, 22, 0.72); }
+.moon-pill[data-tone="active"] { color: #f7d7d2; border-color: #d65a4f; background: rgba(88, 24, 24, 0.92); }
+
+/* ── v5.7 电力为 0 轻提示 ── */
+.power-tip {
+  position: absolute;
+  z-index: 12;
+  left: 50%;
+  bottom: 56px;
+  translate: -50% 0;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: #f3c677;
+  background: rgba(15, 19, 24, 0.96);
+  border: 1px solid var(--amber-dim);
+  border-radius: 5px;
+  pointer-events: none;
+}
+
+/* ── v5.7 极简观赏模式：底部正中极细半透资源微条 ── */
+.micro-bar {
+  position: absolute;
+  z-index: 7;
+  left: 50%;
+  bottom: 8px;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 12px;
+  max-width: calc(100% - 24px);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: rgba(230, 235, 240, 0.72);
+  background: rgba(13, 16, 21, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  pointer-events: none;
+  overflow: hidden;
+}
+.micro-bar span + span { padding-left: 12px; border-left: 1px solid rgba(255, 255, 255, 0.12); }
+
+/* ── v5.7 首次加载防闪底栏启动遮罩（Canvas 首帧就绪即淡出） ── */
+.boot-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: #141920;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  opacity: 1;
+  transition: opacity 0.24s ease;
+  pointer-events: none;
+}
+.boot-veil.is-gone { opacity: 0; }
+.boot-veil .bv-mark { width: 8px; height: 8px; background: var(--amber); display: inline-block; }
 
 /* ── v5.3 右侧防线快捷技能条（暗色紧凑单行，零遮挡建筑铭牌与手机视野） ── */
 .defense-skill-bar {
@@ -702,20 +797,21 @@ body[data-labels="false"] .building-labels {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   user-select: none;
 }
 .locked-summary::-webkit-details-marker { display: none; }
-.locked-summary::after {
-  content: '展开';
+.locked-summary .locked-toggle {
+  flex: none;
   font-size: 11px;
   color: var(--amber);
-  font-weight: 600;
+  font-weight: 700;
+  white-space: nowrap;
 }
 .locked-disclosure[open] > .locked-summary {
   border-bottom: 1px solid var(--line);
   color: var(--text);
 }
-.locked-disclosure[open] > .locked-summary::after { content: '收起'; }
 .locked-list {
   padding: 8px 12px;
   display: flex;
@@ -747,6 +843,9 @@ body[data-labels="false"] .building-labels {
   font-weight: 600;
   padding: 6px 11px;
   font-size: 12px;
+  /* v5.7 严禁中文按钮被挤成竖排：按钮文字永不折行，宽度不足时整块换行/堆叠 */
+  white-space: nowrap;
+  flex: 0 0 auto;
   transition: background 0.14s, border-color 0.14s;
 }
 .btn:hover:not(:disabled) { border-color: var(--amber); }
@@ -761,7 +860,13 @@ body[data-labels="false"] .building-labels {
 .btn.wide { width: 100%; }
 .btn.on { background: rgba(224, 159, 62, 0.2); border-color: var(--amber); color: var(--amber); }
 .btn:disabled { opacity: 0.42; cursor: not-allowed; }
-.mini-btn { width: 28px; height: 27px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.btn.is-off { opacity: 0.45; cursor: not-allowed; border-style: dashed; }
+.mini-btn { width: 28px; height: 27px; min-width: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+/* v5.7 装备 / 操作按钮：合理最小宽度，窄屏自动换行或上下堆叠，绝不竖排 */
+.member-card .btn { min-width: 76px; }
+.member-card .actions { flex-wrap: wrap; gap: 6px; }
+.gear-line .gear-slot { white-space: nowrap; font-weight: 600; color: #c7d0da; }
+.gear-line > span:last-child { text-align: right; overflow-wrap: anywhere; }
 
 .costs { display: flex; gap: 4px; flex-wrap: wrap; margin: 6px 0; }
 .cost-chip {
@@ -828,6 +933,69 @@ body[data-labels="false"] .building-labels {
 .toast.bad { border-color: var(--red); color: #f4aca5; }
 .toast.gold { border-color: var(--amber); color: #f3c677; }
 
+/* ── v5.7 极简桌面观赏模式（快捷键 H / 右上角按钮）── */
+body.watch-mode .bottom-ui,
+body.watch-mode .bottom-ui > * {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.28s ease, translate 0.28s ease;
+}
+body.watch-mode .bottom-ui { translate: 0 14px; }
+body.watch-mode.watch-peek .bottom-ui,
+body.watch-mode.watch-peek .bottom-ui > * { opacity: 1; pointer-events: auto; }
+body.watch-mode.watch-peek .bottom-ui { translate: 0 0; }
+body.watch-mode .town-nav,
+body.watch-mode .defense-skill-bar,
+body.watch-mode .horde-banner,
+body.watch-mode .moon-pill {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.28s ease;
+}
+body.watch-mode.watch-peek .town-nav,
+body.watch-mode.watch-peek .defense-skill-bar,
+body.watch-mode.watch-peek .moon-pill { opacity: 1; pointer-events: auto; }
+body.watch-mode .mode-capsule { opacity: 0.22; transition: opacity 0.28s ease; }
+body.watch-mode .mode-capsule:hover,
+body.watch-mode .mode-capsule:focus-within { opacity: 0.9; }
+body.watch-mode .mode-capsule > button:not(#btn-watch) { display: none; }
+body.watch-mode .mode-capsule > #btn-watch { display: inline-flex; }
+body.watch-mode .town-title { opacity: 0.5; transition: opacity 0.28s ease; }
+
+/* ── v5.7 怒气大招满充能：克制琥珀呼吸（右侧防线导航 + 快捷条大招按钮）── */
+.is-ult-ready {
+  animation: ult-breathe 2.4s ease-in-out infinite;
+}
+@keyframes ult-breathe {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(224, 159, 62, 0); border-color: var(--line-hi); }
+  50% { box-shadow: 0 0 0 3px rgba(224, 159, 62, 0.26); border-color: rgba(224, 159, 62, 0.8); }
+}
+@media (prefers-reduced-motion: reduce) { .is-ult-ready { animation: none; } }
+
+/* ── v5.7 目标面板：逐条具体目标原文 + 实时进度 ── */
+.goal-card .goal-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.goal-card .goal-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: rgba(14, 18, 23, 0.55);
+  font-size: 12px;
+}
+.goal-card .goal-list li.is-done { border-color: rgba(107, 163, 104, 0.55); }
+.goal-card .goal-mark { width: 12px; flex: none; font-weight: 700; color: var(--muted); }
+.goal-card li.is-done .goal-mark { color: var(--green); }
+.goal-card .goal-text { flex: 1 1 auto; min-width: 0; color: var(--text); }
+.goal-card .goal-prog { flex: none; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--amber); }
+.goal-card li.is-done .goal-prog { color: var(--green); }
+.goal-card .goal-next { margin-top: 8px; }
+.goal-claim-btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; background: var(--bg-elev); color: var(--muted); border-color: var(--line-hi); }
+.sign-badge[data-tone="progress"] { background: rgba(255, 255, 255, 0.07); color: var(--muted); }
+.sign-badge[data-tone="ready"] { background: rgba(224, 159, 62, 0.24); color: #ffe3a8; animation: ult-breathe 2.4s ease-in-out infinite; }
+.sign-badge[data-tone="done"] { background: rgba(107, 163, 104, 0.24); color: #a5dba0; }
+
 /* ── 天幕与主题切换 ── */
 body[data-mode="dusk"] .sky { background: linear-gradient(180deg, #1b1718 0%, #2d211d 45%, #442b21 72%, #1d1614 100%); }
 body[data-mode="dusk"] .sky-haze { background: radial-gradient(70% 85% at 55% 100%, rgba(210, 118, 56, 0.24) 0%, transparent 100%); }
@@ -836,6 +1004,8 @@ body[data-mode="dark"] .sky-haze, body[data-mode="dark"] .ruin-silhouette, body[
 body[data-transparent="true"], body[data-transparent="true"] .v5-app, body[data-transparent="true"] .sky { background: transparent; }
 body[data-transparent="true"] .sky-haze, body[data-transparent="true"] .ruin-silhouette, body[data-transparent="true"] .dust-layer { opacity: 0.14; }
 body[data-mode="full"] { --strip: calc(100dvh - 46px); }
+/* v5.7 可选 1.5× 拉近缩放：默认仍是 1× 底边横条；开启后营地区域等比增高（画布 zoom 由高度自动推导，建筑/小人/铭牌同步对齐） */
+body[data-zoom="1.5"]:not([data-mode="full"]) { --strip: 480px; }
 body[data-mode="full"] .town-title { top: 10px; left: 18px; }
 body[data-mode="full"] .mode-capsule { top: 6px; }
 body[data-mode="full"] .drawer { max-height: calc(100% - 14px); }
@@ -1101,6 +1271,13 @@ body.horde-active .sky-haze { background: radial-gradient(70% 90% at 72% 100%, r
   .resource-detail-grid .card { padding: 5px; font-size: 9px; }
   .resource-detail-grid b { font-size: 12px; }
   .town-nav button { padding: 4px 7px; font-size: 10px; }
+  .moon-pill { left: 8px; top: 44px; font-size: 10px; padding: 2px 7px; }
+  body.horde-active .moon-pill { display: none; }
+  .card .actions { flex-wrap: wrap; }
+  .card .actions .btn { flex: 1 1 auto; }
+  .member-card .btn { min-width: 64px; }
+  .micro-bar { gap: 8px; font-size: 9.5px; padding: 3px 9px; }
+  .micro-bar span + span { padding-left: 8px; }
   .building-bubble { width: 226px; }
   .b-label { padding: 2px 5px 2px; }
   .b-label-name { font-size: 9px; }

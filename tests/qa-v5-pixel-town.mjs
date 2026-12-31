@@ -24,12 +24,14 @@ const SHOTS_V53 = path.join(ROOT, 'docs', 'v5.3-combat');
 const SHOTS_V54 = path.join(ROOT, 'docs', 'v5.4-zombie-march');
 const SHOTS_V55 = path.join(ROOT, 'docs', 'v5.5-unlock');
 const SHOTS_V56 = path.join(ROOT, 'docs', 'v5.6-villagers');
+const SHOTS_V57 = path.join(ROOT, 'docs', 'v5.7-polish');
 fs.mkdirSync(SHOTS, { recursive: true });
 fs.mkdirSync(SHOTS_V52, { recursive: true });
 fs.mkdirSync(SHOTS_V53, { recursive: true });
 fs.mkdirSync(SHOTS_V54, { recursive: true });
 fs.mkdirSync(SHOTS_V55, { recursive: true });
 fs.mkdirSync(SHOTS_V56, { recursive: true });
+fs.mkdirSync(SHOTS_V57, { recursive: true });
 
 let count = 0;
 function check(name, ok, detail = '') {
@@ -1102,6 +1104,474 @@ async function main() {
     await cdp.eval(`__WASTELAND__.panTo(0);__WASTELAND__.refresh()`);
     await sleep(500);
 
+    // ═══════════════ v5.7 试玩返修：6 大实锤 Bug 清零 + 4 项桌面陪伴升级实机验收 ═══════════════
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await cdp.eval(`(()=>{
+      const a=__WASTELAND__,s=a.getState();
+      a.closeDrawer();a.closeBuildingBubble();a.setLabelsVisible(true,true);a.setMode('day');a.setZoom(1);a.setWatch(false);
+      a.advanceHorde(60);a.panTo(0);
+      Object.assign(s.buildings,{greenhouse:0,well:0,scrapyard:0,wind:0,partsFactory:0,research:0,tactical:0,ark:0});
+      s.wonders={water_tower:0,fusion_grid:0,orbital_beacon:0};
+      s.survivors=4;s.jobs={farmer:2,water:1,scavenger:1,technician:0};
+      s.goals={current:0,done:{}};
+      s.techs=[];
+      s.settings.buyAmount='x1';
+      s.runStats.scrapEarned=0;s.runStats.buildingsBought=0;s.runStats.kills=0;
+      s.resources={food:60,water:60,scrap:45,power:0,parts:0,data:0,chips:0,dust:0};
+      a.refresh();
+    })()`);
+    await sleep(400);
+
+    // ── Bug 1：目标面板 / 主按钮 / 底栏角标三处 100% 一致（单一权威状态） ──
+    const goalPanelExpr = `(()=>{
+      const p=document.querySelector('.goal-card');
+      const badge=document.getElementById('goal-badge');
+      const b=p?.querySelector('[data-goal-claim]');
+      return {
+        status:p?.dataset.goalStatus||'',
+        head:(p?.querySelector('h3')?.textContent||'').trim(),
+        conds:[...(p?.querySelectorAll('[data-goal-cond]')||[])].map(li=>({text:li.querySelector('.goal-text').textContent,prog:li.querySelector('.goal-prog').textContent,done:li.classList.contains('is-done')})),
+        badge:badge?.textContent||'',tone:badge?.dataset.tone||'',
+        btnText:(b?.textContent||'').trim(),btnDisabled:b?.getAttribute('aria-disabled'),
+        next:(p?.querySelector('.goal-next')?.textContent||'').trim(),
+        view:__WASTELAND__.getGoalView(),
+      };
+    })()`;
+    await cdp.click('#btn-goals');
+    await sleep(250);
+    const gIn = await cdp.eval(goalPanelExpr);
+    check('v5.7 目标面板未达成态：列出具体目标原文与实时进度（如 0/1）、主按钮「还差 N 项达成」置灰、底栏角标 1/18，三处一致',
+      gIn.status === 'IN_PROGRESS' && gIn.badge === '1/18' && gIn.tone === 'progress'
+      && gIn.btnText === '还差 1 项达成' && gIn.btnDisabled === 'true'
+      && gIn.conds.length >= 1 && gIn.conds[0].prog === '0/1' && gIn.conds[0].done === false
+      && /阶段 1\/18/.test(gIn.head) && !/全部目标完成|全部阶段已完成/.test(gIn.head)
+      && gIn.view.status === 'IN_PROGRESS' && gIn.next.includes('下一阶段预告'),
+      JSON.stringify(gIn));
+
+    // 可领取态：让第 1 条目标真实达标（收集废料 ≥5）
+    await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.runStats.scrapEarned=10;__WASTELAND__.refresh();})()`);
+    await sleep(200);
+    const gReady = await cdp.eval(goalPanelExpr);
+    check('v5.7 目标面板可领取态：条目打勾、底栏角标「可领」呼吸高亮、主按钮「领取阶段奖励并进入下一阶段」，三处一致',
+      gReady.status === 'READY_TO_CLAIM' && gReady.badge === '可领' && gReady.tone === 'ready'
+      && gReady.btnText === '领取阶段奖励并进入下一阶段' && gReady.btnDisabled === 'false'
+      && gReady.conds[0].done === true && gReady.conds[0].prog === '1/1'
+      && !/目标尚未达成/.test(gReady.btnText),
+      JSON.stringify(gReady));
+    // 截图 1：目标抽屉（具体目标原文 + 进度 + 角标 + 按钮三处一致）
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();s.goals.current=2;s.survivors=6;s.jobs={farmer:2,water:1,scavenger:1,technician:0};a.refresh();})()`);
+    await sleep(250);
+    await shot(cdp, '01-goals-fixed.png', SHOTS_V57);
+    const gShot = await cdp.eval(goalPanelExpr);
+    check('v5.7 目标面板真实进度数字正确（全员上岗无闲置 4/6）且角标/按钮同步',
+      gShot.conds[0].prog === '4/6' && gShot.badge === '3/18' && gShot.btnText === '还差 1 项达成',
+      JSON.stringify({ conds: gShot.conds, badge: gShot.badge, btn: gShot.btnText }));
+
+    // 点击领取一次即生效（不被 500ms 重绘吞掉）
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();s.goals.current=0;s.runStats.scrapEarned=10;a.refresh();})()`);
+    await sleep(150);
+    await cdp.click('[data-goal-claim]');
+    const claimed = await cdp.eval(`(()=>{const s=__WASTELAND__.getState();return {current:s.goals.current,done:Object.keys(s.goals.done),scrap:Math.floor(s.resources.scrap)}})()`);
+    await sleep(120);
+    const gAfter = await cdp.eval(goalPanelExpr);
+    check('v5.7 点击「领取阶段奖励」一次即生效（不被重绘吞点击）且立即进入下一阶段',
+      claimed.current === 1 && claimed.done.includes('first_action') && gAfter.badge === '2/18' && gAfter.status === 'IN_PROGRESS',
+      JSON.stringify({ claimed, badge: gAfter.badge, status: gAfter.status }));
+
+    // 全部完成态
+    await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.goals.current=18;__WASTELAND__.refresh();})()`);
+    await sleep(200);
+    const gDone = await cdp.eval(goalPanelExpr);
+    const claimAfterDone = await cdp.eval(`__WASTELAND__.action('claimGoal')`);
+    check('v5.7 18 阶段全完成：角标绿 ✓ 18/18、主按钮「全部阶段已完成」、再点领取不再发放奖励',
+      gDone.status === 'ALL_DONE' && gDone.badge === '✓ 18/18' && gDone.tone === 'done'
+      && gDone.btnText === '全部阶段已完成' && gDone.btnDisabled === 'true'
+      && claimAfterDone.ok === false && !/尚未达成/.test(gDone.btnText),
+      JSON.stringify({ status: gDone.status, badge: gDone.badge, btn: gDone.btnText, claim: claimAfterDone }));
+    await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.goals.current=0;s.runStats.scrapEarned=0;__WASTELAND__.refresh();})()`);
+    await cdp.click('.drawer-close');
+
+    // ── Bug 2：建造抽屉「尚未解锁 · 展开」+ 重绘不吞点击 ──
+    await cdp.click('#btn-build');
+    await sleep(250);
+    const lockedExpr = `(()=>{
+      const d=document.querySelector('.locked-disclosure');
+      const rows=[...document.querySelectorAll('[data-locked="true"]')];
+      return {
+        exists:!!d, open:d?d.open:null,
+        rows:rows.length,
+        visibleRows:rows.filter(r=>r.offsetParent!==null).length,
+        names:rows.map(r=>r.querySelector('.locked-name')?.textContent.trim()||''),
+        reasons:rows.map(r=>r.querySelector('.locked-reason')?.textContent.trim()||''),
+        toggle:(d?.querySelector('.locked-toggle')?.textContent||'').trim(),
+      };
+    })()`;
+    const lk0 = await cdp.eval(lockedExpr);
+    await cdp.click('.locked-summary');
+    await sleep(150);
+    const lk1 = await cdp.eval(lockedExpr);
+    await sleep(1600); // 跨 3 次以上 500ms tick
+    const lk2 = await cdp.eval(lockedExpr);
+    check('v5.7 建造「尚未解锁 · 展开」点击后真实展开并列出 8 项解锁条件，跨 1.6s 多次 tick 仍保持展开',
+      lk0.open === false && lk1.open === true && lk1.rows === 8 && lk1.visibleRows === 8
+      && lk2.open === true && lk2.rows === 8 && lk2.visibleRows === 8
+      && lk1.toggle === '收起' && lk1.reasons.every(r => r.length >= 6 && r.includes('解锁'))
+      && lk1.names.every(n => n.length >= 3),
+      JSON.stringify({ before: lk0.open, after: lk1.open, rows: lk1.rows, later: lk2.open, names: lk1.names, reasons: lk1.reasons }));
+    await shot(cdp, '02-build-unlocked-expanded.png', SHOTS_V57);
+    await cdp.click('.locked-summary');
+    await sleep(150);
+    const lk3 = await cdp.eval(lockedExpr);
+    check('v5.7 再点「收起」立即折叠（展开态可反复切换）', lk3.open === false && lk3.toggle === '展开', JSON.stringify({ open: lk3.open, toggle: lk3.toggle }));
+
+    // 抽屉高频重绘不吞点击：连续真实点击「建造」两次，两次都立即生效
+    await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.resources.scrap=99999;s.resources.water=99999;s.resources.food=99999;__WASTELAND__.refresh();})()`);
+    await sleep(150);
+    const lvA = await cdp.eval(`__WASTELAND__.getState().buildings.greenhouse`);
+    await cdp.click('[data-building-card="greenhouse"] .btn.primary');
+    const lvB = await cdp.eval(`__WASTELAND__.getState().buildings.greenhouse`);
+    await sleep(600); // 等一轮 tick 重绘
+    await cdp.click('[data-building-card="greenhouse"] .btn.primary');
+    const lvC = await cdp.eval(`__WASTELAND__.getState().buildings.greenhouse`);
+    check('v5.7 抽屉高频重绘不吞点击：两次真实点击「建造/升级」次次一触即发',
+      lvB === lvA + 1 && lvC === lvA + 2, JSON.stringify({ lvA, lvB, lvC }));
+    await cdp.click('.drawer-close');
+
+    // ── Bug 3：人力规则透明 + 初始人数核查 + 手动一键均衡 ──
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();s.survivors=4;s.jobs={farmer:2,water:1,scavenger:1,technician:0};a.refresh();})()`);
+    await cdp.click('#btn-workforce');
+    await sleep(250);
+    const wfExpr = `(()=>{
+      const s=__WASTELAND__.getState();
+      const sum=Object.values(s.jobs).reduce((a,b)=>a+(b||0),0);
+      return {
+        surv:s.survivors, sum, jobs:{...s.jobs},
+        head:(document.querySelector('.drawer-body .row strong')?.textContent||'').trim(),
+        cards:[...document.querySelectorAll('[data-job-card]')].map(c=>({job:c.dataset.jobCard,title:(c.querySelector('h3')?.textContent||'').trim(),hints:[...c.querySelectorAll('.hint')].map(e=>e.textContent.trim()).join(' | ')})),
+        balanceBtn:!!document.querySelector('[data-action="manual-balance"]'),
+      };
+    })()`;
+    const wf0 = await cdp.eval(wfExpr);
+    check('v5.7 新档开局已分配岗位总和 ≤ 当前总人口，且每个岗位写明当前人数与上限来源',
+      wf0.surv === 4 && wf0.sum === 4 && wf0.sum <= wf0.surv
+      && wf0.head.includes('人口 4/') && wf0.head.includes('已分配 4') && wf0.head.includes('闲置 0')
+      && wf0.cards.length === 4 && wf0.cards.every(c => /\d+\/\d+ 人/.test(c.title))
+      && wf0.cards.every(c => c.hints.includes('闲置人口')),
+      JSON.stringify(wf0));
+    // 复现「农夫 3 + 取水 1 + 拾荒 1 = 5 人 > 人口 4」：展示层必须从根修齐
+    await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.jobs={farmer:3,water:1,scavenger:1,technician:0};__WASTELAND__.refresh();})()`);
+    await sleep(200);
+    const wf1 = await cdp.eval(wfExpr);
+    check('v5.7 岗位总数越界（5 人 > 人口 4）时展示层立即用合法动作回收，绝不显示「已分配 > 人口」',
+      wf1.sum <= wf1.surv && wf1.head.includes(`已分配 ${wf1.sum}`) && wf1.sum === 4,
+      JSON.stringify({ surv: wf1.surv, sum: wf1.sum, head: wf1.head }));
+    // 点 + 超上限：按钮明确禁用态 + 一句大白话原因
+    await cdp.click('[data-job-card="farmer"] .actions .btn:nth-of-type(2)');
+    await sleep(150);
+    const wf2 = await cdp.eval(wfExpr);
+    const plusOff = await cdp.eval(`(()=>{const b=document.querySelector('[data-job-card="farmer"] .actions .btn:nth-of-type(2)');return {aria:b.getAttribute('aria-disabled'),title:b.title,cls:b.className}})()`);
+    check('v5.7 人力 + 不可用时不再静默：按钮明确禁用态并给出「没有闲置人口，先招募幸存者」',
+      plusOff.aria === 'true' && plusOff.cls.includes('is-off') && plusOff.title.includes('没有闲置人口')
+      && wf2.jobs.farmer === wf1.jobs.farmer && wf2.cards.find(c => c.job === 'farmer').hints.includes('没有闲置人口'),
+      JSON.stringify({ plusOff, hints: wf2.cards.find(c => c.job === 'farmer').hints }));
+    // 默认态（未研究科技）点「一键均衡」必须生效
+    const beforeBal = await cdp.eval(`JSON.stringify(__WASTELAND__.getState().jobs)`);
+    await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.survivors=9;s.jobs={farmer:1,water:1,scavenger:1,technician:0};__WASTELAND__.refresh();})()`);
+    await sleep(150);
+    await cdp.click('[data-action="manual-balance"]');
+    await sleep(200);
+    const wf3 = await cdp.eval(wfExpr);
+    check('v5.7 默认态（未解锁科技）点「一键均衡」立即生效、零报错且总人数不越界',
+      wf3.balanceBtn && wf3.sum === wf3.surv && wf3.sum === 9 && JSON.stringify(wf3.jobs) !== beforeBal
+      && wf3.jobs.farmer >= 1 && wf3.jobs.water >= 1,
+      JSON.stringify({ jobs: wf3.jobs, sum: wf3.sum, surv: wf3.surv }));
+    // 研究「自动均衡人力」科技后，招人 / 失衡时全自动动态调配
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();s.techs=[...new Set([...(s.techs||[]),'auto_balance'])];s.survivors=10;s.jobs={farmer:2,water:2,scavenger:2,technician:0};a.refresh();})()`);
+    const autoOk = await waitFor(`(()=>{const s=__WASTELAND__.getState();const sum=Object.values(s.jobs).reduce((a,b)=>a+(b||0),0);return sum===s.survivors&&(s.jobs.water!==2||s.jobs.scavenger!==2);})()`, 9000);
+    check('v5.7 科技「自动均衡人力」解锁后，闲置/失衡时全自动动态调配（手动一键均衡仍保留）',
+      autoOk === true, `jobs=${await cdp.eval(`JSON.stringify(__WASTELAND__.getState().jobs)`)}`);
+    await shot(cdp, '06-workforce-panel.png', SHOTS_V57);
+    await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.techs=(s.techs||[]).filter(t=>t!=='auto_balance');__WASTELAND__.refresh();})()`);
+    await cdp.click('.drawer-close');
+
+    // ── Bug 4：资源数字向下取整（显示够 = 一定能立刻建造） ──
+    const resCase = await cdp.eval(`(()=>{
+      const a=__WASTELAND__,s=a.getState();
+      s.settings.buyAmount='x1';
+      s.buildings.scrapyard=0;
+      s.resources.food=9999;s.resources.scrap=9999;
+      s.resources.water=53.6;a.refresh();
+      const shown1=document.getElementById('plaque-water').textContent;
+      const r1=a.action('buyBuilding',{id:'scrapyard'});
+      const lv1=s.buildings.scrapyard;
+      s.resources.water=54.0;a.refresh();
+      const shown2=document.getElementById('plaque-water').textContent;
+      const r2=a.action('buyBuilding',{id:'scrapyard'});
+      const lv2=s.buildings.scrapyard;
+      return {shown1,ok1:r1.ok,lv1,shown2,ok2:r2.ok,lv2};
+    })()`);
+    check('v5.7 资源向下取整：净水 53.6 显示 53 且建不了需要 54 的拆解场；54.0 显示 54 且立刻建成',
+      resCase.shown1 === '53' && resCase.ok1 === false && resCase.lv1 === 0
+      && resCase.shown2 === '54' && resCase.ok2 === true && resCase.lv2 === 1,
+      JSON.stringify(resCase));
+    await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.buildings.scrapyard=0;s.resources.water=60;s.resources.food=60;s.resources.scrap=45;__WASTELAND__.refresh();})()`);
+
+    // ── Bug 5：装备界面彻底中文化 + 按钮零竖排 ──
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();
+      s.squad.members=[{id:'m1',name:'林烬',cls:'ranger',gear:{weapon:null,armor:null,trinket:null,chip:null}},{id:'m2',name:'老K',cls:'tank',gear:{weapon:null,armor:null,trinket:null,chip:null}}];
+      a.refresh();})()`);
+    await cdp.click('#btn-combat');
+    await sleep(200);
+    await cdp.eval(`[...document.querySelectorAll('.drawer-tabs button')].find(b=>b.textContent.includes('小队与装备')).click()`);
+    await sleep(250);
+    const gear = await cdp.eval(`(()=>{
+      const body=document.querySelector('.drawer-body');
+      const text=body.textContent;
+      const lineCount=el=>{
+        const tn=[...el.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());
+        if(!tn) return 1;
+        const r=document.createRange();r.selectNodeContents(tn);
+        return r.getClientRects().length;
+      };
+      const btns=[...body.querySelectorAll('button')].filter(b=>b.offsetParent!==null&&!b.classList.contains('inventory-item'));
+      const wraps=btns.map(b=>{const rc=b.getBoundingClientRect();return {t:b.textContent.trim(),lines:lineCount(b),h:Math.round(rc.height),w:Math.round(rc.width)};});
+      const invTitles=[...body.querySelectorAll('.inventory-item h3')].map(el=>({t:el.textContent.trim(),lines:lineCount(el)}));
+      return {text,wraps,invTitles,slots:[...body.querySelectorAll('.gear-line .gear-slot')].map(e=>e.textContent.trim())};
+    })()`);
+    check('v5.7 装备界面彻底中文化：槽位显示「武器 / 防具 / 饰品 / 芯片」，界面内零英文 key',
+      !/weapon|armor|accessory|trinket/i.test(gear.text)
+      && ['武器', '防具', '饰品', '芯片'].every(k => gear.slots.includes(k)),
+      JSON.stringify({ slots: gear.slots }));
+    check('v5.7 装备/操作按钮全部单行横排（0 例中文被挤成竖排）',
+      gear.wraps.length >= 6 && gear.wraps.every(w => w.lines === 1 && w.h <= 40 && w.w >= 40)
+      && gear.invTitles.every(t => t.lines === 1),
+      JSON.stringify({ buttons: gear.wraps.slice(0, 8), invTitles: gear.invTitles.slice(0, 4) }));
+    await shot(cdp, '03-equip-chinese-and-workforce.png', SHOTS_V57);
+    await cdp.click('.drawer-close');
+
+    // ── Bug 6：电力 0 轻提示 + 血月倒计时 + 大招满充能呼吸 ──
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();s.resources.power=0;s.buildings.wind=0;s.wonders.fusion_grid=0;a.refresh();})()`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    await sleep(120);
+    const powerPt = await cdp.eval(`(()=>{const el=document.querySelector('#resource-plaque .res-power');const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...powerPt });
+    await sleep(250);
+    const tipZero = await cdp.eval(`(()=>{const t=document.getElementById('power-tip');return {hidden:t.hidden,text:t.textContent}})()`);
+    await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.resources.power=25;__WASTELAND__.refresh();})()`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    await sleep(150);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...powerPt });
+    await sleep(200);
+    const tipOn = await cdp.eval(`(()=>{const t=document.getElementById('power-tip');return {hidden:t.hidden}})()`);
+    check('v5.7 电力为 0 时底栏电力数值支持悬停/点击轻提示「电力为 0 · 建造风能电站后开始供电」，通电后不再提示',
+      tipZero.hidden === false && tipZero.text.includes('电力为 0') && tipZero.text.includes('风能电站') && tipOn.hidden === true,
+      JSON.stringify({ tipZero, tipOn }));
+
+    // 血月倒计时三态
+    await cdp.eval(`__WASTELAND__.action('startHorde')`);
+    await cdp.eval(`__WASTELAND__.advanceHorde(60)`);
+    await sleep(350);
+    const moon1 = await cdp.eval(`(()=>{const p=document.getElementById('moon-pill');return {hidden:p.hidden,text:p.textContent,tone:p.dataset.tone}})()`);
+    await cdp.eval(`__WASTELAND__.chargeHorde(200)`);
+    await sleep(250);
+    const moon2 = await cdp.eval(`(()=>{const p=document.getElementById('moon-pill');return {hidden:p.hidden,text:p.textContent,tone:p.dataset.tone}})()`);
+    await cdp.eval(`__WASTELAND__.action('startHorde')`);
+    await sleep(400);
+    const moon3 = await cdp.eval(`(()=>{const p=document.getElementById('moon-pill');return {hidden:p.hidden,text:p.textContent,tone:p.dataset.tone}})()`);
+    check('v5.7 顶部栏极简血月倒计时：充能中「距血月 N分」、充能完毕「今晚血月」、进行中红标「血月 Ns」',
+      moon1.hidden === false && /^距血月 \d+(天|分)$/.test(moon1.text)
+      && moon2.text === '今晚血月' && moon2.tone === 'ready'
+      && /^血月 \d+s$/.test(moon3.text) && moon3.tone === 'active',
+      JSON.stringify({ moon1, moon2, moon3 }));
+    await cdp.eval(`__WASTELAND__.advanceHorde(60)`);
+
+    // 大招满充能呼吸
+    await cdp.eval(`(()=>{const a=__WASTELAND__;a.setHeroRage(undefined,100);a.refresh();})()`);
+    await sleep(250);
+    const ultOn = await cdp.eval(`(()=>{const n=document.querySelector('[data-pan="defense"]'),u=document.getElementById('dsb-ult');return {nav:n.classList.contains('is-ult-ready'),bar:u.classList.contains('is-ult-ready'),anim:getComputedStyle(n).animationName}})()`);
+    await cdp.eval(`(()=>{const a=__WASTELAND__;a.setHeroRage(undefined,0);a.refresh();})()`);
+    await sleep(250);
+    const ultOff = await cdp.eval(`(()=>{const n=document.querySelector('[data-pan="defense"]');return {nav:n.classList.contains('is-ult-ready')}})()`);
+    check('v5.7 小队怒气大招 100% 可释放时，「右侧防线」导航与快捷条大招按钮加克制琥珀呼吸提示',
+      ultOn.nav === true && ultOn.bar === true && ultOn.anim === 'ult-breathe' && ultOff.nav === false,
+      JSON.stringify({ ultOn, ultOff }));
+
+    // ── Part B3：营地建设 → 右侧防线视觉联动（纯视觉） ──
+    // 像素级自证：先清空守卫与丧尸（动态层零干扰）、固定电力为 0（光锥叠加恒定），再对沙袋防线区域做逐级像素差分
+    const regionDiffExpr = `(()=>{
+      const c=document.querySelector('#town-canvas');
+      const ctx=c.getContext('2d');
+      const d=window.__v5TownDebug();
+      const z=d.zoom*(c.width/c.getBoundingClientRect().width);
+      const X=x=>Math.round((x-d.offset)*z);
+      const x0=Math.max(0,X(d.barricadeX-4)), x1=Math.min(c.width,X(d.barricadeX+74));
+      const y0=Math.round(132*z), y1=Math.round(206*z);
+      const w=Math.max(1,x1-x0), h=Math.max(1,y1-y0);
+      const data=ctx.getImageData(x0,y0,w,h).data;
+      const prev=window.__v57prev;
+      let diff=-1;
+      if(prev && prev.length===data.length){
+        diff=0;
+        for(let i=0;i<data.length;i+=4){
+          if(Math.abs(data[i]-prev[i])+Math.abs(data[i+1]-prev[i+1])+Math.abs(data[i+2]-prev[i+2])>12) diff++;
+        }
+      }
+      window.__v57prev=new Uint8ClampedArray(data);
+      return {diff,w,h,px:w*h,offset:d.offset,fort:d.fortification,sl:d.searchlight};
+    })()`;
+    const coneExpr = `(()=>{
+      const c=document.querySelector('#town-canvas');
+      const ctx=c.getContext('2d');
+      const d=window.__v5TownDebug();
+      const z=d.zoom*(c.width/c.getBoundingClientRect().width);
+      const x0=Math.max(0,Math.round((d.towerX+40-d.offset)*z)), w=Math.min(Math.round(300*z), c.width-x0);
+      const y0=Math.round(100*z), h=Math.min(Math.round(120*z), c.height-y0);
+      const data=ctx.getImageData(x0,y0,Math.max(1,w),Math.max(1,h)).data;
+      let sum=0,n=0;
+      for(let i=0;i<data.length;i+=4){sum+=0.299*data[i]+0.587*data[i+1]+0.114*data[i+2];n++;}
+      return {avg:+(sum/Math.max(1,n)).toFixed(2),n};
+    })()`;
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();
+      s.squad.members=[];s.combat.enemies=[];s.combat.mode='rest';s.combat.timer=9999;
+      Object.assign(s.buildings,{scrapyard:0,tactical:0,wind:0});s.wonders.fusion_grid=0;s.resources.power=0;
+      a.panDefense();a.refresh();})()`);
+    await cdp.eval(`__WASTELAND__.advanceHorde(60)`);
+    // 等镜头平移彻底收敛（否则区域像素会因 offset 抖动而误判）
+    for (let i = 0; i < 12; i++) {
+      const o1 = await cdp.eval(`window.__v5TownDebug().offset`);
+      await sleep(400);
+      const o2 = await cdp.eval(`window.__v5TownDebug().offset`);
+      if (Math.abs(o1 - o2) < 0.001) break;
+    }
+    await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.combat.enemies=[];s.combat.mode='rest';s.combat.timer=9999;})()`);
+    await sleep(900);
+    const f0 = await cdp.eval(regionDiffExpr);
+    const c0 = await cdp.eval(coneExpr);
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();
+      s.buildings.scrapyard=4;s.buildings.wind=1;s.resources.power=12;
+      s.combat.enemies=[];s.combat.mode='rest';s.combat.timer=9999;a.refresh();})()`);
+    await sleep(900);
+    const f1 = await cdp.eval(regionDiffExpr);
+    const c1 = await cdp.eval(coneExpr);
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();
+      s.buildings.tactical=2;
+      s.combat.enemies=[];s.combat.mode='rest';s.combat.timer=9999;a.refresh();})()`);
+    await sleep(900);
+    const f2 = await cdp.eval(regionDiffExpr);
+    check('v5.7 营地→防线联动：拆解场 Lv.4 加装防爆钢板挡片 + 双层沙袋，整备室 Lv.2 再加一层钢板与更多铁丝网拒马（屏幕空间像素差分自证）',
+      f0.fort.level === 0 && f1.fort.level === 1 && f2.fort.level === 2
+      && f0.diff === -1 && f1.diff > 200 && f2.diff > 200
+      && f1.fort.steelPlates === 3 && f1.fort.doubleSandbags === true && f1.fort.extraWireObstacles === 0
+      && f2.fort.extraWireObstacles === 3,
+      JSON.stringify({ fort0: f0.fort, fort1: f1.fort, fort2: f2.fort, diff1: f1.diff, diff2: f2.diff, region: `${f0.w}x${f0.h}` }));
+    check('v5.7 通电点亮强探照灯：电力 0 时昏暗窄束应急黄光，通电后光锥明显更亮更宽',
+      f0.sl.powered === false && f1.sl.powered === true
+      && f1.sl.length > f0.sl.length && f1.sl.spread > f0.sl.spread && f1.sl.alpha > f0.sl.alpha
+      && c1.avg > c0.avg + 3,
+      JSON.stringify({ sl0: f0.sl, sl1: f1.sl, cone0: c0, cone1: c1 }));
+    // 恢复小队与守卫，供后续缩放 / 观赏模式截图使用
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();
+      s.squad.members=[{id:'m1',name:'林烬',cls:'ranger',gear:{}},{id:'m2',name:'老K',cls:'tank',gear:{}},{id:'m3',name:'阿禾',cls:'medic',gear:{}},{id:'m4',name:'小满',cls:'scavenger',gear:{}}];
+      s.buildings.scrapyard=5;s.buildings.wind=3;s.buildings.tactical=2;s.resources.power=12;
+      a.refresh();})()`);
+
+    // ── Part B1：1× / 1.5× 拉近缩放 ──
+    const zoom1x = await cdp.eval(`(()=>{const t=document.querySelector('.town-strip').getBoundingClientRect();return {h:t.height,zoom:__WASTELAND__.getTown().zoom}})()`);
+    await cdp.click('#btn-zoom');
+    await sleep(700);
+    const zoom15 = await cdp.eval(`(()=>{
+      const t=document.querySelector('.town-strip').getBoundingClientRect();
+      const d=__WASTELAND__.getTown();
+      const sim=__WASTELAND__.getTownSim();
+      let oob=0;
+      for(const v of sim.villagers){ if(v.footY<sim.walkableBounds.minY||v.footY>sim.walkableBounds.maxY)oob++; }
+      return {attr:document.body.dataset.zoom,h:t.height,zoom:d.zoom,btn:document.getElementById('btn-zoom').textContent,oob,count:sim.count,overflow:document.documentElement.scrollWidth-innerWidth};
+    })()`);
+    const z15Labels = await cdp.eval(auditLabelsExpr);
+    check('v5.7 1.5× 缩放：营地区域等比增高、画布拉近 1.5 倍、小人零浮空、建筑铭牌屏幕空间 0 重叠',
+      zoom1x.h === 320 && zoom15.attr === '1.5' && zoom15.h === 480
+      && Math.abs(zoom15.zoom / zoom1x.zoom - 1.5) < 0.02
+      && zoom15.btn === '1.5×' && zoom15.oob === 0 && zoom15.overflow === 0
+      && z15Labels.overlaps.length === 0 && z15Labels.count >= 2,
+      JSON.stringify({ zoom1x, zoom15, overlaps: z15Labels.overlaps, labels: z15Labels.count }));
+    await shot(cdp, '04-zoom-15x-and-powered-defense.png', SHOTS_V57);
+    await cdp.click('#btn-zoom');
+    await sleep(500);
+    const zoomBack = await cdp.eval(`(()=>{const t=document.querySelector('.town-strip').getBoundingClientRect();return {attr:document.body.dataset.zoom,h:t.height,ls:localStorage.getItem('wasteland_v5_zoom_scale')}})()`);
+    check('v5.7 缩放可切回默认 1× 底边横条（320px）并写入 localStorage', zoomBack.attr === '1' && zoomBack.h === 320 && zoomBack.ls === '1', JSON.stringify(zoomBack));
+    // 手机端 1.5× 同样安全不溢出
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await sleep(500);
+    await cdp.eval(`__WASTELAND__.setZoom(1.5)`);
+    await sleep(700);
+    const mobZoom = await cdp.eval(`(()=>{const t=document.querySelector('.town-strip').getBoundingClientRect();const d=__WASTELAND__.getTown();return {h:Math.round(t.height),zoom:+d.zoom.toFixed(3),overflow:document.documentElement.scrollWidth-innerWidth,canvasW:Math.round(document.querySelector('#town-canvas').getBoundingClientRect().width)}})()`);
+    await cdp.eval(`__WASTELAND__.setZoom(1)`);
+    await sleep(400);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(500);
+    check('v5.7 手机 390×844 开启 1.5× 同样安全（零横向溢出、画布等比拉近）',
+      mobZoom.overflow === 0 && mobZoom.h === 480 && mobZoom.canvasW === 390 && mobZoom.zoom > 1.8,
+      JSON.stringify(mobZoom));
+
+    // ── Part B2：极简桌面观赏模式 ──
+    await cdp.eval(`(()=>{const a=__WASTELAND__;a.panTo(330);a.setMode('day');a.refresh();})()`);
+    await sleep(700);
+    await cdp.click('#btn-watch');
+    await sleep(500);
+    const watchOn = await cdp.eval(`(()=>{
+      const cs=e=>getComputedStyle(e);
+      const bar=document.getElementById('micro-bar');
+      return {
+        mode:document.body.classList.contains('watch-mode'),
+        bottom:+cs(document.querySelector('.bottom-ui')).opacity,
+        nav:+cs(document.querySelector('.town-nav')).opacity,
+        skill:+cs(document.getElementById('defense-skill-bar')).opacity,
+        microHidden:bar.hidden, microText:bar.textContent,
+        canvas:document.querySelector('#town-canvas').getBoundingClientRect().height>0,
+        capsule:[...document.querySelectorAll('.mode-capsule > button')].filter(b=>cs(b).display!=='none').map(b=>b.id),
+      };
+    })()`);
+    await shot(cdp, '05-minimal-watch-mode.png', SHOTS_V57);
+    // 鼠标移入屏幕最底部边缘 → 操作栏平滑重新展开
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 720, y: 896 });
+    await sleep(450);
+    const peek = await cdp.eval(`(()=>({peek:document.body.classList.contains('watch-peek'),bottom:+getComputedStyle(document.querySelector('.bottom-ui')).opacity}))()`);
+    check('v5.7 极简观赏模式：隐藏底部大按钮与左上导航，只留活体营地画布 + 底部正中极细资源微条 + 右上极淡恢复按钮；鼠标移入底边平滑展开',
+      watchOn.mode === true && watchOn.bottom === 0 && watchOn.nav === 0 && watchOn.skill === 0
+      && watchOn.microHidden === false && watchOn.microText.includes('人口') && watchOn.microText.includes('废料')
+      && watchOn.canvas === true && watchOn.capsule.length === 1 && watchOn.capsule[0] === 'btn-watch'
+      && peek.peek === true && peek.bottom === 1,
+      JSON.stringify({ watchOn, peek }));
+    // 快捷键 H 切换
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'h', code: 'KeyH', text: 'h', windowsVirtualKeyCode: 72 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'h', code: 'KeyH', windowsVirtualKeyCode: 72 });
+    await sleep(450);
+    const watchOff = await cdp.eval(`(()=>({mode:document.body.classList.contains('watch-mode'),bottom:+getComputedStyle(document.querySelector('.bottom-ui')).opacity,nav:+getComputedStyle(document.querySelector('.town-nav')).opacity,micro:document.getElementById('micro-bar').hidden,ls:localStorage.getItem('wasteland_v5_watch_mode')}))()`);
+    await cdp.click('#btn-watch');
+    await sleep(300);
+    const watchOn2 = await cdp.eval(`document.body.classList.contains('watch-mode')`);
+    await cdp.click('#btn-watch');
+    await sleep(300);
+    const watchOff2 = await cdp.eval(`!document.body.classList.contains('watch-mode')`);
+    check('v5.7 极简观赏模式：按 H 正常恢复，再点按钮可反复切换', watchOff.mode === false && watchOff.bottom === 1 && watchOff.nav === 1 && watchOff.micro === true && watchOff.ls === '0' && watchOn2 === true && watchOff2 === true, JSON.stringify({ watchOff, watchOn2, watchOff2 }));
+
+    // ── Part B4：首次加载防闪底栏启动遮罩 ──
+    await cdp.eval(`__WASTELAND__.setZoom(1);__WASTELAND__.setWatch(false)`);
+    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
+    await sleep(1800);
+    const veil = await cdp.eval(`(()=>{const v=document.getElementById('boot-veil');return {exists:!!v,boot:!!window.__WASTELAND__?.getState()}})()`);
+    check('v5.7 首次加载启动遮罩在 Canvas 首帧后平滑淡出并移除（绝不卡死）', veil.exists === false && veil.boot === true, JSON.stringify(veil));
+    await cdp.eval(`document.querySelector('#modal-root .modal-close')?.click()`);
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();
+      a.setZoom(1);a.setWatch(false);a.setLabelsVisible(true,true);a.setMode('day');a.panTo(0);
+      Object.assign(s.buildings,{greenhouse:5,well:4,scrapyard:5,wind:3,partsFactory:3,research:2,tactical:2,ark:2});
+      s.wonders={water_tower:2,fusion_grid:1,orbital_beacon:1};
+      s.survivors=12;s.jobs={farmer:4,water:2,scavenger:3,technician:2};
+      s.combat.mode='search';s.combat.timer=3;
+      a.refresh();})()`);
+    await sleep(700);
+
     // 7) 全程 0 console.error / pageerror / 404 + 建筑铭牌 0 重叠
     const v56Labels = await cdp.eval(auditLabelsExpr);
     check('v5.6 全程 0 console.error / pageerror / 404 且建筑铭牌 0 重叠',
@@ -1109,7 +1579,7 @@ async function main() {
       JSON.stringify({ errors: cdp.errors, count: v56Labels.count, overlaps: v56Labels.overlaps }));
 
     check('全程零 JS 错误 / console.error / 404', cdp.errors.length === 0, cdp.errors.join(' | '));
-    console.log(`\n════════════════════════════════════════\n  v5.6 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS_V56}\n════════════════════════════════════════`);
+    console.log(`\n════════════════════════════════════════\n  v5.7 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS_V56}\n  v5.7 截图：${SHOTS_V57}\n════════════════════════════════════════`);
   } finally {
     try { cdp?.ws?.close(); } catch {}
     try { child.kill(); } catch {}

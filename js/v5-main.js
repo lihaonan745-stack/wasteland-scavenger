@@ -1,6 +1,6 @@
 // v5.0 入口：原 engine/save/offline/combat/horde/heroics 完整复用，新增纯视觉 town-sim。
 import { SAVE_KEY, createInitialState, cloneState, JOBS, getMaxSurvivors } from './engine/state.js';
-import { buyBuilding, addJobCount, autoBalanceJobs, recruitSurvivor, setCampMode, buyWonder, refineScrap, convertSupplyToChips, setConverterAuto, addResource, getMods, hasAuto } from './engine/economy.js';
+import { buyBuilding, addJobCount, autoBalanceJobs, computeBalancedJobs, setJobCount, totalAssigned, idleSurvivors, recruitSurvivor, setCampMode, buyWonder, refineScrap, convertSupplyToChips, setConverterAuto, addResource, getMods, hasAuto } from './engine/economy.js';
 import { tick, advanceState, researchTech, checkPrestige, calcDustGain, prestige, buyTalent, buyArkCore, setRadioProtocol } from './engine/game.js';
 import { selectZone, selectFloor, changeClass, syncSquad, ensureHp, tapZombie, claimAirdrop, tickAirdrop, spawnAirdrop, getAirdropView, setFocusEnemyIndex, getFocusEnemyIndex as currentFocusEnemyIndex } from './engine/combat.js';
 import { equipBest, equipItem, dismantleItem, itemName } from './engine/loot.js';
@@ -9,12 +9,13 @@ import { simulateOffline } from './engine/offline.js';
 import { loadGame, saveGame, createWebStorage } from './engine/save.js';
 import { getHordeView, tickHorde, startHorde, useMolotov, useFlare } from './engine/horde.js';
 import { getHeroicsView, tickHeroics, fireUltimate, setHeroRage } from './engine/heroics.js';
-import { GOALS, goalDone } from './config/goals.js';
+import { GOALS } from './config/goals.js';
 import { BUILDING_MAP } from './config/buildings.js';
 import { RESOURCES } from './config/resources.js';
 import { createTownSim, getTownSimDebug } from './engine/town-sim.js';
 import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, triggerTownUltFx, setTownDefenseFocus, BUILDING_SITES } from './ui/town-canvas.js';
-import { initV5UI, renderPlaque, openDrawer, closeDrawer, openBuildingBubble, closeBubble, getOpenDrawer, setMode, setTransparent, positionBubble, syncBuildingLabels, syncDefenseSkillBar, setHoveredBuilding, setLabelsVisible, getLabelsVisible, setHoveredVillager, clickVillager, anchorVillager, endVillagerPin } from './ui/v5-ui.js';
+import { initV5UI, renderPlaque, openDrawer, closeDrawer, openBuildingBubble, closeBubble, getOpenDrawer, setMode, setTransparent, positionBubble, syncBuildingLabels, syncDefenseSkillBar, setHoveredBuilding, setLabelsVisible, getLabelsVisible, setHoveredVillager, clickVillager, anchorVillager, endVillagerPin, setZoomScale, getZoomScale, setWatchMode, getWatchMode } from './ui/v5-ui.js';
+import { getGoalView, canClaimGoal, GOAL_STATUS } from './ui/goal-state.js';
 import { initModals, showOfflineReport, showInbox, showSettings, showGuide, closeModal } from './ui/modals.js';
 import { initAudio, setSoundEnabled, resumeAudio, suspendAudio, sfx } from './ui/audio.js';
 
@@ -54,10 +55,29 @@ function action(name, payload = {}) {
     }
     case 'jobDelta': r = { ok: true, changed: addJobCount(state, payload.job, payload.delta) }; break;
     case 'autoBalance': r = autoBalanceJobs(state); if (!r.ok) toast(r.reason, 'bad'); break;
+    // v5.7 手动一键均衡：不需要科技，按当前资源需求做一次基础均衡（UI 层只调用合法的岗位分配动作）
+    case 'manualBalance': {
+      const target = computeBalancedJobs(state);
+      for (const j of JOBS) setJobCount(state, j, target[j] || 0);
+      r = { ok: true, jobs: { ...state.jobs } };
+      toast(`已按当前资源需求均衡分配：农夫 ${state.jobs.farmer} · 取水 ${state.jobs.water} · 拾荒 ${state.jobs.scavenger} · 技术 ${state.jobs.technician}`, 'ok');
+      break;
+    }
     case 'recruitSurvivor': r = recruitSurvivor(state); toast(r.ok ? `📻 新幸存者加入：人口 ${r.survivors}/${r.max}` : r.reason, r.ok ? 'ok' : 'bad'); break;
     case 'setCampMode': r = setCampMode(state, payload.mode); break;
     case 'setBuyMode': if (['x1', 'x10', 'max'].includes(payload.mode)) { state.settings.buyAmount = payload.mode; r = { ok: true }; } break;
-    case 'claimGoal': { const g = GOALS[Math.min(GOALS.length - 1, state.goals.current || 0)]; if (!g || !goalDone(g, state)) r = { ok: false, reason: '目标尚未达成' }; else { addResource(state, g.reward.key, g.reward.amount); state.goals.done[g.id] = true; state.goals.current++; sfx('good'); toast(`目标完成：+${g.reward.amount} ${RESOURCES[g.reward.key].name}`, 'gold'); r = { ok: true }; } break; }
+    case 'claimGoal': {
+      // v5.7：领取判定与面板 / 主按钮 / 底栏角标共用同一个权威状态函数
+      if (!canClaimGoal(state)) { r = { ok: false, reason: getGoalView(state).status === GOAL_STATUS.ALL_DONE ? '全部阶段已完成' : '目标尚未达成' }; toast(r.reason, 'bad'); break; }
+      const g = GOALS[state.goals.current];
+      addResource(state, g.reward.key, g.reward.amount);
+      state.goals.done[g.id] = true;
+      state.goals.current++;
+      sfx('good');
+      toast(`阶段 ${state.goals.current}/${GOALS.length} 完成：+${g.reward.amount} ${RESOURCES[g.reward.key].name}`, 'gold');
+      r = { ok: true, claimed: g.id, next: state.goals.current };
+      break;
+    }
     case 'refineScrap': r = refineScrap(state, payload.times); if (!r.ok) toast(r.reason, 'bad'); break;
     case 'convertChips': r = convertSupplyToChips(state, payload.times); if (!r.ok) toast(r.reason, 'bad'); break;
     case 'setConverterAuto': r = setConverterAuto(state, payload.key, payload.enabled); break;
@@ -91,6 +111,7 @@ function action(name, payload = {}) {
 }
 function itemScoreFor(it) { return (it.stats?.atk || 0) * 2 + (it.stats?.hp || 0) + (it.stats?.crit || 0) * 4 + (it.stats?.loot || 0); }
 function bestMemberFor(itemId) { const it = state.inventory.find(i => i.id === itemId); if (!it) return ''; return [...state.squad.members].sort((a, b) => (itemScoreFor(b.gear[it.slot] || { stats: {} })) - (itemScoreFor(a.gear[it.slot] || { stats: {} })))[0].id; }
+let autoBalanceIdleSec = 0;
 function loop() {
   if (!booted || document.hidden) return;
   const now = nowPerf(); let dt = (now - lastFrame) / 1000; lastFrame = now; if (!(dt > 0)) dt = .25;
@@ -99,6 +120,13 @@ function loop() {
     const d = Math.min(dt, 5); tick(state, d); tickAirdrop(state, d); tickHorde(state, d); const ults = tickHeroics(state, d); for (const u of ults) if (u?.ok) { sfx(`ult_${u.cls}`); triggerTownUltFx(u.cls, u.name); }
     const av = getAirdropView(state); if (av?.active && !lastAirdrop) sfx('airdropAlarm'); lastAirdrop = !!av?.active;
     const bk = state.combat.mode === 'fight' && state.combat.boss ? `${state.progress.zone}:${state.progress.floor}` : ''; if (bk && bk !== lastBossKey) sfx('bossHorn'); lastBossKey = bk;
+    // v5.7：研究「自动均衡人力」科技后，招人 / 失衡超过 3 秒自动动态调配（手动一键均衡不需要科技）
+    if (hasAuto(state, 'balance')) {
+      if (idleSurvivors(state) > 0 || totalAssigned(state) !== state.survivors) {
+        autoBalanceIdleSec += d;
+        if (autoBalanceIdleSec >= 3) { autoBalanceIdleSec = 0; autoBalanceJobs(state); }
+      } else autoBalanceIdleSec = 0;
+    }
   }
   if (Date.now() - lastUiAt > 500) { lastUiAt = Date.now(); refresh(); }
   if (Date.now() - lastSaveAt > 5000) { lastSaveAt = Date.now(); saveNow(); }
@@ -113,19 +141,33 @@ function boot() {
     getSimDebug: getTownSimDebug, onSelect: id => openBuildingBubble(id), onHover: id => setHoveredBuilding(id), onTransform: () => { syncBuildingLabels(); syncDefenseSkillBar(); positionBubble(); }, onTapZombie: () => action('tapZombie'), onClaimAirdrop: () => action('claimAirdrop'),
     onVillagerHover: info => setHoveredVillager(info), onVillagerClick: info => clickVillager(info), onVillagerAnchor: info => anchorVillager(info), onVillagerPinEnd: () => endVillagerPin(),
   });
-  initV5UI({ getState: () => state, action, getHorde: () => getHordeView(state), getHeroics: () => getHeroicsView(state), getMods: () => getMods(state), pan: where => town.panTo(where === 'defense' ? 1110 : where === 'farm' ? 0 : 330), canvasDebug: () => getTownDebug(), refreshCanvas: () => { positionBubble(); syncBuildingLabels(); } });
+  initV5UI({ getState: () => state, action, toast, getHorde: () => getHordeView(state), getHeroics: () => getHeroicsView(state), getMods: () => getMods(state), pan: where => town.panTo(where === 'defense' ? 1110 : where === 'farm' ? 0 : 330), canvasDebug: () => getTownDebug(), refreshCanvas: () => { positionBubble(); syncBuildingLabels(); } });
   initAudio(state.settings.sound);
   booted = true;
   const elapsed = loadResult.loaded && loadResult.savedLastTick ? Math.floor((Date.now() - loadResult.savedLastTick) / 1000) : 0;
   if (elapsed > 5) { if (elapsed >= 60) { const rep = settleOffline(elapsed); if (rep) setTimeout(() => showOfflineReport(rep, saveNow), 120); } else advanceState(state, Math.min(elapsed, 600)); }
   refresh(); if (loadResult.migrated) toast('检测到旧版存档，已保留全部进度', 'gold');
   lastFrame = nowPerf(); lastSaveAt = Date.now(); scheduleReminders(); setInterval(loop, 250);
+  // v5.7 首次加载防闪底栏：等 Canvas 首帧真正画出来再平滑淡出启动遮罩（硬兜底 900ms，绝不卡死）
+  const veil = document.getElementById('boot-veil');
+  const dropVeil = () => {
+    if (!veil || veil.dataset.done === '1') return;
+    veil.dataset.done = '1';
+    veil.classList.add('is-gone');
+    setTimeout(() => veil.remove(), 280);
+  };
+  requestAnimationFrame(() => requestAnimationFrame(dropVeil));
+  setTimeout(dropVeil, 900);
   document.addEventListener('pointerdown', () => { if (!audioUnlocked) { audioUnlocked = true; initAudio(state.settings.sound); } else resumeAudio(); }, { passive: true });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); saveNow(); suspendAudio(); } else { resumeAudio(); lastFrame = nowPerf(); const away = hiddenAt ? (Date.now() - hiddenAt) / 1000 : 0; hiddenAt = 0; if (away > 5) { const rep = settleOffline(away); saveNow(); refresh(); if (rep) showOfflineReport(rep, saveNow); } } });
   window.addEventListener('beforeunload', saveNow); window.addEventListener('pagehide', saveNow); window.addEventListener('blur', saveNow);
   window.__WASTELAND__ = {
-    version: '5.5.0', storageKey: SAVE_KEY, getState: () => state, saveNow, refresh, action,
+    version: '5.7.0', storageKey: SAVE_KEY, getState: () => state, saveNow, refresh, action,
     openDrawer, closeDrawer, getOpenDrawer, setMode, setTransparent, setLabelsVisible, getLabelsVisible, selectBuilding: openBuildingBubble, closeBuildingBubble: closeBubble,
+    setZoom: v => { setZoomScale(v); return getZoomScale(); }, getZoom: () => getZoomScale(),
+    setWatch: v => { setWatchMode(v); return getWatchMode(); }, getWatch: () => getWatchMode(),
+    getGoalView: () => getGoalView(state),
+    chargeHorde: sec => { for (let t = 0; t < Math.max(0, Number(sec) || 0); t += 1) tickHorde(state, 1); refresh(); return getHordeView(state); },
     panTo: x => town.panTo(x), panDefense: () => setTownDefenseFocus(), getTown: () => getTownDebug(), getTownSim: () => town.getSim(),
     startHorde: () => action('startHorde'), useMolotov: () => action('useMolotov'), useFlare: () => action('useFlare'), getHorde: () => getHordeView(state), getHeroics: () => getHeroicsView(state),
     advanceHorde: sec => { for (let t = 0; t < Math.min(sec, 60); t += .25) tickHorde(state, .25); refresh(); return getHordeView(state); },

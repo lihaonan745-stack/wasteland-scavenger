@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#141920">
-  <meta name="description" content="《废土拾荒》v5.6 桌面底边活体废土避难所">
-  <title>废土拾荒 v5.6 · 末世避难所</title>
+  <meta name="description" content="《废土拾荒》v5.7 桌面底边活体废土避难所">
+  <title>废土拾荒 v5.7 · 末世避难所</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23161b21'/%3E%3Cpath d='M16 6l8 18H8z' fill='none' stroke='%23e09f3e' stroke-width='2.4'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
 </head>
@@ -27,6 +27,8 @@
         <button type="button" data-mode="full" title="全屏展开" aria-label="全屏展开"><span class="px-ic" data-icon="full"></span></button>
         <button type="button" id="btn-transparent" data-transparent="false" title="透明背景" aria-label="透明背景" aria-pressed="false"><span class="px-ic" data-icon="transparent"></span></button>
         <button type="button" id="btn-labels" data-labels="true" title="显示/隐藏建筑名牌" aria-label="显示/隐藏建筑名牌" aria-pressed="true"><span class="px-ic" data-icon="label"></span></button>
+        <button type="button" id="btn-zoom" class="capsule-text" data-zoom="1" title="营地画布缩放 1× / 1.5×" aria-label="营地画布缩放 1× 或 1.5×" aria-pressed="false">1×</button>
+        <button type="button" id="btn-watch" data-watch="false" title="极简观赏模式 (H)" aria-label="极简观赏模式 (H)" aria-pressed="false"><span class="px-ic" data-icon="eye"></span></button>
       </div>
       <div id="drawer-host" class="drawer-host" aria-live="polite"></div>
     </section>
@@ -39,6 +41,7 @@
         <button type="button" data-pan="defense">右侧防线</button>
       </div>
       <span id="horde-banner" class="horde-banner" hidden>血月尸潮 <b id="horde-time">30</b>s · 防线 <b id="horde-defense">100</b>%</span>
+      <span id="moon-pill" class="moon-pill" hidden title="血月倒计时"></span>
       <div id="defense-skill-bar" class="defense-skill-bar" role="toolbar" aria-label="防线快捷技能" hidden>
         <span id="dsb-stage" class="dsb-stage">T1·1层</span>
         <button type="button" id="dsb-molotov" class="dsb-btn" data-dskill="molotov" title="燃烧瓶（灼烧杀伤带）">
@@ -74,12 +77,15 @@
         </div>
       </div>
       <div id="resource-popover" class="resource-popover" hidden></div>
+      <div id="micro-bar" class="micro-bar" hidden aria-label="极简资源微条"></div>
+      <div id="power-tip" class="power-tip" role="tooltip" hidden></div>
     </section>
     <div id="toast-host" class="toast-host" role="status" aria-live="polite"></div>
     <div id="upgrade-fx-layer" class="upgrade-fx-layer" aria-hidden="true"></div>
     <div id="modal-root"></div>
   </main>
   <noscript><div style="padding:20px;color:#cfd6de;background:#141920">《废土拾荒》需要启用 JavaScript 才能运行。</div></noscript>
+  <div id="boot-veil" class="boot-veil" aria-hidden="true"><span class="bv-mark"></span><span class="bv-text">废土拾荒 · 营地启动中</span></div>
   <script type="module" src="js/v5-main.js"></script>
 </body>
 </html>

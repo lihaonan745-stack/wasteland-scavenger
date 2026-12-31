@@ -898,7 +898,7 @@ function signalTower(P, u) {
 }
 
 /* ───────── 右侧防线静态件（随营地进度 Tier 1 简易哨棚 → Tier 2/3 重装探照灯塔） ───────── */
-function defenseStatic(P, u) {
+function defenseStatic(P, u, powered = false) {
   const tx = DEFENSE_TOWER_X;
   const base = BUILDING_BASE_Y;
   const tier = u?.visualTier || 1;
@@ -924,7 +924,15 @@ function defenseStatic(P, u) {
     steelRoof(P, tx - 3, topY, 42, 7, '#383d42', '#586069', '#6e4733');
     winLit(P, tx + 6, topY + 11, 18, 7, true);
     box(P, tx + 32, topY + 10, 8, 8, '#4f555c', LINE);
-    P(tx + 38, topY + 11, 2, 6, '#fff0b3');
+    // v5.7 通电点亮强探照灯：通电时哨塔顶灯为冷白强光 + 光晕，未通电只留昏暗应急黄光
+    if (powered) {
+      P(tx + 37, topY + 10, 4, 8, '#ffffff');
+      P(tx + 36, topY + 9, 6, 10, 'rgba(214, 240, 255, 0.55)');
+      lamps.push({ x: tx + 39, y: topY + 14, r: 46, c: '210, 236, 255', a: 0.34 });
+    } else {
+      P(tx + 38, topY + 11, 2, 6, '#8a6a2c');
+      lamps.push({ x: tx + 39, y: topY + 14, r: 16, c: '224, 175, 92', a: 0.12 });
+    }
     if (tier >= 3) {
       box(P, BARRICADE_X - 38, base - 10, 14, 10, '#4e5b47', LINE);
       P(BARRICADE_X - 36, base - 8, 10, 2, '#738569');
@@ -948,7 +956,25 @@ function defenseStatic(P, u) {
 }
 
 // 厚实醒目的多层沙袋掩体 + 铁皮防爆墙（纵贯道路走廊，血月下依然高辨识度）
-function sandbags(P) {
+// v5.7 营地建设 → 防线视觉联动（纯视觉，零数值改动）：
+//   fort 0 = 原始沙袋；fort 1（废料拆解场 ≥ Lv.4）加装防爆钢板挡片 + 双层加固沙袋；
+//   fort 2（拆解场 ≥ Lv.4 且 战术整备室 ≥ Lv.2）再加一层钢板 + 更多铁丝网拒马。
+export function getFortificationLevel(st) {
+  const b = (st && st.buildings) || {};
+  const scrap = Math.max(0, Math.floor(Number(b.scrapyard) || 0));
+  const tac = Math.max(0, Math.floor(Number(b.tactical) || 0));
+  if (scrap >= 4 && tac >= 2) return 2;
+  if (scrap >= 4) return 1;
+  return 0;
+}
+// v5.7 通电判定：营地电力 > 0，或已建风能电站 / 聚变矩阵
+export function isCampPowered(st) {
+  const b = (st && st.buildings) || {};
+  const w = (st && st.wonders) || {};
+  const power = Number(st?.resources?.power) || 0;
+  return power > 0 || (Number(b.wind) || 0) >= 1 || (Number(w.fusion_grid) || 0) >= 1;
+}
+function sandbags(P, fort = 0) {
   const bx = BARRICADE_X - 10;
   // 地面阴影与混凝土基条
   P(bx - 2, 146, 18, 56, 'rgba(6,8,10,0.45)');
@@ -970,6 +996,47 @@ function sandbags(P) {
     // 前排补厚沙袋
     box(P, bx + 1 + (row % 2 ? 0 : 2), y + 4, 11, 7, '#7d6e52', '#261e15');
     P(bx + 2 + (row % 2 ? 0 : 2), y + 5, 9, 1, '#a8946f');
+  }
+  if (fort >= 1) {
+    // 防爆钢板挡片：钉在沙袋墙迎敌面的冷灰钢板 + 铆钉 + 顶部黄黑警示边
+    for (let i = 0; i < 3; i++) {
+      const py = 148 + i * 18;
+      box(P, bx + 10, py, 6, 15, '#5b6570', LINE);
+      P(bx + 11, py + 1, 4, 2, '#8794a1');
+      P(bx + 11, py + 11, 4, 2, '#3c444d');
+      P(bx + 12, py + 5, 1, 1, '#c7d0da');
+      P(bx + 14, py + 8, 1, 1, '#c7d0da');
+      P(bx + 10, py, 6, 1, '#d9a441');
+      P(bx + 10, py + 1, 6, 1, '#1e2022');
+    }
+    // 双层加固沙袋：墙顶再压一层深卡其沙袋（掩体明显加高加厚）
+    for (let i = 0; i < 2; i++) {
+      const x = bx - 1 + i * 7;
+      box(P, x, 136, 8, 8, '#6f6148', '#261e15');
+      P(x + 1, 137, 6, 2, '#94835f');
+      P(x + 1, 141, 6, 1, '#4f452f');
+    }
+    box(P, bx - 2, 143, 14, 2, '#4f452f');
+  }
+  if (fort >= 2) {
+    // 第二层钢板挡片（更靠外、更高，带警示斜纹）
+    for (let i = 0; i < 2; i++) {
+      const py = 154 + i * 22;
+      box(P, bx + 16, py, 6, 18, '#4e5861', LINE);
+      P(bx + 17, py + 1, 4, 2, '#7b8894');
+      P(bx + 17, py + 14, 4, 2, '#343b42');
+      P(bx + 17, py + 6, 2, 2, '#d9a441');
+      P(bx + 19, py + 9, 2, 2, '#d9a441');
+    }
+    // 更多铁丝网拒马（交叉木桩 + 铁丝，铺在沙袋与既有拒马之间）
+    for (const [cx, cy] of [[BARRICADE_X + 28, 158], [BARRICADE_X + 46, 180], [BARRICADE_X + 64, 166]]) {
+      P(cx, cy - 10, 2, 12, '#5a4a3c');
+      P(cx + 10, cy - 10, 2, 12, '#5a4a3c');
+      P(cx - 2, cy - 5, 16, 2, '#473c32');
+      P(cx - 1, cy - 8, 14, 1, '#7a838c');
+      P(cx + 2, cy - 9, 2, 1, '#9ca6b0');
+      P(cx + 8, cy - 7, 2, 1, '#9ca6b0');
+    }
   }
 }
 
@@ -1052,14 +1119,14 @@ function paintStatic(P, st) {
   waterTower(P, st.u.water_tower);
   fusionGrid(P, st.u.fusion_grid);
   signalTower(P, st.u.orbital_beacon);
-  defenseStatic(P, st.u.defense);
-  sandbags(P);
+  defenseStatic(P, st.u.defense, st.powered);
+  sandbags(P, st.fort);
 }
 
 function staticKey(s, st) {
   const u = getAllUnlockStates(st);
   const parts = Object.keys(u).sort().map(k => `${k}:${u[k].state}:${u[k].visualTier}`);
-  return [s.canvas.width, s.canvas.height, Math.ceil((st.survivors || 0) / 2), ...parts].join('|');
+  return [s.canvas.width, s.canvas.height, Math.ceil((st.survivors || 0) / 2), `fort${getFortificationLevel(st)}`, `pw${isCampPowered(st) ? 1 : 0}`, ...parts].join('|');
 }
 
 function buildStatic(s, st) {
@@ -1076,6 +1143,8 @@ function buildStatic(s, st) {
   paintStatic(makeP(cx, z, 0), {
     u: getAllUnlockStates(st),
     lit: Math.ceil((st.survivors || 0) / 2),
+    fort: getFortificationLevel(st),
+    powered: isCampPowered(st),
   });
   s.staticLayer = c;
   s.chimneys = chimneys.slice();
@@ -1861,6 +1930,14 @@ export function initTownCanvas(canvas, ctxObj) {
       waveCount: state.waveCount || 0,
       campfireX: CAMPFIRE_X,
       fireBox: { ...FIRE_BOX },
+      // v5.7 营地 → 防线视觉联动自证数据（纯视觉参数，零数值引擎改动）
+      fortification: {
+        level: getFortificationLevel(st),
+        steelPlates: getFortificationLevel(st) >= 1 ? 3 : 0,
+        doubleSandbags: getFortificationLevel(st) >= 1,
+        extraWireObstacles: getFortificationLevel(st) >= 2 ? 3 : 0,
+      },
+      searchlight: { ...(state.searchlight || { powered: isCampPowered(st), length: 0, spread: 0, alpha: 0, tier: 1 }), campPowered: isCampPowered(st) },
       fxCounts: {
         tracers: state.tracers.length,
         totalTracersSpawned: state.totalTracersSpawned,
@@ -2604,21 +2681,41 @@ function draw(s, api) {
     ctx.fillStyle = g;
     ctx.fillRect(gx - gr, gy - gr, gr * 2, gr * 2);
   }
-  // 探照灯扫射光锥（仅 Tier 2+ 钢构哨塔装有探照灯，覆盖中右交火区）
-  if ((uAll.defense?.visualTier || 1) >= 2) {
+  // v5.7 探照灯扫射光锥：通电 → 明亮宽广冷白强光；未通电 → 昏暗窄束应急黄光
+  {
+    const powered = isCampPowered(st);
     const sx = Math.round((DEFENSE_TOWER_X + 38 - s.offset) * z);
     const sy = Math.round((defenseRoofY + 14) * z);
     const swing = Math.sin(t * 0.45) * 16;
-    const g = ctx.createLinearGradient(sx, sy, sx + Math.round(230 * z), sy + Math.round(125 * z));
-    g.addColorStop(0, 'rgba(248, 226, 156, 0.28)');
-    g.addColorStop(1, 'rgba(248, 226, 156, 0)');
+    const len = powered ? 300 : 132;
+    const yTop = powered ? 110 : 152;
+    const yBot = powered ? 216 : 186;
+    const alpha = powered ? 0.46 : 0.15;
+    const rgb = powered ? '232, 244, 255' : '236, 190, 96';
+    const g = ctx.createLinearGradient(sx, sy, sx + Math.round(len * z), sy + Math.round(125 * z));
+    g.addColorStop(0, `rgba(${rgb}, ${alpha})`);
+    g.addColorStop(1, `rgba(${rgb}, 0)`);
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
-    ctx.lineTo(sx + Math.round(240 * z), Math.round((128 + swing) * z));
-    ctx.lineTo(sx + Math.round(240 * z), Math.round((206 + swing) * z));
+    ctx.lineTo(sx + Math.round(len * z), Math.round((yTop + swing) * z));
+    ctx.lineTo(sx + Math.round(len * z), Math.round((yBot + swing) * z));
     ctx.closePath();
     ctx.fill();
+    if (powered) {
+      // 强光核心：再叠一层更亮更窄的冷白光芯，肉眼一眼可辨「已通电」
+      const core = ctx.createLinearGradient(sx, sy, sx + Math.round(200 * z), sy + Math.round(90 * z));
+      core.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+      core.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + Math.round(200 * z), Math.round((146 + swing * 0.6) * z));
+      ctx.lineTo(sx + Math.round(200 * z), Math.round((186 + swing * 0.6) * z));
+      ctx.closePath();
+      ctx.fill();
+    }
+    s.searchlight = { powered, length: len, spread: yBot - yTop, alpha, tier: uAll.defense?.visualTier || 1 };
   }
 
   /* 特效与粒子 */
