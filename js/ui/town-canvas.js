@@ -974,6 +974,32 @@ export function isCampPowered(st) {
   const power = Number(st?.resources?.power) || 0;
   return power > 0 || (Number(b.wind) || 0) >= 1 || (Number(w.fusion_grid) || 0) >= 1;
 }
+
+// v5.7 建筑立面屏幕避让用包围盒（世界坐标）：铭牌排布时不得压住「其它建筑」的立面
+export function getBuildingFacadeRects(st) {
+  const u = getAllUnlockStates(st);
+  const base = BUILDING_BASE_Y;
+  const out = [];
+  for (const [id, site] of Object.entries(BUILDING_SITES)) {
+    if (u[id]?.state === 'locked') continue;
+    out.push({ id, x: site.x, y: site.y, w: site.w, h: site.h });
+  }
+  // 集装箱营房（不在 BUILDING_SITES 中，按视觉档位给出立面包围盒）
+  const bt = u.barracks?.visualTier || 1;
+  out.push({
+    id: 'barracks',
+    x: 464,
+    y: bt >= 3 ? base - 84 : bt >= 2 ? base - 52 : base - 28,
+    w: bt >= 2 ? 132 : 92,
+    h: bt >= 3 ? 84 : bt >= 2 ? 52 : 28,
+  });
+  // 哨塔 + 沙袋工事
+  const dt = u.defense?.visualTier || 1;
+  const topY = dt >= 3 ? 48 : dt === 2 ? 62 : base - 47;
+  out.push({ id: 'defense', x: DEFENSE_TOWER_X - 3, y: topY, w: 42, h: base - topY });
+  out.push({ id: 'fort', x: BARRICADE_X - 12, y: 144, w: 34, h: 58 });
+  return out;
+}
 function sandbags(P, fort = 0) {
   const bx = BARRICADE_X - 10;
   // 地面阴影与混凝土基条
@@ -2539,6 +2565,8 @@ function draw(s, api) {
         flash,
         frame: Math.floor(e.phase || 0) % 2,
       });
+      const hpRatio = Math.max(0, Math.min(1, e.hp));
+      const hasHpBar = !!(e.boss || hpRatio < 0.99 || e.attacking || h?.active);
       zombiesDebug.push({
         id: e.id,
         kind: e.kind,
@@ -2553,14 +2581,15 @@ function draw(s, api) {
         boss: !!e.boss,
         hasBigLabel: !!e.boss, // 彻底移除杂兵大黑框，仅 Boss/精英显示紧凑短名牌
         inView: e.x >= s.offset && e.x <= visibleRightX,
+        hpRatio: +hpRatio.toFixed(3),
+        hasHpBar,
       });
       // 紧贴头顶的超细精致微血条（3-4px 上方，宽 14-24px、高 2-3px）
-      const hpRatio = Math.max(0, Math.min(1, e.hp));
       const bw = e.boss ? 26 : (e.kind === 'fat' ? 20 : 14);
       const bh = e.boss ? 4 : 3;
       const bx = Math.round(e.x - bw / 2);
       const by = Math.round(e.y - dims.h - bh - 3);
-      if (e.boss || hpRatio < 0.99 || e.attacking || h?.active) {
+      if (hasHpBar) {
         P(bx, by, bw, bh, 'rgba(14, 17, 22, 0.85)');
         const fillCol = hpRatio > 0.55 ? '#6ba368' : hpRatio > 0.25 ? '#e0a43b' : '#e04f43';
         P(bx + 1, by + 1, Math.max(1, Math.round((bw - 2) * hpRatio)), bh - 2, fillCol);

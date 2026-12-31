@@ -11,7 +11,7 @@ import { quoteBuilding, quoteWonder, idleSurvivors, getRates, getRecruitCost, ge
 import { getGoalView, GOAL_STATUS } from './goal-state.js';
 import { checkPrestige, calcDustGain, getTechTreeState, getArkCoreStateList, getTalentStateList } from '../engine/game.js';
 import { canChooseEvent } from '../engine/events.js';
-import { BUILDING_SITES, BUILDING_LABEL_ANCHORS, addTownUpgrade, setTownSelection } from './town-canvas.js';
+import { BUILDING_SITES, BUILDING_LABEL_ANCHORS, addTownUpgrade, setTownSelection, getBuildingFacadeRects } from './town-canvas.js';
 import { getBuildingUnlockState } from './unlock-state.js';
 import { itemName } from '../engine/loot.js';
 
@@ -184,6 +184,22 @@ const LABEL_ORDER = [
   'defense',
 ];
 
+// v5.7 中英混用清零：所有来自 config / engine 的展示文案统一把英文阶段词换成中文「阶段 N」
+const zhText = s => String(s).replace(/Phase\s*(\d)/gi, '阶段 $1').replace(/PHASE\s*(\d)/g, '阶段 $1');
+const TEXT_ATTRS = new Set(['title', 'aria-label', 'placeholder']);
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = zhText(v);
+    else if (k === 'onclick' || k === 'oninput' || k === 'onchange') el.addEventListener(k.slice(2), v);
+    else if (k === 'disabled' || k === 'checked') el[k] = !!v;
+    else el.setAttribute(k, TEXT_ATTRS.has(k) ? zhText(v) : String(v));
+  }
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : document.createTextNode(zhText(c)));
+  return el;
+}
 let ctx = null, openName = null, activeTab = {}, bubbleId = null, hoveredId = null;
 let labelsEnabled = true;
 /* v5.7 抽屉重绘防吞点击：指针按下期间 / 点击后 300ms 内不整块重建 DOM */
@@ -203,17 +219,8 @@ let zoomScale = 1;
 let watchMode = false;
 const labelNodes = new Map();
 let lastLabelTextKey = '';
-function h(tag, attrs = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === 'class') el.className = v; else if (k === 'text') el.textContent = v;
-    else if (k === 'onclick' || k === 'oninput' || k === 'onchange') el.addEventListener(k.slice(2), v);
-    else if (k === 'disabled' || k === 'checked') el[k] = !!v; else el.setAttribute(k, String(v));
-  }
-  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  return el;
-}
+let lastFacadeKey = '';
+let facadeWorld = [];
 // v5.7 资源数字统一向下取整：屏幕上显示够 = 一定能立刻建造/升级（与引擎 canAfford 的 1e-9 容差完全同向）
 // 53.6 → 53；54.0 → 54；12,345 → 12.3k（同样向下截断，绝不向上进位）
 export const fmtHold = n => {
@@ -404,7 +411,7 @@ function renderWorkforce(root) {
     btn('广播招募 +1', 'recruitSurvivor'),
     h('span', { class: 'hint' }, `消耗 ${getRecruitCost(s)} 食物；动态扩编随营地阶段与奇观提升`),
     h('button', { type: 'button', class: 'btn', 'data-action': 'manual-balance', onclick: () => { ctx.action('manualBalance'); renderDrawer(true); } }, '一键均衡'),
-    h('span', { class: 'hint' }, '手动一键均衡 · 科技可解锁自动'),
+    h('span', { class: 'hint' }, hasAuto(s, 'balance') ? '自动均衡已生效 · 仍可手动一键均衡' : '手动一键均衡 · 科技可解锁自动'),
   ));
   root.append(h('p', { class: 'hint', style: 'margin:6px 0 0' }, `岗位总人数永远不会超过当前总人口：已分配 ${assigned} 人 ≤ 人口 ${s.survivors} 人。`));
   const grid = h('div', { class: 'grid', style: 'margin-top:10px' });
@@ -470,7 +477,7 @@ function renderCombat(root) {
     if (s.combat.enemies?.length) root.append(h('h3', { text: '目标集火' }), h('div', { class: 'row' }, s.combat.enemies.map((e, i) => btn(`${e.boss ? '👑 ' : ''}${e.name} ${Math.ceil(e.hp)}/${e.maxHp}`, 'focusTarget', { index: i }, 'btn ghost'))));
   } else {
     const mods = ctx.getMods();
-    root.append(h('div', { class: 'row', style: 'margin-bottom:9px' }, btn('一键穿戴最强', 'equipBest', {}, 'btn primary'), btn('分解次品', 'dismantleJunk'), h('span', { class: 'hint' }, '点击背包装备穿戴到最合适队员；绿色为提升，红色为下降')));
+    root.append(h('div', { class: 'row', style: 'margin-bottom:9px' }, btn('一键穿戴最强', 'equipBest', {}, 'btn primary'), btn('分解次品', 'dismantleJunk'), h('span', { class: 'hint' }, '点击背包装备穿戴到最合适队员；绿色为提升，红色为下降。同名装备词条随机浮动，评分按最合适队员计算')));
     root.append(h('div', { class: 'grid' }, s.squad.members.map(m => {
       const c = CLASSES[m.cls];
       return h('article', { class: 'card member-card' }, h('h3', {}, `${c.icon} ${m.name}`, h('span', { class: 'hint', text: c.name })), h('p', { text: `怒气 ${Math.floor(hero?.rage?.[m.id] || 0)}/100` }),
@@ -479,7 +486,13 @@ function renderCombat(root) {
           const it = m.gear[slot];
           return h('div', { class: 'gear-line' }, h('span', { class: 'gear-slot', text: SLOT_NAME_CN[slot] || slot }), h('span', { text: it ? `${itemName(it)} +${it.enh}` : '未装备' }));
         }),
-        h('div', { class: 'actions' }, ['ranger', 'tank', 'medic', 'scavenger'].map(cls => btn(CLASSES[cls].name, 'changeClass', { memberId: m.id, cls }, 'btn ghost'))));
+        h('div', { class: 'actions' }, ['ranger', 'tank', 'medic', 'scavenger'].map(cls => h('button', {
+          type: 'button',
+          class: 'btn ghost' + (m.cls === cls ? ' on' : ''),
+          'aria-pressed': String(m.cls === cls),
+          'data-class-btn': cls,
+          onclick: () => { ctx.action('changeClass', { memberId: m.id, cls }); renderDrawer(true); },
+        }, CLASSES[cls].name))));
     })));
     root.append(h('h3', { text: `背包 ${s.inventory.length}/60` }), h('div', { class: 'grid' }, s.inventory.map(it => {
       let best = s.squad.members.map(mm => { const cur = mm.gear[it.slot]; return { mm, gain: itemScore(it, mm.cls, mods.enhancePowerMult) - (cur ? itemScore(cur, mm.cls, mods.enhancePowerMult) : 0) }; }).sort((a, b) => b.gain - a.gain)[0];
@@ -596,7 +609,7 @@ export function renderPlaque() {
   // 目标角标：与面板 / 主按钮 100% 同源（getGoalView）
   const gv = getGoalView(s);
   const badge = document.getElementById('goal-badge');
-  if (badge) { badge.textContent = gv.badgeText; badge.dataset.tone = gv.badgeTone; badge.title = gv.status === GOAL_STATUS.ALL_DONE ? '全部阶段已完成' : gv.status === GOAL_STATUS.READY_TO_CLAIM ? '阶段奖励可领取' : `当前阶段 ${gv.stageNo}/${gv.total}：${gv.title}`; }
+  if (badge) { badge.textContent = gv.badgeText; badge.dataset.tone = gv.badgeTone; badge.title = zhText(gv.status === GOAL_STATUS.ALL_DONE ? '全部阶段已完成' : gv.status === GOAL_STATUS.READY_TO_CLAIM ? '阶段奖励可领取' : `当前阶段 ${gv.stageNo}/${gv.total}：${gv.title}`); }
   const rates = getRates(s);
   for (const k of ['food', 'water', 'power']) document.querySelector(`#resource-plaque .res-${k}`)?.classList.toggle('shortage', rates.tiers[k] < 1);
   // v5.7 电力为 0 的轻提示（悬停 / 点击电力数值即可看到）
@@ -805,8 +818,8 @@ export function syncBuildingLabels() {
         continue;
       }
       const info = getBuildingSummary(id, s);
-      node.nameText.textContent = info.name;
-      node.lvText.textContent = info.lvText;
+      node.nameText.textContent = zhText(info.name);
+      node.lvText.textContent = zhText(info.lvText);
       node.lvText.hidden = !info.lvText;
       node.btnEl.classList.toggle('is-unbuilt', !!info.unbuilt);
       node.btnEl.setAttribute('aria-label', `${info.fullName}${info.lvText ? ' ' + info.lvText : ''}：${info.role}`);
@@ -846,6 +859,20 @@ export function syncBuildingLabels() {
   const maxLabelBottom = Math.min(bottomSafe, Math.round(152 * z) - 24);
   const minTop = 8;
 
+  // 2b) 建筑立面避让区（屏幕空间）：铭牌不得压住「其它建筑」的立面（营房压仓库这类穿帮）
+  // 世界坐标立面按状态签名缓存，避免每帧重复计算解锁态
+  if (textKey !== lastFacadeKey) {
+    lastFacadeKey = textKey;
+    facadeWorld = getBuildingFacadeRects(s);
+  }
+  const facades = facadeWorld.map(f => ({
+    id: f.id,
+    x: (f.x - off) * z,
+    y: f.y * z,
+    w: f.w * z,
+    h: f.h * z,
+  }));
+
   // 3) 收集当前视口内的可见建筑锚点（未解锁地块不挂铭牌）
   const items = [];
   for (const id of LABEL_ORDER) {
@@ -882,19 +909,23 @@ export function syncBuildingLabels() {
     const stemBase = 10;
     const idealX = Math.max(4, Math.min(stripW - it.w - 4, Math.round(it.ax - it.w / 2)));
     const idealY = Math.max(minTop, Math.min(maxLabelBottom - it.h, Math.round(it.ay - it.h - stemBase)));
+    // 自身立面不算障碍（铭牌本来就贴在自家屋顶上方），其它建筑立面一律避让；
+    // 先按水平范围粗筛，减少逐候选矩形的比较开销
+    const otherFacades = facades.filter(f => f.id !== it.id && f.x < idealX + it.w + 96 && f.x + f.w > idealX - 96);
 
     let chosen = null;
-    const xOffsets = [0, -14, 14, -28, 28, -42, 42];
+    const xOffsets = [0, -14, 14, -28, 28, -42, 42, -56, 56, -70, 70];
     const yStep = it.h + gapY;
 
     outer:
-    for (let tier = 0; tier < 6; tier++) {
+    for (let tier = 0; tier < 10; tier++) {
       const cy = idealY - tier * yStep;
       if (cy < minTop) continue;
       for (const dx of xOffsets) {
         const cx = Math.max(4, Math.min(stripW - it.w - 4, idealX + dx));
         const rect = { x: cx, y: cy, w: it.w, h: it.h };
         if (obstacles.some(o => rectOverlap(rect, o, 4, 4))) continue;
+        if (otherFacades.some(f => rectOverlap(rect, f, 2, 2))) continue;
         if (placed.some(p => rectOverlap(rect, p, gapX, gapY))) continue;
         chosen = rect;
         break outer;
@@ -904,10 +935,11 @@ export function syncBuildingLabels() {
     // 兜底：若上方已满，向下一层安全空位找
     if (!chosen) {
       for (let cy = minTop; cy <= maxLabelBottom - it.h; cy += 4) {
-        for (const dx of [0, -18, 18, -36, 36, -54, 54, -72, 72]) {
+        for (const dx of [0, -18, 18, -36, 36, -54, 54, -72, 72, -90, 90]) {
           const cx = Math.max(4, Math.min(stripW - it.w - 4, idealX + dx));
           const rect = { x: cx, y: cy, w: it.w, h: it.h };
           if (obstacles.some(o => rectOverlap(rect, o, 3, 3))) continue;
+          if (otherFacades.some(f => rectOverlap(rect, f, 2, 2))) continue;
           if (placed.some(p => rectOverlap(rect, p, 3, 2))) continue;
           chosen = rect;
           break;

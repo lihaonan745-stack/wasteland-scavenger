@@ -37,22 +37,26 @@ function unlockPageScroll() {
   }
 }
 
+// v5.7 中英混用清零：展示文案里的英文阶段词统一换成中文「阶段 N」
+const zhText = s => String(s).replace(/Phase\s*(\d)/gi, '阶段 $1').replace(/PHASE\s*(\d)/g, '阶段 $1');
+const TEXT_ATTRS = new Set(['title', 'aria-label', 'placeholder']);
+
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
   for (const k of Object.keys(attrs || {})) {
     const v = attrs[k];
     if (v === null || v === undefined || v === false) continue;
     if (k === 'class') el.className = v;
-    else if (k === 'text') el.textContent = v;
-    else if (k === 'html') el.innerHTML = v;
+    else if (k === 'text') el.textContent = zhText(v);
+    else if (k === 'html') el.innerHTML = zhText(v);
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
     else if (k === 'value') el.value = v;
     else if (k === 'disabled' || k === 'readOnly' || k === 'checked') el[k] = !!v;
-    else el.setAttribute(k, v === true ? '' : String(v));
+    else el.setAttribute(k, v === true ? '' : (TEXT_ATTRS.has(k) ? zhText(v) : String(v)));
   }
   for (const c of children.flat()) {
     if (c === null || c === undefined || c === false) continue;
-    el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+    el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(zhText(c)) : c);
   }
   return el;
 }

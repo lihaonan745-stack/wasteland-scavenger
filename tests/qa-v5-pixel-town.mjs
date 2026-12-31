@@ -1249,6 +1249,7 @@ async function main() {
         head:(document.querySelector('.drawer-body .row strong')?.textContent||'').trim(),
         cards:[...document.querySelectorAll('[data-job-card]')].map(c=>({job:c.dataset.jobCard,title:(c.querySelector('h3')?.textContent||'').trim(),hints:[...c.querySelectorAll('.hint')].map(e=>e.textContent.trim()).join(' | ')})),
         balanceBtn:!!document.querySelector('[data-action="manual-balance"]'),
+        balanceHint:(()=>{const row=[...document.querySelectorAll('.drawer-body .row')].find(r=>r.querySelector('[data-action="manual-balance"]'));return (row?.querySelector('.hint:last-of-type')?.textContent||'').trim();})(),
       };
     })()`;
     const wf0 = await cdp.eval(wfExpr);
@@ -1256,7 +1257,8 @@ async function main() {
       wf0.surv === 4 && wf0.sum === 4 && wf0.sum <= wf0.surv
       && wf0.head.includes('人口 4/') && wf0.head.includes('已分配 4') && wf0.head.includes('闲置 0')
       && wf0.cards.length === 4 && wf0.cards.every(c => /\d+\/\d+ 人/.test(c.title))
-      && wf0.cards.every(c => c.hints.includes('闲置人口')),
+      && wf0.cards.every(c => c.hints.includes('闲置人口'))
+      && wf0.balanceHint === '手动一键均衡 · 科技可解锁自动',
       JSON.stringify(wf0));
     // 复现「农夫 3 + 取水 1 + 拾荒 1 = 5 人 > 人口 4」：展示层必须从根修齐
     await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.jobs={farmer:3,water:1,scavenger:1,technician:0};__WASTELAND__.refresh();})()`);
@@ -1288,8 +1290,10 @@ async function main() {
     // 研究「自动均衡人力」科技后，招人 / 失衡时全自动动态调配
     await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();s.techs=[...new Set([...(s.techs||[]),'auto_balance'])];s.survivors=10;s.jobs={farmer:2,water:2,scavenger:2,technician:0};a.refresh();})()`);
     const autoOk = await waitFor(`(()=>{const s=__WASTELAND__.getState();const sum=Object.values(s.jobs).reduce((a,b)=>a+(b||0),0);return sum===s.survivors&&(s.jobs.water!==2||s.jobs.scavenger!==2);})()`, 9000);
+    const autoHint = await cdp.eval(`(()=>{const row=[...document.querySelectorAll('.drawer-body .row')].find(r=>r.querySelector('[data-action="manual-balance"]'));return (row?.querySelector('.hint:last-of-type')?.textContent||'').trim();})()`);
     check('v5.7 科技「自动均衡人力」解锁后，闲置/失衡时全自动动态调配（手动一键均衡仍保留）',
-      autoOk === true, `jobs=${await cdp.eval(`JSON.stringify(__WASTELAND__.getState().jobs)`)}`);
+      autoOk === true && autoHint.includes('自动均衡已生效') && autoHint.includes('仍可手动一键均衡'),
+      JSON.stringify({ jobs: await cdp.eval(`__WASTELAND__.getState().jobs`), hint: autoHint }));
     await shot(cdp, '06-workforce-panel.png', SHOTS_V57);
     await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.techs=(s.techs||[]).filter(t=>t!=='auto_balance');__WASTELAND__.refresh();})()`);
     await cdp.click('.drawer-close');
@@ -1347,7 +1351,27 @@ async function main() {
       && gear.invTitles.every(t => t.lines === 1),
       JSON.stringify({ buttons: gear.wraps.slice(0, 8), invTitles: gear.invTitles.slice(0, 4) }));
     await shot(cdp, '03-equip-chinese-and-workforce.png', SHOTS_V57);
+    const clsHi = await cdp.eval(`(()=>{
+      const cards=[...document.querySelectorAll('.member-card')];
+      return cards.map(c=>{
+        const on=[...c.querySelectorAll('[data-class-btn]')].filter(b=>b.classList.contains('on'));
+        const name=(c.querySelector('h3 .hint')?.textContent||'').trim();
+        return {name, onCount:on.length, onText:on.map(b=>b.textContent.trim()), pressed:on.map(b=>b.getAttribute('aria-pressed'))};
+      });
+    })()`);
+    check('v5.7 职业切换按钮当前选中态高亮（每名队员恰好 1 个选中且与实际职业一致）',
+      clsHi.length >= 2 && clsHi.every(c => c.onCount === 1 && c.pressed[0] === 'true'),
+      JSON.stringify(clsHi));
     await cdp.click('.drawer-close');
+
+    // HUD 命名：底部「闲置人力 N」不再与「人口 N/N」混淆
+    const hudLabels = await cdp.eval(`(()=>({
+      workforce:(document.querySelector('#btn-workforce')?.innerText||'').replace(/\\s+/g,' ').trim(),
+      plaque:(document.querySelector('#resource-plaque')?.innerText||'').replace(/\\s+/g,' ').trim(),
+    }))()`);
+    check('v5.7 底部 HUD 命名：人力按钮改为「闲置人力 N」，与资源铭牌「人口 N/N」不再混淆',
+      hudLabels.workforce.includes('闲置人力') && !hudLabels.plaque.includes('人力') && /\d+\/\d+/.test(hudLabels.plaque),
+      JSON.stringify(hudLabels));
 
     // ── Bug 6：电力 0 轻提示 + 血月倒计时 + 大招满充能呼吸 ──
     await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();s.resources.power=0;s.buildings.wind=0;s.wonders.fusion_grid=0;a.refresh();})()`);
@@ -1385,15 +1409,11 @@ async function main() {
       JSON.stringify({ moon1, moon2, moon3 }));
     await cdp.eval(`__WASTELAND__.advanceHorde(60)`);
 
-    // 大招满充能呼吸
-    await cdp.eval(`(()=>{const a=__WASTELAND__;a.setHeroRage(undefined,100);a.refresh();})()`);
-    await sleep(250);
-    const ultOn = await cdp.eval(`(()=>{const n=document.querySelector('[data-pan="defense"]'),u=document.getElementById('dsb-ult');return {nav:n.classList.contains('is-ult-ready'),bar:u.classList.contains('is-ult-ready'),anim:getComputedStyle(n).animationName}})()`);
-    await cdp.eval(`(()=>{const a=__WASTELAND__;a.setHeroRage(undefined,0);a.refresh();})()`);
-    await sleep(250);
-    const ultOff = await cdp.eval(`(()=>{const n=document.querySelector('[data-pan="defense"]');return {nav:n.classList.contains('is-ult-ready')}})()`);
+    // 大招满充能呼吸（同一 eval 内置值 + 刷新 + 读 DOM，避免被 tickHeroics 自动开大清零的竞态）
+    const ultOn = await cdp.eval(`(()=>{const a=__WASTELAND__;a.setHeroRage(undefined,100);a.refresh();const n=document.querySelector('[data-pan="defense"]'),u=document.getElementById('dsb-ult');return {nav:n.classList.contains('is-ult-ready'),bar:u.classList.contains('is-ult-ready'),anim:getComputedStyle(n).animationName,rage:Math.max(0,...Object.values(a.getHeroics().rage||{}))}})()`);
+    const ultOff = await cdp.eval(`(()=>{const a=__WASTELAND__;a.setHeroRage(undefined,0);a.refresh();const n=document.querySelector('[data-pan="defense"]');return {nav:n.classList.contains('is-ult-ready'),rage:Math.max(0,...Object.values(a.getHeroics().rage||{}))}})()`);
     check('v5.7 小队怒气大招 100% 可释放时，「右侧防线」导航与快捷条大招按钮加克制琥珀呼吸提示',
-      ultOn.nav === true && ultOn.bar === true && ultOn.anim === 'ult-breathe' && ultOff.nav === false,
+      ultOn.nav === true && ultOn.bar === true && ultOn.anim === 'ult-breathe' && ultOn.rage >= 99 && ultOff.nav === false && ultOff.rage < 50,
       JSON.stringify({ ultOn, ultOff }));
 
     // ── Part B3：营地建设 → 右侧防线视觉联动（纯视觉） ──
@@ -1494,6 +1514,109 @@ async function main() {
       && zoom15.btn === '1.5×' && zoom15.oob === 0 && zoom15.overflow === 0
       && z15Labels.overlaps.length === 0 && z15Labels.count >= 2,
       JSON.stringify({ zoom1x, zoom15, overlaps: z15Labels.overlaps, labels: z15Labels.count }));
+
+    // ── 04 取景返修：1.5× 下把相机平移到右侧防线，轮询确认哨塔 / 通电探照灯 / 加固沙袋 / 丧尸血条 / 伤害数字 / 血月倒计时全部在画面内，且无小人被画布边缘切成半截 ──
+    const facadeAuditExpr = `(async()=>{
+      const mod = await import('/js/ui/town-canvas.js');
+      const st = __WASTELAND__.getState();
+      const d = __WASTELAND__.getTown();
+      const strip = document.querySelector('.town-strip').getBoundingClientRect();
+      const z = d.zoom, off = d.offset;
+      const facades = mod.getBuildingFacadeRects(st).map(f=>({id:f.id,x:(f.x-off)*z,y:f.y*z,w:f.w*z,h:f.h*z}));
+      const labels=[...document.querySelectorAll('.b-label')].filter(el=>!el.hidden&&el.offsetParent!==null).map(el=>{
+        const r=el.getBoundingClientRect();
+        return {id:el.dataset.buildingLabel,x:r.left-strip.left,y:r.top-strip.top,w:r.width,h:r.height};
+      });
+      const hits=[];
+      for(const L of labels){
+        for(const F of facades){
+          if(F.id===L.id) continue;
+          if(L.x < F.x+F.w && L.x+L.w > F.x && L.y < F.y+F.h && L.y+L.h > F.y) hits.push(L.id+'@'+F.id);
+        }
+      }
+      return {hits,labelCount:labels.length,facadeCount:facades.length};
+    })()`;
+    const framingExpr = `(()=>{
+      const d=window.__v5TownDebug();
+      const t=__WASTELAND__.getTown();
+      const z=d.zoom, off=d.offset;
+      const toScreen=x=>(x-off)*z;
+      const sim=__WASTELAND__.getTownSim();
+      const half=8*z;
+      let truncated=0; const cutIds=[];
+      for(const v of sim.villagers){
+        const cx=toScreen(v.x);
+        const x0=cx-half, x1=cx+half;
+        if(x1<=0||x0>=d.width) continue;
+        if(x0<0||x1>d.width){ truncated++; cutIds.push(v.id); }
+      }
+      const zs=d.zombies.filter(zb=>toScreen(zb.x)>=0 && toScreen(zb.x)<=d.width);
+      const withBar=zs.filter(zb=>zb.hasHpBar);
+      const pill=document.getElementById('moon-pill');
+      return {
+        offset:+off.toFixed(1), width:Math.round(d.width), zoom:+z.toFixed(3),
+        towerInView: toScreen(d.towerX)>=0 && toScreen(d.towerX+42)<=d.width,
+        barricadeInView: toScreen(d.barricadeX-12)>=0 && toScreen(d.barricadeX+22)<=d.width,
+        searchlight: d.searchlight, fort: d.fortification,
+        zombiesInView: zs.length, zombiesWithHpBar: withBar.length,
+        zombieScreenX: zs.map(zb=>Math.round(toScreen(zb.x))),
+        zombiesAdvanced: zs.filter(zb=>toScreen(zb.x)<=1250).length,
+        dmgTexts: d.fxCounts.dmgTexts, totalDmgTexts: d.fxCounts.totalDmgTextsSpawned,
+        truncated, cutIds,
+        moonPill: pill?.textContent||'', moonPillVisible: !!pill && !pill.hidden,
+      };
+    })()`;
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();
+      Object.assign(s.buildings,{greenhouse:5,well:4,scrapyard:5,wind:3,partsFactory:3,research:2,tactical:2,ark:2});
+      s.wonders={water_tower:2,fusion_grid:1,orbital_beacon:1};
+      s.resources.power=12;
+      s.survivors=12;s.jobs={farmer:4,water:2,scavenger:3,technician:2};
+      s.squad.members=[
+        {id:'m1',name:'林烬',cls:'ranger',gear:{}},
+        {id:'m2',name:'老K',cls:'tank',gear:{}},
+        {id:'m3',name:'阿禾',cls:'medic',gear:{}},
+        {id:'m4',name:'小满',cls:'scavenger',gear:{}},
+      ];
+      for(const m of s.squad.members){ s.combat.hp[m.id]=99999; }
+      s.combat.mode='fight';
+      s.combat.enemies=[
+        {id:'v57_walk',name:'行尸',hp:20000,maxHp:30000,atk:2,boss:false},
+        {id:'v57_fat',name:'腐烂胖尸',hp:32000,maxHp:40000,atk:3,boss:false},
+        {id:'v57_run',name:'疯咬丧尸',hp:18000,maxHp:25000,atk:2,boss:false},
+        {id:'v57_boss',name:'巨力暴走尸',hp:40000,maxHp:50000,atk:4,boss:true},
+      ];
+      a.setHeroRage(undefined,100);
+      a.panDefense();
+      a.refresh();
+    })()`);
+    await sleep(2600);
+    let framing = null;
+    const framingTries = [];
+    for (const off of [null, 540, 520, 500, 480]) {
+      await cdp.eval(off === null ? `__WASTELAND__.panDefense()` : `__WASTELAND__.panTo(${off})`);
+      for (let k = 0; k < 12; k++) {
+        await sleep(380);
+        const f = await cdp.eval(framingExpr);
+        const ok = f.towerInView && f.barricadeInView && f.searchlight?.powered === true
+          && f.zombiesInView >= 2 && f.zombiesWithHpBar >= 2 && f.dmgTexts >= 1
+          && f.zombiesAdvanced >= 2
+          && f.truncated === 0 && f.moonPillVisible === true;
+        framingTries.push({ off: f.offset, ok, z: f.zombiesInView, bar: f.zombiesWithHpBar, dmg: f.dmgTexts, cut: f.truncated });
+        if (ok) { framing = f; break; }
+      }
+      if (framing) break;
+    }
+    const framingFacade = await cdp.eval(facadeAuditExpr);
+    check('v5.7 04 取景：1.5× 下哨塔 / 通电强探照灯 / 加固沙袋工事 / 丧尸血条 / 伤害数字 / 血月倒计时全部在画面内，且无小人被画布边缘切成半截',
+      !!framing && framing.towerInView && framing.barricadeInView && framing.searchlight.powered === true
+      && framing.fort.level === 2 && framing.zombiesInView >= 2 && framing.zombiesWithHpBar >= 2
+      && framing.zombiesAdvanced >= 2
+      && framing.dmgTexts >= 1 && framing.truncated === 0 && framing.moonPillVisible === true
+      && framing.moonPill.length >= 3,
+      JSON.stringify({ framing, tries: framingTries.slice(-6) }));
+    check('v5.7 1.5× 防线视角铭牌不压其它建筑立面（屏幕空间包围盒判定）',
+      framingFacade.hits.length === 0 && framingFacade.labelCount >= 2,
+      JSON.stringify(framingFacade));
     await shot(cdp, '04-zoom-15x-and-powered-defense.png', SHOTS_V57);
     await cdp.click('#btn-zoom');
     await sleep(500);
@@ -1526,6 +1649,16 @@ async function main() {
         bottom:+cs(document.querySelector('.bottom-ui')).opacity,
         nav:+cs(document.querySelector('.town-nav')).opacity,
         skill:+cs(document.getElementById('defense-skill-bar')).opacity,
+        title:+cs(document.querySelector('.town-title')).opacity,
+        titleText:document.querySelector('.town-title')?.innerText||'',
+        capsuleOpacity:+cs(document.querySelector('.mode-capsule')).opacity,
+        restoreBg:cs(document.getElementById('btn-watch')).backgroundColor,
+        restoreColor:cs(document.getElementById('btn-watch')).color,
+        villagerTip:+cs(document.querySelector('#villager-tip')||document.body).opacity,
+        hoverTip:+cs(document.getElementById('building-hover-tip')).opacity,
+        bubble:+cs(document.getElementById('building-bubble')).opacity,
+        popover:+cs(document.getElementById('resource-popover')).opacity,
+        toast:+cs(document.getElementById('toast-host')).opacity,
         microHidden:bar.hidden, microText:bar.textContent,
         canvas:document.querySelector('#town-canvas').getBoundingClientRect().height>0,
         capsule:[...document.querySelectorAll('.mode-capsule > button')].filter(b=>cs(b).display!=='none').map(b=>b.id),
@@ -1542,6 +1675,10 @@ async function main() {
       && watchOn.canvas === true && watchOn.capsule.length === 1 && watchOn.capsule[0] === 'btn-watch'
       && peek.peek === true && peek.bottom === 1,
       JSON.stringify({ watchOn, peek }));
+    check('v5.7 极简观赏模式残留清零：左上标题与全部 HUD 文字彻底隐藏，右上恢复按钮极淡且不抢画面',
+      watchOn.title === 0 && watchOn.hoverTip === 0 && watchOn.bubble === 0 && watchOn.popover === 0 && watchOn.toast === 0
+      && watchOn.capsuleOpacity <= 0.25 && watchOn.restoreBg === 'rgba(0, 0, 0, 0)',
+      JSON.stringify({ title: watchOn.title, capsuleOpacity: watchOn.capsuleOpacity, restoreBg: watchOn.restoreBg, restoreColor: watchOn.restoreColor, hoverTip: watchOn.hoverTip, bubble: watchOn.bubble, popover: watchOn.popover, toast: watchOn.toast }));
     // 快捷键 H 切换
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'h', code: 'KeyH', text: 'h', windowsVirtualKeyCode: 72 });
@@ -1555,6 +1692,53 @@ async function main() {
     await sleep(300);
     const watchOff2 = await cdp.eval(`!document.body.classList.contains('watch-mode')`);
     check('v5.7 极简观赏模式：按 H 正常恢复，再点按钮可反复切换', watchOff.mode === false && watchOff.bottom === 1 && watchOff.nav === 1 && watchOff.micro === true && watchOff.ls === '0' && watchOn2 === true && watchOff2 === true, JSON.stringify({ watchOff, watchOn2, watchOff2 }));
+
+    // ── 中英混用清零：全 UI 扫描不得再出现英文阶段词 Phase N ──
+    const phaseHits = [];
+    const scanPhase = async (label, expr) => {
+      const t = await cdp.eval(expr);
+      const m = String(t || '').match(/Phase\s*\d/gi);
+      if (m) phaseHits.push(`${label}:${m.join(',')}`);
+    };
+    for (const [sel, name] of [['#btn-workforce', '人力'], ['#btn-goals', '目标'], ['#btn-build', '建造'], ['#btn-combat', '战况']]) {
+      await cdp.click(sel);
+      await sleep(220);
+      await scanPhase(name, `document.querySelector('.drawer-body')?.innerText||''`);
+      await cdp.click('.drawer-close');
+      await sleep(120);
+    }
+    await cdp.click('#btn-tech');
+    await sleep(220);
+    for (const tabText of ['科技', '大迁徙', '电台', '玩法指南']) {
+      await cdp.eval(`[...document.querySelectorAll('.drawer-tabs button')].find(b=>b.textContent.includes(${JSON.stringify(tabText)}))?.click()`);
+      await sleep(180);
+      await scanPhase('科技-' + tabText, `document.querySelector('.drawer-body')?.innerText||''`);
+    }
+    await cdp.click('.drawer-close');
+    await sleep(120);
+    await cdp.click('#resource-plaque');
+    await sleep(200);
+    await scanPhase('资源明细', `document.querySelector('#resource-popover')?.innerText||''`);
+    await cdp.click('#resource-plaque');
+    await sleep(120);
+    await cdp.eval(`__WASTELAND__.openDrawer('combat')`);
+    await sleep(150);
+    await cdp.eval(`[...document.querySelectorAll('.drawer-tabs button')].find(b=>b.textContent.includes('小队与装备'))?.click()`);
+    await sleep(200);
+    await scanPhase('装备', `document.querySelector('.drawer-body')?.innerText||''`);
+    await cdp.click('.drawer-close');
+    await sleep(120);
+    await cdp.eval(`__WASTELAND__.selectBuilding('greenhouse')`);
+    await sleep(250);
+    await scanPhase('建筑气泡', `document.querySelector('#building-bubble')?.innerText||''`);
+    await cdp.eval(`__WASTELAND__.closeBuildingBubble()`);
+    await cdp.eval(`__WASTELAND__.action('openGuide')`);
+    await sleep(250);
+    await scanPhase('玩法指南弹窗', `document.querySelector('#modal-root dialog')?.innerText||''`);
+    await cdp.eval(`document.querySelector('#modal-root .modal-close')?.click()`);
+    await sleep(150);
+    check('v5.7 中英混用清零：人力 / 目标 / 建造 / 战况 / 科技四页签 / 资源明细 / 装备 / 建筑气泡 / 指南弹窗全部零英文阶段词',
+      phaseHits.length === 0, JSON.stringify(phaseHits));
 
     // ── Part B4：首次加载防闪底栏启动遮罩 ──
     await cdp.eval(`__WASTELAND__.setZoom(1);__WASTELAND__.setWatch(false)`);
