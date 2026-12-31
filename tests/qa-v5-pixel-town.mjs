@@ -1814,6 +1814,58 @@ async function main() {
     };
     const FOUR = ['goals', 'build', 'combat', 'tech'];
     const clearOk = rows => rows.every(r => r.hasDrawer && r.hasClose && r.intersects === false && r.minGap >= 8 && r.clearOfStrip === true);
+    // 截图取景对齐：先把目标元素滚进可视区，再把滚动位置吸附到「上下边缘都不压任何元素」的位置，杜绝半截按钮 / 标题
+    // （先按「任何元素都不断」严格吸附；网格容器本身必然跨视口时退化为「文字 / 按钮类叶子元素不断」）
+    const snapScrollExpr = sel => `(()=>{
+      const body=document.querySelector('.drawer-body');
+      const target=document.querySelector(${JSON.stringify(sel)});
+      if(!body||!target) return {ok:false,reason:'missing'};
+      const CONTAINERS=new Set(['DIV','ARTICLE','SECTION','UL','OL','MAIN','HEADER','FOOTER','NAV','FORM','FIELDSET','DETAILS','SUMMARY','TABLE','TBODY','TR']);
+      const collect=function(){
+        const cr=body.getBoundingClientRect();
+        return [...body.querySelectorAll('*')].filter(function(e){return e.offsetParent!==null;}).map(function(e){
+          const r=e.getBoundingClientRect();
+          return {t:r.top-cr.top+body.scrollTop,b:r.bottom-cr.top+body.scrollTop,leaf:!CONTAINERS.has(e.tagName)};
+        });
+      };
+      target.scrollIntoView({block:'center'});
+      const rects=collect();
+      const maxScroll=Math.max(0,body.scrollHeight-body.clientHeight);
+      const cands=new Set([0,maxScroll,Math.round(body.scrollTop)]);
+      for(const r of rects){cands.add(Math.round(r.t));cands.add(Math.round(r.b-body.clientHeight));}
+      const cut=function(edge,leafOnly){return rects.some(function(r){return (!leafOnly||r.leaf)&&r.t<edge-1&&r.b>edge+1;});};
+      const cr0=body.getBoundingClientRect();
+      const tr=target.getBoundingClientRect();
+      const tTop=tr.top-cr0.top+body.scrollTop, tBot=tr.bottom-cr0.top+body.scrollTop;
+      const pick=function(leafOnly){
+        let best=null;
+        for(const c of cands){
+          const st=Math.max(0,Math.min(maxScroll,c));
+          if(cut(st,leafOnly)||cut(st+body.clientHeight,leafOnly)) continue;
+          if(tTop<st-1||tBot>st+body.clientHeight+1) continue;
+          const d=Math.abs(st-body.scrollTop);
+          if(!best||d<best.d) best={st:st,d:d};
+        }
+        return best;
+      };
+      let best=pick(false); let strict=true;
+      if(!best){ best=pick(true); strict=false; }
+      if(best) body.scrollTop=best.st;
+      const cr2=body.getBoundingClientRect();
+      const tr2=target.getBoundingClientRect();
+      const rects2=collect();
+      const topEdge=body.scrollTop, botEdge=body.scrollTop+body.clientHeight;
+      const count=function(edge,leafOnly){return rects2.filter(function(r){return (!leafOnly||r.leaf)&&r.t<edge-1&&r.b>edge+1;}).length;};
+      return {
+        ok:true, strict:strict, snapped:!!best, scrollTop:Math.round(body.scrollTop), clientHeight:body.clientHeight, scrollHeight:body.scrollHeight, maxScroll:Math.round(maxScroll),
+        container:{top:+cr2.top.toFixed(1),bottom:+cr2.bottom.toFixed(1)},
+        target:{top:+tr2.top.toFixed(1),bottom:+tr2.bottom.toFixed(1),height:+tr2.height.toFixed(1)},
+        inView: tr2.top>=cr2.top-0.5 && tr2.bottom<=cr2.bottom+0.5,
+        inViewport: tr2.top>=0 && tr2.bottom<=window.innerHeight,
+        halfCutTop:count(topEdge,false), halfCutBottom:count(botEdge,false),
+        leafCutTop:count(topEdge,true), leafCutBottom:count(botEdge,true),
+      };
+    })()`;
 
     const clear1280 = await clearAt(1280, 720, 1, false, FOUR);
     check('v5.8 1280×720：目标/建造/战况/科技抽屉外框与右上 × 与顶部工具栏屏幕空间 0 交集（净间距 ≥8px）且抽屉底边不遮底边营地',
@@ -1823,7 +1875,7 @@ async function main() {
     await cdp.eval(`__WASTELAND__.openDrawer('goals')`);
     await sleep(450);
     // 1280×720 下抽屉正文可滚动：把「物资精炼转化」卡片滚进可视区，保证截图与真实点击都落在屏幕空间内
-    await cdp.eval(`document.querySelector('[data-convert-card="scrap"]').scrollIntoView({block:'center'})`);
+    const snap01 = await cdp.eval(snapScrollExpr('[data-convert-card="scrap"]'));
     await sleep(220);
     const goalsPanel = await cdp.eval(`(()=>{
       const body=document.querySelector('.drawer-body');
@@ -1840,6 +1892,8 @@ async function main() {
       };
     })()`);
     await shot(cdp, '01-drawer-close-clear-1280.png', SHOTS_V58);
+    check('v5.8 01 取景：转化卡片完整落在可视区内，且滚动区上下边缘无「文字 / 按钮被从中间裁开」的叶子元素（屏幕空间几何）',
+      snap01.ok === true && snap01.inView === true && snap01.leafCutTop === 0 && snap01.leafCutBottom === 0, JSON.stringify(snap01));
     // 未解锁时点「精炼 ×1」：toast 必须零英文且写明铁皮前哨条件
     await cdp.click('[data-convert-card="scrap"] .btn');
     await sleep(220);
@@ -1885,7 +1939,11 @@ async function main() {
     check('v5.8 人口 7 点「一键均衡」：已分配总和严格等于总人口、闲置 0（零漏人）',
       bal7.surv === 7 && bal7.sum === 7 && bal7.idle === 0 && bal7.head.includes('闲置 0'), JSON.stringify(bal7));
     // 截图 3：1440×900 人口 7/10 一键均衡后 7 人全分配、闲置 0
+    const snap03 = await cdp.eval(snapScrollExpr('.drawer-body .row'));
+    await sleep(200);
     await shot(cdp, '03-workforce-balance-odd-pop.png', SHOTS_V58);
+    check('v5.8 03 取景：人力面板人口/已分配/闲置行完整可见，且滚动区上下边缘无「文字 / 按钮被从中间裁开」的叶子元素（屏幕空间几何）',
+      snap03.ok === true && snap03.inView === true && snap03.leafCutTop === 0 && snap03.leafCutBottom === 0, JSON.stringify(snap03));
     await cdp.eval(`__WASTELAND__.getState().buildings.scrapyard=4;__WASTELAND__.refresh()`);
     await sleep(200);
     const batch = [];
@@ -1902,6 +1960,18 @@ async function main() {
     const techCopy = await cdp.eval(`(()=>{const c=document.querySelector('[data-tech-card="auto_balance"]');return {name:(c?.querySelector('h3')?.textContent||'').trim(),desc:(c?.querySelector('p')?.textContent||'').trim()};})()`);
     check('v5.8 科技卡「自动均衡人力」说明清晰区分手动与自动（招募/失衡时自动动态调配 · 默认已支持手动一键均衡）',
       techCopy.name.includes('自动均衡人力') && techCopy.desc.includes('手动一键均衡') && techCopy.desc.includes('自动'), JSON.stringify(techCopy));
+    // 04 取景：把「自动均衡人力」卡片滚进可视区并吸附，轮询确认包围盒完整在视口内再拍
+    let snap04 = null;
+    for (let i = 0; i < 10; i++) {
+      snap04 = await cdp.eval(snapScrollExpr('[data-tech-card="auto_balance"]'));
+      if (snap04.ok && snap04.inView && snap04.inViewport && snap04.leafCutTop === 0 && snap04.leafCutBottom === 0) break;
+      await sleep(260);
+    }
+    const techCardText = await cdp.eval(`(()=>{const c=document.querySelector('[data-tech-card="auto_balance"]');const r=c.getBoundingClientRect();return {title:(c.querySelector('h3')?.textContent||'').trim(),status:(c.querySelector('h3 .hint')?.textContent||'').trim(),desc:(c.querySelector('p')?.textContent||'').trim(),cost:(c.querySelector('.costs')?.textContent||'').trim(),btn:(c.querySelector('.btn')?.textContent||'').trim(),rect:{top:+r.top.toFixed(1),bottom:+r.bottom.toFixed(1),left:+r.left.toFixed(1),right:+r.right.toFixed(1)} };})()`);
+    check('v5.8 04 取景：「自动均衡人力」卡片完整落在屏幕视口内（标题/说明/研究状态清晰可读），且滚动区上下边缘无半截元素',
+      snap04.ok === true && snap04.inView === true && snap04.inViewport === true && snap04.leafCutTop === 0 && snap04.leafCutBottom === 0
+      && techCardText.title.includes('自动均衡人力') && techCardText.desc.includes('手动一键均衡') && techCardText.status.length > 0 && techCardText.btn.length > 0,
+      JSON.stringify({ snap04, techCardText }));
     await shot(cdp, '04-tech-auto-balance-copy.png', SHOTS_V58);
     await cdp.click('.drawer-close');
     await sleep(200);
@@ -1956,7 +2026,11 @@ async function main() {
     check('v5.8 未研究「自动推进」科技时：复选框 checked=false + disabled=true，并旁注「需研究科技「自动推进」解锁」',
       panel.adv.checked === false && panel.adv.disabled === true && panel.adv.hint.includes('需研究科技「自动推进」解锁'),
       JSON.stringify(panel.adv));
+    const snap02 = await cdp.eval(snapScrollExpr('[data-horde-card]'));
+    await sleep(200);
     await shot(cdp, '02-bloodmoon-combat-panel.png', SHOTS_V58);
+    check('v5.8 02 取景：血月面板内容完整落在可视区内，且滚动区上下边缘无「文字 / 按钮被从中间裁开」的叶子元素（屏幕空间几何）',
+      snap02.ok === true && snap02.inView === true && snap02.leafCutTop === 0 && snap02.leafCutBottom === 0, JSON.stringify(snap02));
     // 研究科技后：按真实设置反映勾选态并允许切换
     await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();s.techs=[...new Set([...(s.techs||[]),'auto_advance'])];s.settings.autoAdvance=true;a.refresh();})()`);
     await sleep(750);

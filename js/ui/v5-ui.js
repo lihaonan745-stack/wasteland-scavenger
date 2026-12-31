@@ -27,7 +27,7 @@ const eraCondition = n => {
   if (n === 4) return `建成方舟奇观 Lv.1 进入「${eraName(4)}」后解锁`;
   return '';
 };
-const eraUnlockText = n => `${eraLabel(n)}解锁 · ${eraCondition(n)}`;
+const eraUnlockText = n => `${eraLabel(n)} · ${eraCondition(n)}`;
 const fmtInt = n => Math.floor(Number(n) || 0).toLocaleString('zh-CN');
 // v5.8 真实兑换比例：数字 100% 取自 js/engine/economy.js 的常量（SCRAP_REFINE_COST/YIELD、CHIP_CONVERT_*），绝不手写
 const REFINE_RATIO = `每批：废料 ${fmtInt(SCRAP_REFINE_COST)} → 零件 ${fmtInt(SCRAP_REFINE_YIELD)}`;
@@ -548,7 +548,11 @@ function renderCombat(root) {
       }, hvActive ? `血月进行中 (${Math.ceil(hv.timeLeft)}s)` : '拉响警报 · 开始血月'),
       skillBtn('🔥', '燃烧瓶', 'useMolotov', Math.ceil(hv?.molotovCd || 0)),
       skillBtn('✨', '照明弹', 'useFlare', Math.ceil(hv?.flareCd || 0)))));
-    if (s.combat.enemies?.length) root.append(h('h3', { text: '目标集火' }), h('div', { class: 'row' }, s.combat.enemies.map((e, i) => btn(`${e.boss ? '👑 ' : ''}${e.name} ${Math.ceil(e.hp)}/${e.maxHp}`, 'focusTarget', { index: i }, 'btn ghost'))));
+    // v5.8：同名同血量的集火目标按钮补上序号短标签，避免两个「行尸 55/55」外观完全一样无法区分
+    if (s.combat.enemies?.length) root.append(h('h3', { text: '目标集火' }), h('div', { class: 'row' }, s.combat.enemies.map((e, i) => h('button', {
+      type: 'button', class: 'btn ghost', 'data-focus-index': String(i + 1), title: `集火第 ${i + 1} 个目标：${e.name}`,
+      onclick: () => { const r = ctx.action('focusTarget', { index: i }); renderDrawer(true); return r; },
+    }, `#${i + 1} ${e.boss ? '👑 ' : ''}${e.name} ${Math.ceil(e.hp)}/${e.maxHp}`))));
   } else {
     const mods = ctx.getMods();
     root.append(h('div', { class: 'row', style: 'margin-bottom:9px' }, btn('一键穿戴最强', 'equipBest', {}, 'btn primary'), btn('分解次品', 'dismantleJunk'), h('span', { class: 'hint' }, '点击背包装备穿戴到最合适队员；绿色为提升，红色为下降。同名装备词条随机浮动，评分按最合适队员计算')));

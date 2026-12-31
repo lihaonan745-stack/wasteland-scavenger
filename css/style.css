@@ -751,7 +751,8 @@ body[data-labels="false"] .building-labels {
 .drawer-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 14px 16px 18px;
+  /* v5.8：底部留出滚动余量，长面板可以把上一节完整滚出视口，滚动停靠时不再出现半截按钮 / 标题 */
+  padding: 14px 16px 66px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -866,9 +867,9 @@ body[data-labels="false"] .building-labels {
 .btn.is-off { opacity: 0.45; cursor: not-allowed; border-style: dashed; }
 /* v5.8：面板内技能冷却中置灰禁用 / 血月进行中暗红禁用态（去掉高亮主按钮外观） */
 .btn:disabled { cursor: not-allowed; }
-.btn.is-cooling { opacity: 0.5; background: var(--bg-elev); border-color: var(--line); color: var(--muted); }
-.btn.is-running { background: rgba(88, 24, 24, 0.78); border-color: #8a3731; color: #f0c3bd; }
-.btn.is-running:hover:not(:disabled) { border-color: #8a3731; }
+.btn.is-cooling { background: #1b2129; border-color: var(--line-hi); color: #c3ccd6; }
+.btn.is-running { background: #4a1516; border-color: #c0504a; color: #ffe4df; font-weight: 700; }
+.btn.is-running:hover:not(:disabled) { border-color: #c0504a; }
 .row label.is-locked { color: var(--muted); }
 .hint.ratio-line { color: #f3c677; font-weight: 600; }
 .hint.lock-line { color: #e6a39b; }
