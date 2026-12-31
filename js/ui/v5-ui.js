@@ -12,6 +12,7 @@ import { quoteBuilding, quoteWonder, idleSurvivors, getRates, getRecruitCost, ge
 import { checkPrestige, calcDustGain, getTechTreeState, getArkCoreStateList, getTalentStateList } from '../engine/game.js';
 import { canChooseEvent } from '../engine/events.js';
 import { BUILDING_SITES, BUILDING_LABEL_ANCHORS, addTownUpgrade, setTownSelection } from './town-canvas.js';
+import { getBuildingUnlockState } from './unlock-state.js';
 import { itemName } from '../engine/loot.js';
 
 const NAMES = { food: '食物', water: '净水', scrap: '废料', power: '电力', parts: '零件', data: '数据', chips: '芯片', dust: '辐尘' };
@@ -51,6 +52,7 @@ const LABEL_STORAGE_KEY = 'wasteland_v5_building_labels';
 const BUILDING_LABEL_META = {
   greenhouse: {
     name: '温室菜棚',
+    unbuiltName: '待建 · 温室菜棚',
     role: '产食物',
     color: '#7ec883',
     purpose: '种植变异前老种子，持续产出食物；升级提高产量。',
@@ -66,6 +68,7 @@ const BUILDING_LABEL_META = {
   },
   well: {
     name: '深井水站',
+    unbuiltName: '待建 · 深井水站',
     role: '产净水',
     color: '#62c3e8',
     purpose: '钻取并过滤地下水，持续产出净水；升级提高产量。',
@@ -73,6 +76,7 @@ const BUILDING_LABEL_META = {
   },
   scrapyard: {
     name: '废料拆解场',
+    unbuiltName: '待建 · 拆解场',
     role: '产废料',
     color: '#e09f3e',
     purpose: '拆解残骸持续产出废料；Lv.4 进化营地至铁皮前哨。',
@@ -104,6 +108,7 @@ const BUILDING_LABEL_META = {
   },
   partsFactory: {
     name: '零件加工厂',
+    unbuiltName: '待建 · 加工厂',
     role: '造零件',
     color: '#8cb4e0',
     purpose: '消耗电力将废料加工为精密零件；Lv.2 进化为地下掩体。',
@@ -111,6 +116,7 @@ const BUILDING_LABEL_META = {
   },
   research: {
     name: '科研观测站',
+    unbuiltName: '待建 · 观测站',
     role: '研数据',
     color: '#b695e8',
     purpose: '消耗电力解算旧世界终端，持续产出科研数据。',
@@ -118,6 +124,7 @@ const BUILDING_LABEL_META = {
   },
   tactical: {
     name: '战术整备室',
+    unbuiltName: '待建 · 整备室',
     role: '战力·芯片',
     color: '#e68a63',
     purpose: '消耗电力，每级提升全队攻血 +8% 并缓慢产出强化芯片。',
@@ -294,17 +301,53 @@ function renderCombat(root) {
 }
 function renderBuild(root) {
   const s = ctx.getState();
-  root.append(h('div', { class: 'row' }, h('span', { class: 'hint', text: '也可直接点击小镇建筑/施工牌；升级即时扣料并触发像素火花。' }), h('span', {}, '购买数量：'), ...['x1', 'x10', 'max'].map(m => btn(m === 'max' ? 'MAX' : `×${m.slice(1)}`, 'setBuyMode', { mode: m }, 'btn' + (s.settings.buyAmount === m ? ' primary' : 'ghost')))));
+  const prevDetails = root.querySelector('.locked-disclosure');
+  const keepOpen = prevDetails ? prevDetails.open : false;
+  root.append(h('div', { class: 'row' }, h('span', { class: 'hint', text: '也可直接点击小镇建筑/施工基座；升级即时扣料并触发焊接火花。' }), h('span', {}, '购买数量：'), ...['x1', 'x10', 'max'].map(m => btn(m === 'max' ? 'MAX' : `×${m.slice(1)}`, 'setBuyMode', { mode: m }, 'btn' + (s.settings.buyAmount === m ? ' primary' : 'ghost')))));
   const grid = h('div', { class: 'grid', style: 'margin-top:10px' });
+  const lockedItems = [];
+
   for (const def of BUILDINGS) {
-    const lv = s.buildings[def.id] || 0, q = quoteBuilding(s, def.id, s.settings.buyAmount || 'x1'), site = BUILDING_SITES[def.id];
-    grid.append(h('article', { class: 'card', 'data-building-card': def.id }, h('h3', {}, `${def.icon} ${def.name}`, h('span', { class: 'hint', text: lv ? `Lv.${lv}` : '未建造' })), h('p', { text: def.desc }), q.available ? costs(q.total) : h('p', { class: 'hint', text: `Phase ${def.phase} 解锁` }), h('div', { class: 'actions' }, btn(`${lv ? '升级' : '建造'}${q.count > 1 ? ` ×${q.count}` : ''}`, 'buyBuilding', { id: def.id }, 'btn primary'), btn('地图定位', 'focusBuilding', { id: def.id }, 'btn ghost'))));
+    const u = getBuildingUnlockState(s, def.id);
+    if (!u.unlocked) {
+      lockedItems.push({ kind: 'building', def, u });
+      continue;
+    }
+    const lv = s.buildings[def.id] || 0, q = quoteBuilding(s, def.id, s.settings.buyAmount || 'x1');
+    const site = BUILDING_SITES[def.id];
+    const badgeText = lv ? `Lv.${lv}` : '待建基座';
+    grid.append(h('article', { class: `card${lv <= 0 ? ' is-foundation' : ''}`, 'data-building-card': def.id }, h('h3', {}, `${def.icon} ${def.name}`, h('span', { class: 'hint', text: badgeText })), h('p', { text: def.desc }), q.available ? costs(q.total) : h('p', { class: 'hint', text: `Phase ${def.phase} 可开工` }), h('div', { class: 'actions' }, btn(`${lv ? '升级' : '建造'}${q.count > 1 ? ` ×${q.count}` : ''}`, 'buyBuilding', { id: def.id }, 'btn primary'), site ? btn('地图定位', 'focusBuilding', { id: def.id }, 'btn ghost') : null)));
   }
   for (const def of WONDERS) {
+    const u = getBuildingUnlockState(s, def.id);
+    if (!u.unlocked) {
+      lockedItems.push({ kind: 'wonder', def, u });
+      continue;
+    }
     const q = quoteWonder(s, def.id), lv = q.lv;
-    grid.append(h('article', { class: 'card', 'data-wonder-card': def.id }, h('h3', {}, `${iconOf(def)} ${def.name}`, h('span', { class: 'hint', text: `${lv}/${def.maxLv} 阶` })), h('p', { text: def.desc }), h('p', { class: 'hint', text: q.currentText }), q.maxed ? null : q.available ? costs(q.cost) : h('p', { class: 'hint', text: `Phase ${def.phase} 解锁` }), h('div', { class: 'actions' }, btn(q.maxed ? '已满阶' : lv ? '升阶' : '建成', 'buyWonder', { id: def.id }, 'btn primary'), btn('地图定位', 'focusBuilding', { id: def.id }, 'btn ghost'))));
+    const badgeText = lv > 0 ? `${lv}/${def.maxLv} 阶` : '待建基座';
+    grid.append(h('article', { class: `card${lv <= 0 ? ' is-foundation' : ''}`, 'data-wonder-card': def.id }, h('h3', {}, `${iconOf(def)} ${def.name}`, h('span', { class: 'hint', text: badgeText })), h('p', { text: def.desc }), h('p', { class: 'hint', text: q.currentText }), q.maxed ? null : q.available ? costs(q.cost) : h('p', { class: 'hint', text: `Phase ${def.phase} 可开工` }), h('div', { class: 'actions' }, btn(q.maxed ? '已满阶' : lv ? '升阶' : '建成', 'buyWonder', { id: def.id }, 'btn primary'), btn('地图定位', 'focusBuilding', { id: def.id }, 'btn ghost'))));
   }
   root.append(grid);
+
+  if (lockedItems.length) {
+    const list = h('div', { class: 'locked-list' });
+    for (const item of lockedItems) {
+      const attrs = item.kind === 'wonder'
+        ? { class: 'locked-row', 'data-wonder-card': item.def.id, 'data-locked': 'true' }
+        : { class: 'locked-row', 'data-building-card': item.def.id, 'data-locked': 'true' };
+      list.append(h('div', attrs,
+        h('span', { class: 'locked-name', text: `${item.kind === 'wonder' ? iconOf(item.def) : item.def.icon} ${item.def.name}` }),
+        h('span', { class: 'locked-reason', text: item.u.reason })
+      ));
+    }
+    const details = h('details', { class: 'locked-disclosure' },
+      h('summary', { class: 'locked-summary', text: `尚未解锁（${lockedItems.length} 项）· 达成前置条件后自动开放` }),
+      list
+    );
+    if (keepOpen) details.open = true;
+    root.append(details);
+  }
 }
 function renderTech(root) {
   const s = ctx.getState(), tab = activeTab.tech || 'tech';
@@ -465,12 +508,21 @@ export function syncBuildingLabels() {
   const off = d.offset;
 
   // 1) 文本变更时更新 DOM 并测量真实宽高（避免每帧 layout thrash）
-  const textKey = LABEL_ORDER.map(id => `${id}:${s.buildings?.[id] || 0}:${s.wonders?.[id] || 0}`).join('|') + `|${stripW < 500 ? 'm' : 'd'}`;
+  const textKey = LABEL_ORDER.map(id => {
+    const u = getBuildingUnlockState(s, id);
+    return `${id}:${u.state}:${u.visualTier}:${s.buildings?.[id] || 0}:${s.wonders?.[id] || 0}`;
+  }).join('|') + `|${stripW < 500 ? 'm' : 'd'}`;
   const needMeasure = textKey !== lastLabelTextKey;
   if (needMeasure) {
     lastLabelTextKey = textKey;
     for (const id of LABEL_ORDER) {
       const node = labelNodes.get(id);
+      const u = getBuildingUnlockState(s, id);
+      if (u.state === 'locked') {
+        node.btnEl.hidden = true;
+        node.stem.hidden = true;
+        continue;
+      }
       const info = getBuildingSummary(id, s);
       node.nameText.textContent = info.name;
       node.lvText.textContent = info.lvText;
@@ -480,6 +532,8 @@ export function syncBuildingLabels() {
     }
     for (const id of LABEL_ORDER) {
       const node = labelNodes.get(id);
+      const u = getBuildingUnlockState(s, id);
+      if (u.state === 'locked') continue;
       node.btnEl.hidden = false;
       const r = node.btnEl.getBoundingClientRect();
       if (r.width > 0) {
@@ -509,10 +563,16 @@ export function syncBuildingLabels() {
   const maxLabelBottom = Math.min(bottomSafe, Math.round(152 * z) - 24);
   const minTop = 8;
 
-  // 3) 收集当前视口内的可见建筑锚点
+  // 3) 收集当前视口内的可见建筑锚点（未解锁地块不挂铭牌）
   const items = [];
   for (const id of LABEL_ORDER) {
     const node = labelNodes.get(id);
+    const u = getBuildingUnlockState(s, id);
+    if (u.state === 'locked') {
+      node.btnEl.hidden = true;
+      node.stem.hidden = true;
+      continue;
+    }
     node.btnEl.classList.toggle('is-active', bubbleId === id || hoveredId === id);
     const anchorFn = BUILDING_LABEL_ANCHORS[id];
     if (!anchorFn) { node.btnEl.hidden = true; node.stem.hidden = true; continue; }
@@ -649,6 +709,14 @@ function positionHoverTip() {
 }
 
 export function openBuildingBubble(id) {
+  if (id && ctx && getBuildingUnlockState(ctx.getState(), id).state === 'locked') {
+    bubbleId = null;
+    setTownSelection(null);
+    const b = document.getElementById('building-bubble');
+    if (b) b.hidden = true;
+    syncBuildingLabels();
+    return;
+  }
   bubbleId = id;
   if (id) setHoveredBuilding(null);
   const b = document.getElementById('building-bubble');

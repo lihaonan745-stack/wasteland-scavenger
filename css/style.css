@@ -653,6 +653,63 @@ body[data-labels="false"] .building-labels {
 .card p { margin: 4px 0; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
 .card .actions { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 
+.card.is-foundation {
+  border-style: dashed;
+  border-color: rgba(224, 159, 62, 0.36);
+}
+.locked-disclosure {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(15, 19, 24, 0.65);
+}
+.locked-summary {
+  padding: 9px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+.locked-summary::-webkit-details-marker { display: none; }
+.locked-summary::after {
+  content: '展开';
+  font-size: 11px;
+  color: var(--amber);
+  font-weight: 600;
+}
+.locked-disclosure[open] > .locked-summary {
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+}
+.locked-disclosure[open] > .locked-summary::after { content: '收起'; }
+.locked-list {
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.locked-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px dashed rgba(48, 56, 66, 0.65);
+  font-size: 11.5px;
+}
+.locked-row:last-child { border-bottom: 0; }
+.locked-name { color: #c7d0da; font-weight: 600; white-space: nowrap; }
+.locked-reason { color: var(--muted); text-align: right; }
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer, .dust-layer, .resource-plaque .shortage { animation: none !important; transition: none !important; }
+}
+
 .btn {
   border: 1px solid var(--line-hi);
   border-radius: 5px;

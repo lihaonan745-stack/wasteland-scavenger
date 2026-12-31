@@ -10,6 +10,7 @@ import { loadGame, saveGame, createWebStorage } from './engine/save.js';
 import { getHordeView, tickHorde, startHorde, useMolotov, useFlare } from './engine/horde.js';
 import { getHeroicsView, tickHeroics, fireUltimate, setHeroRage } from './engine/heroics.js';
 import { GOALS, goalDone } from './config/goals.js';
+import { BUILDING_MAP } from './config/buildings.js';
 import { RESOURCES } from './config/resources.js';
 import { createTownSim, getTownSimDebug } from './engine/town-sim.js';
 import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, triggerTownUltFx, setTownDefenseFocus, BUILDING_SITES } from './ui/town-canvas.js';
@@ -28,8 +29,29 @@ function refresh() { renderPlaque(); positionBubble(); }
 function action(name, payload = {}) {
   let r = { ok: false };
   switch (name) {
-    case 'buyBuilding': r = buyBuilding(state, payload.id, state.settings.buyAmount || 'x1'); if (r.ok) { sfx('build'); toast(`▲ ${BUILDING_SITES[payload.id]?.name || payload.id} Lv.${r.level}`, 'ok'); addTownUpgrade(payload.id, r.level); } else toast(r.reason, 'bad'); break;
-    case 'buyWonder': r = buyWonder(state, payload.id); if (r.ok) { sfx('buy'); toast(`${r.name} ${r.lv} 阶`, 'gold'); addTownUpgrade(payload.id, r.level); } else toast(r.reason, 'bad'); break;
+    case 'buyBuilding': {
+      const prevLv = state.buildings[payload.id] || 0;
+      r = buyBuilding(state, payload.id, state.settings.buyAmount || 'x1');
+      if (r.ok) {
+        sfx('build');
+        const bName = BUILDING_MAP[payload.id]?.name || BUILDING_SITES[payload.id]?.name || payload.id;
+        if (prevLv === 0) toast(`已建成：${bName}`, 'gold');
+        else if ((prevLv < 4 && r.level >= 4) || (prevLv < 10 && r.level >= 10)) toast(`${bName} 进化至 Lv.${r.level}`, 'gold');
+        else toast(`▲ ${bName} Lv.${r.level}`, 'ok');
+        addTownUpgrade(payload.id, r.level);
+      } else toast(r.reason, 'bad');
+      break;
+    }
+    case 'buyWonder': {
+      r = buyWonder(state, payload.id);
+      if (r.ok) {
+        sfx('buy');
+        const stage = r.lv || r.level || 1;
+        toast(`${r.name} 升至 ${stage} 阶`, 'gold');
+        addTownUpgrade(payload.id, stage);
+      } else toast(r.reason, 'bad');
+      break;
+    }
     case 'jobDelta': r = { ok: true, changed: addJobCount(state, payload.job, payload.delta) }; break;
     case 'autoBalance': r = autoBalanceJobs(state); if (!r.ok) toast(r.reason, 'bad'); break;
     case 'recruitSurvivor': r = recruitSurvivor(state); toast(r.ok ? `📻 新幸存者加入：人口 ${r.survivors}/${r.max}` : r.reason, r.ok ? 'ok' : 'bad'); break;
@@ -101,7 +123,7 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); saveNow(); suspendAudio(); } else { resumeAudio(); lastFrame = nowPerf(); const away = hiddenAt ? (Date.now() - hiddenAt) / 1000 : 0; hiddenAt = 0; if (away > 5) { const rep = settleOffline(away); saveNow(); refresh(); if (rep) showOfflineReport(rep, saveNow); } } });
   window.addEventListener('beforeunload', saveNow); window.addEventListener('pagehide', saveNow); window.addEventListener('blur', saveNow);
   window.__WASTELAND__ = {
-    version: '5.4.0', storageKey: SAVE_KEY, getState: () => state, saveNow, refresh, action,
+    version: '5.5.0', storageKey: SAVE_KEY, getState: () => state, saveNow, refresh, action,
     openDrawer, closeDrawer, getOpenDrawer, setMode, setTransparent, setLabelsVisible, getLabelsVisible, selectBuilding: openBuildingBubble, closeBuildingBubble: closeBubble,
     panTo: x => town.panTo(x), panDefense: () => setTownDefenseFocus(), getTown: () => getTownDebug(), getTownSim: () => town.getSim(),
     startHorde: () => action('startHorde'), useMolotov: () => action('useMolotov'), useFlare: () => action('useFlare'), getHorde: () => getHordeView(state), getHeroics: () => getHeroicsView(state),

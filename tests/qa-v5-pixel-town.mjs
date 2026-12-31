@@ -22,10 +22,12 @@ const SHOTS = path.join(ROOT, 'docs', 'v5.1-wasteland');
 const SHOTS_V52 = path.join(ROOT, 'docs', 'v5.2-labels');
 const SHOTS_V53 = path.join(ROOT, 'docs', 'v5.3-combat');
 const SHOTS_V54 = path.join(ROOT, 'docs', 'v5.4-zombie-march');
+const SHOTS_V55 = path.join(ROOT, 'docs', 'v5.5-unlock');
 fs.mkdirSync(SHOTS, { recursive: true });
 fs.mkdirSync(SHOTS_V52, { recursive: true });
 fs.mkdirSync(SHOTS_V53, { recursive: true });
 fs.mkdirSync(SHOTS_V54, { recursive: true });
+fs.mkdirSync(SHOTS_V55, { recursive: true });
 
 let count = 0;
 function check(name, ok, detail = '') {
@@ -187,9 +189,9 @@ async function main() {
 
     await cdp.eval(`__WASTELAND__.panTo(0)`);
     await sleep(350);
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 650, y: 700, button: 'left', clickCount: 1 });
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 460, y: 700, button: 'left', buttons: 1 });
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 460, y: 700, button: 'left', clickCount: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 650, y: 785, button: 'left', clickCount: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 460, y: 785, button: 'left', buttons: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 460, y: 785, button: 'left', clickCount: 1 });
     await sleep(200);
     check('鼠标拖拽改变 offset', (await cdp.eval(`__WASTELAND__.getTown().offset`)) > 20);
 
@@ -663,8 +665,155 @@ async function main() {
       JSON.stringify({ visibleRightX: mobMarchDbg.visibleRightX, inViewCount: mobMarchDbg.zombies.filter(z => z.inView).length }));
     await shot(cdp, '04-mobile-march.png', SHOTS_V54);
 
+    // ── v5.5 营地建筑渐进解锁与逐级建造表现（方案 A）实机验收 ──
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await cdp.eval(`(()=>{
+      const a=__WASTELAND__,s=a.getState();
+      a.closeDrawer();a.closeBuildingBubble();a.setLabelsVisible(true,true);a.setMode('day');a.advanceHorde(60);a.panTo(0);
+      Object.assign(s.buildings,{greenhouse:0,well:0,scrapyard:0,wind:0,partsFactory:0,research:0,tactical:0,ark:0});
+      s.wonders={water_tower:0,fusion_grid:0,orbital_beacon:0};
+      s.survivors=4;
+      s.jobs={farmer:2,water:1,scavenger:1,technician:0};
+      a.refresh();
+    })()`);
+    await sleep(450);
+
+    // 1) 新档 Day 1 校验：高级建筑/奇观处于 locked 态，不挂铭牌
+    const day1Dbg = await cdp.eval(`window.__v5TownDebug()`);
+    const day1LockedIds = ['wind', 'partsFactory', 'research', 'tactical', 'ark', 'water_tower', 'fusion_grid', 'orbital_beacon'];
+    const day1LabelIds = day1Dbg.visibleLabels.map(l => l.id);
+    check('v5.5 新档 Day 1 高级建筑与奇观全部处于 locked 态且不挂铭牌',
+      day1LockedIds.every(id => day1Dbg.buildings[id]?.unlockState === 'locked') &&
+      day1LockedIds.every(id => !day1LabelIds.includes(id)) &&
+      day1Dbg.buildings.greenhouse?.unlockState === 'foundation' &&
+      day1Dbg.buildings.barracks?.visualTier === 1,
+      JSON.stringify({ visibleLabels: day1LabelIds, barracksTier: day1Dbg.buildings.barracks?.visualTier }));
+    await shot(cdp, '01-day1-fresh-start.png', SHOTS_V55);
+
+    // 2) 建造抽屉折叠预告区校验（默认折叠、主区域只显示已解锁卡片）
+    await cdp.click('#btn-build');
+    await sleep(300);
+    const drawerProg = await cdp.eval(`(()=>{
+      const d=document.querySelector('.locked-disclosure');
+      return {
+        openCards:document.querySelectorAll('[data-building-card]:not([data-locked]),[data-wonder-card]:not([data-locked])').length,
+        lockedRows:document.querySelectorAll('[data-locked="true"]').length,
+        disclosureExists:!!d,
+        disclosureOpen:d?d.open:null,
+        summaryText:d?.querySelector('summary')?.textContent||'',
+      };
+    })()`);
+    check('v5.5 建造抽屉主区仅展示已解锁项，未解锁项收拢在默认折叠预告区',
+      drawerProg.openCards === 3 && drawerProg.lockedRows === 8 && drawerProg.disclosureExists && drawerProg.disclosureOpen === false,
+      JSON.stringify(drawerProg));
+    await shot(cdp, '04-build-drawer-progressive.png', SHOTS_V55);
+    await cdp.click('.drawer-close');
+
+    // 3) 解锁推进校验：废料拆解场升至 Lv.2 后二梯队自动解锁为 foundation + 待建铭牌
+    await cdp.eval(`(()=>{
+      const a=__WASTELAND__,s=a.getState();
+      s.buildings.scrapyard=2;
+      a.refresh();
+    })()`);
+    await sleep(300);
+    const step2Dbg = await cdp.eval(`window.__v5TownDebug()`);
+    check('v5.5 废料拆解场升至 Lv.2 后风能/零件厂/整备室自动解锁为 foundation 并显示待建铭牌',
+      step2Dbg.buildings.wind?.unlockState === 'foundation' &&
+      step2Dbg.buildings.partsFactory?.unlockState === 'foundation' &&
+      step2Dbg.buildings.tactical?.unlockState === 'foundation' &&
+      step2Dbg.visibleLabels.some(l => l.id === 'partsFactory' && l.unbuilt) &&
+      step2Dbg.visibleLabels.some(l => l.id === 'tactical' && l.unbuilt),
+      JSON.stringify({ parts: step2Dbg.buildings.partsFactory, tac: step2Dbg.buildings.tactical, lbls: step2Dbg.visibleLabels.map(x => `${x.id}:${x.text}`) }));
+
+    // 4) 建造升档校验：0→1 建成并触发落成特效，Lv.4→visualTier=2，Lv.10→visualTier=3
+    await cdp.eval(`(()=>{
+      const a=__WASTELAND__,s=a.getState();
+      s.buildings.scrapyard=4;
+      s.buildings.partsFactory=0;
+      a.grantResources({scrap:500000,power:500000,parts:500000,data:500000,water:500000,food:500000});
+      a.refresh();
+    })()`);
+    await sleep(150);
+    await cdp.eval(`__WASTELAND__.action('buyBuilding',{id:'partsFactory'})`);
+    await sleep(120);
+    const b1 = await cdp.eval(`window.__v5TownDebug()`);
+    await cdp.eval(`__WASTELAND__.getState().buildings.partsFactory=4;__WASTELAND__.refresh()`);
+    await sleep(120);
+    const b2 = await cdp.eval(`window.__v5TownDebug()`);
+    await cdp.eval(`__WASTELAND__.getState().buildings.partsFactory=10;__WASTELAND__.refresh()`);
+    await sleep(120);
+    const b3 = await cdp.eval(`window.__v5TownDebug()`);
+    check('v5.5 建造 Lv.1 触发落成特效且 Lv.1/Lv.4/Lv.10 视觉档位严格为 1/2/3',
+      b1.buildings.partsFactory?.unlockState === 'built' &&
+      b1.buildings.partsFactory?.visualTier === 1 &&
+      b1.fxCounts.effects > 0 &&
+      b2.buildings.partsFactory?.visualTier === 2 &&
+      b3.buildings.partsFactory?.visualTier === 3,
+      JSON.stringify({ t1: b1.buildings.partsFactory?.visualTier, fx: b1.fxCounts.effects, t2: b2.buildings.partsFactory?.visualTier, t3: b3.buildings.partsFactory?.visualTier }));
+
+    // 5) 奇观阶数校验：0 阶为 foundation，1..5 阶 visualTier 严格递增
+    const wonderTiers = [];
+    for (let stg = 0; stg <= 5; stg++) {
+      await cdp.eval(`__WASTELAND__.getState().buildings.research=2;__WASTELAND__.getState().wonders.water_tower=${stg};__WASTELAND__.refresh()`);
+      await sleep(80);
+      const wd = await cdp.eval(`window.__v5TownDebug().buildings.water_tower`);
+      wonderTiers.push(`${wd.unlockState}:${wd.visualTier}`);
+    }
+    check('v5.5 奇观 0 阶为 foundation 且 1..5 阶 visualTier 严格逐阶递增',
+      wonderTiers.join(',') === 'foundation:0,built:1,built:2,built:3,built:4,built:5',
+      wonderTiers.join(','));
+
+    // 6) 老存档兼容校验（直接模拟老板第 748 天进度）
+    await cdp.eval(`(()=>{
+      const a=__WASTELAND__,s=a.getState();
+      a.closeDrawer();a.closeBuildingBubble();a.setLabelsVisible(true,true);a.setMode('day');a.advanceHorde(60);a.panTo(0);
+      Object.assign(s.buildings,{greenhouse:32,well:19,scrapyard:22,wind:4,partsFactory:5,research:2,tactical:3,ark:0});
+      s.wonders={water_tower:1,fusion_grid:0,orbital_beacon:0};
+      s.survivors=10;
+      s.jobs={farmer:3,water:2,scavenger:3,technician:2};
+      a.refresh();
+    })()`);
+    await sleep(500);
+    const midDbg = await cdp.eval(`window.__v5TownDebug()`);
+    const midLblAudit = await cdp.eval(auditLabelsExpr);
+    check('v5.5 第 748 天老存档兼容：已建全高阶进化、未建 3 奇观为 foundation 空基座且铭牌 0 重叠',
+      midDbg.buildings.greenhouse?.visualTier === 3 &&
+      midDbg.buildings.well?.visualTier === 3 &&
+      midDbg.buildings.scrapyard?.visualTier === 3 &&
+      midDbg.buildings.partsFactory?.visualTier === 2 &&
+      midDbg.buildings.research?.visualTier === 1 &&
+      midDbg.buildings.tactical?.visualTier === 1 &&
+      midDbg.buildings.water_tower?.unlockState === 'built' &&
+      midDbg.buildings.fusion_grid?.unlockState === 'foundation' &&
+      midDbg.buildings.orbital_beacon?.unlockState === 'foundation' &&
+      midDbg.buildings.ark?.unlockState === 'foundation' &&
+      midLblAudit.overlaps.length === 0,
+      JSON.stringify({ fusion: midDbg.buildings.fusion_grid?.unlockState, beacon: midDbg.buildings.orbital_beacon?.unlockState, ark: midDbg.buildings.ark?.unlockState, overlaps: midLblAudit.overlaps }));
+    await shot(cdp, '02-midgame-mixed-foundation.png', SHOTS_V55);
+
+    // 7) 后期全满 5/5 阶奇观 + Lv.10+ 完全体壮观避难所截图
+    await cdp.eval(`(()=>{
+      const a=__WASTELAND__,s=a.getState();
+      Object.assign(s.buildings,{greenhouse:32,well:22,scrapyard:26,wind:12,partsFactory:14,research:12,tactical:12,ark:5});
+      s.wonders={water_tower:5,fusion_grid:5,orbital_beacon:5};
+      s.survivors=18;
+      s.jobs={farmer:5,water:4,scavenger:5,technician:4};
+      a.refresh();
+    })()`);
+    await sleep(500);
+    const lateDbg = await cdp.eval(`window.__v5TownDebug()`);
+    check('v5.5 后期全满避难所所有建筑达 Tier 3、奇观与方舟达 5 阶完全体',
+      lateDbg.buildings.greenhouse?.visualTier === 3 &&
+      lateDbg.buildings.barracks?.visualTier === 3 &&
+      lateDbg.buildings.ark?.visualTier === 5 &&
+      lateDbg.buildings.water_tower?.visualTier === 5 &&
+      lateDbg.buildings.fusion_grid?.visualTier === 5 &&
+      lateDbg.buildings.orbital_beacon?.visualTier === 5,
+      JSON.stringify({ barracks: lateDbg.buildings.barracks?.visualTier, ark: lateDbg.buildings.ark?.visualTier, wt: lateDbg.buildings.water_tower?.visualTier, fg: lateDbg.buildings.fusion_grid?.visualTier, ob: lateDbg.buildings.orbital_beacon?.visualTier }));
+    await shot(cdp, '03-lategame-full-evolution.png', SHOTS_V55);
+
     check('全程零 JS 错误 / console.error / 404', cdp.errors.length === 0, cdp.errors.join(' | '));
-    console.log(`\n════════════════════════════════════════\n  v5.4 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS_V54}\n════════════════════════════════════════`);
+    console.log(`\n════════════════════════════════════════\n  v5.5 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS_V55}\n════════════════════════════════════════`);
   } finally {
     try { cdp?.ws?.close(); } catch {}
     try { child.kill(); } catch {}

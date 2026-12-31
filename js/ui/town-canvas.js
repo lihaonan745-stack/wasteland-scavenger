@@ -25,6 +25,7 @@ import {
   staggerZombie,
   getTownSimDebug,
 } from '../engine/town-sim.js';
+import { getBuildingUnlockState, getAllUnlockStates } from './unlock-state.js';
 
 export const BUILDING_SITES = {
   greenhouse: { id: 'greenhouse', name: '温室菜棚', x: 64, y: 88, w: 118, h: 66 },
@@ -40,35 +41,91 @@ export const BUILDING_SITES = {
   orbital_beacon: { id: 'orbital_beacon', name: '废土工业信号塔', x: 1000, y: 14, w: 44, h: 90 },
 };
 
-// v5.2 各可见建筑在逻辑像素世界中的屋顶锚点（只读，供高清 DOM 铭牌层与悬停提示定位）
+// v5.2/v5.5 各可见建筑在逻辑像素世界中的屋顶锚点（随视觉档位与待建基座动态调整高度）
 export const BUILDING_LABEL_ANCHORS = {
-  greenhouse: (st) => ({ x: 118, y: 120 }),
+  greenhouse: (st) => {
+    const u = getBuildingUnlockState(st, 'greenhouse');
+    if (u.state === 'foundation') return { x: 118, y: BUILDING_BASE_Y - 14 };
+    if (u.visualTier <= 1) return { x: 118, y: BUILDING_BASE_Y - 26 };
+    if (u.visualTier === 2) return { x: 118, y: 112 };
+    return { x: 118, y: 100 };
+  },
   water_tower: (st) => {
-    const lv = st?.wonders?.water_tower || 0;
-    return { x: 209, y: 94 - Math.min(62, 42 + lv * 7) };
+    const u = getBuildingUnlockState(st, 'water_tower');
+    if (u.state === 'foundation') return { x: 209, y: 94 - 14 };
+    const h = Math.min(72, 26 + u.visualTier * 11);
+    return { x: 209, y: 94 - h };
   },
   well: (st) => {
-    const lv = st?.buildings?.well || 1;
-    const h = 44 + Math.min(20, lv * 5);
-    return { x: 285, y: BUILDING_BASE_Y - h - 7 };
+    const u = getBuildingUnlockState(st, 'well');
+    if (u.state === 'foundation') return { x: 266, y: BUILDING_BASE_Y - 14 };
+    if (u.visualTier <= 1) return { x: 266, y: BUILDING_BASE_Y - 28 };
+    if (u.visualTier === 2) return { x: 280, y: BUILDING_BASE_Y - 52 };
+    return { x: 280, y: BUILDING_BASE_Y - 70 };
   },
-  scrapyard: () => ({ x: 382, y: BUILDING_BASE_Y - 46 }),
-  warehouse: () => ({ x: 518, y: 54 }),
-  barracks: () => ({ x: 526, y: BUILDING_BASE_Y - 48 }),
+  scrapyard: (st) => {
+    const u = getBuildingUnlockState(st, 'scrapyard');
+    if (u.state === 'foundation') return { x: 382, y: BUILDING_BASE_Y - 14 };
+    if (u.visualTier <= 1) return { x: 382, y: BUILDING_BASE_Y - 28 };
+    if (u.visualTier === 2) return { x: 382, y: BUILDING_BASE_Y - 46 };
+    return { x: 382, y: BUILDING_BASE_Y - 62 };
+  },
+  warehouse: (st) => {
+    const u = getBuildingUnlockState(st, 'warehouse');
+    if (u.visualTier <= 1) return { x: 518, y: 74 };
+    return { x: 518, y: 54 };
+  },
+  barracks: (st) => {
+    const u = getBuildingUnlockState(st, 'barracks');
+    if (u.visualTier <= 1) return { x: 526, y: BUILDING_BASE_Y - 28 };
+    if (u.visualTier === 2) return { x: 526, y: BUILDING_BASE_Y - 50 };
+    return { x: 526, y: BUILDING_BASE_Y - 70 };
+  },
   fusion_grid: (st) => {
-    const lv = st?.wonders?.fusion_grid || 0;
-    return { x: 580, y: 88 - Math.min(48, 32 + lv * 6) };
+    const u = getBuildingUnlockState(st, 'fusion_grid');
+    if (u.state === 'foundation') return { x: 580, y: 88 - 14 };
+    const h = Math.min(62, 18 + u.visualTier * 9);
+    return { x: 580, y: 88 - h };
   },
-  partsFactory: () => ({ x: 647, y: BUILDING_BASE_Y - 56 }),
-  research: () => ({ x: 746, y: BUILDING_BASE_Y - 52 }),
-  tactical: () => ({ x: 845, y: BUILDING_BASE_Y - 45 }),
-  ark: () => ({ x: 948, y: BUILDING_BASE_Y - 90 }),
+  partsFactory: (st) => {
+    const u = getBuildingUnlockState(st, 'partsFactory');
+    if (u.state === 'foundation') return { x: 647, y: BUILDING_BASE_Y - 14 };
+    if (u.visualTier <= 1) return { x: 647, y: BUILDING_BASE_Y - 30 };
+    if (u.visualTier === 2) return { x: 647, y: BUILDING_BASE_Y - 58 };
+    return { x: 647, y: BUILDING_BASE_Y - 72 };
+  },
+  research: (st) => {
+    const u = getBuildingUnlockState(st, 'research');
+    if (u.state === 'foundation') return { x: 746, y: BUILDING_BASE_Y - 14 };
+    if (u.visualTier <= 1) return { x: 746, y: BUILDING_BASE_Y - 30 };
+    if (u.visualTier === 2) return { x: 746, y: BUILDING_BASE_Y - 52 };
+    return { x: 746, y: BUILDING_BASE_Y - 68 };
+  },
+  tactical: (st) => {
+    const u = getBuildingUnlockState(st, 'tactical');
+    if (u.state === 'foundation') return { x: 845, y: BUILDING_BASE_Y - 14 };
+    if (u.visualTier <= 1) return { x: 845, y: BUILDING_BASE_Y - 28 };
+    if (u.visualTier === 2) return { x: 845, y: BUILDING_BASE_Y - 46 };
+    return { x: 845, y: BUILDING_BASE_Y - 60 };
+  },
+  ark: (st) => {
+    const u = getBuildingUnlockState(st, 'ark');
+    if (u.state === 'foundation') return { x: 948, y: BUILDING_BASE_Y - 16 };
+    const h = 28 + u.visualTier * 15;
+    return { x: 948, y: BUILDING_BASE_Y - h };
+  },
   orbital_beacon: (st) => {
-    const lv = st?.wonders?.orbital_beacon || 0;
-    const top = 104 - Math.min(88, 66 + lv * 8);
-    return { x: 1024, y: top };
+    const u = getBuildingUnlockState(st, 'orbital_beacon');
+    if (u.state === 'foundation') return { x: 1024, y: 104 - 14 };
+    const h = Math.min(92, 24 + u.visualTier * 14);
+    return { x: 1024, y: 104 - h };
   },
-  defense: () => ({ x: DEFENSE_TOWER_X + 18, y: 48 }),
+  defense: (st) => {
+    const u = getBuildingUnlockState(st, 'defense');
+    if (u.visualTier <= 1) return { x: DEFENSE_TOWER_X + 18, y: BUILDING_BASE_Y - 44 };
+    if (u.visualTier === 2) return { x: DEFENSE_TOWER_X + 18, y: 62 };
+    return { x: DEFENSE_TOWER_X + 18, y: 46 };
+  },
 };
 
 /* ───────── 废土写实调色板（零纯黑粗框、零儿童高饱和蓝绿） ───────── */
@@ -298,85 +355,226 @@ function roads(P) {
   }
 }
 
-/* ───────── 工业废土建筑群（全部底边对齐 BUILDING_BASE_Y = 152） ───────── */
-function greenhouseStatic(P) {
+/* ───────── v5.5 荒地 / 施工基座 / 逐级进化渲染原语 ───────── */
+function wastelandPatch(P, x, base, w, seed = 1) {
+  for (let i = 0; i < Math.max(3, Math.floor(w / 18)); i++) {
+    const rx = x + 6 + Math.floor(rnd(seed * 31 + i * 17) * Math.max(8, w - 16));
+    const ry = base - 2 - Math.floor(rnd(seed * 13 + i * 7) * 8);
+    if (i % 3 === 0) {
+      P(rx, ry, 3, 2, '#4d463e');
+      P(rx + 1, ry, 1, 1, '#665e53');
+    } else {
+      P(rx, ry + 1, 1, 2, SOIL.scrub);
+      P(rx + 2, ry, 1, 3, SOIL.scrubHi);
+    }
+  }
+  if (w >= 48) {
+    const bx = x + Math.floor(w * 0.36);
+    P(bx, base - 3, 12, 2, '#4a3d33');
+    P(bx + 2, base - 4, 5, 1, '#5e4b3d');
+  }
+}
+
+function constructionFoundation(P, x, base, w, seed = 1) {
+  const padX = x + 2;
+  const padW = Math.max(24, w - 4);
+  P(padX - 1, base, padW + 2, 3, SH);
+  box(P, padX, base - 7, padW, 7, '#4f4c46', LINE);
+  P(padX + 1, base - 6, padW - 2, 2, '#6c6860');
+  for (let sx = padX + 10; sx < padX + padW - 4; sx += 12) {
+    P(sx, base - 5, 1, 4, '#3c3a35');
+  }
+  for (const px of [padX + 1, padX + padW - 4]) {
+    P(px, base - 13, 3, 7, '#1d1f22');
+    P(px + 1, base - 13, 1, 2, '#e0a93e');
+    P(px + 1, base - 9, 1, 2, '#e0a93e');
+  }
+  if (padW >= 34) {
+    P(padX + 4, base - 11, padW - 8, 1, 'rgba(224, 169, 62, 0.45)');
+  }
+  const crateX = padX + Math.max(6, Math.floor(padW * 0.22));
+  box(P, crateX, base - 13, 10, 6, '#7a5d3d', LINE_RUST);
+  P(crateX + 1, base - 12, 8, 1, '#9c7850');
+  if (padW >= 54) {
+    const steelX = padX + padW - 24;
+    P(steelX, base - 10, 14, 2, '#5c636a');
+    P(steelX + 2, base - 12, 12, 2, '#737c85');
+    P(steelX + 4, base - 9, 10, 1, '#8c5338');
+  } else if (seed % 2 === 0 && padW >= 34) {
+    P(padX + padW - 14, base - 9, 8, 2, '#5c636a');
+  }
+}
+
+function scaffoldTier(P, x, base, w, h) {
+  P(x, base - h, 2, h, '#5b6168');
+  P(x + w - 2, base - h, 2, h, '#5b6168');
+  for (let y = base - h; y < base - 4; y += 10) {
+    P(x, y, w, 1, '#6b727a');
+    P(x + 2, y + 4, w - 4, 1, 'rgba(130, 118, 92, 0.55)');
+  }
+  for (let xx = x + 2; xx < x + w - 4; xx += 6) {
+    P(xx, base - 3, 3, 2, '#d9a441');
+  }
+}
+
+/* ───────── 工业废土建筑群（全部底边对齐 BUILDING_BASE_Y = 152，按 4 态演进） ───────── */
+function greenhouseStatic(P, u) {
   const x = 66, w = 80, base = BUILDING_BASE_Y;
-  // 深土垄菜床（带铁丝围框）
-  P(x - 2, base, w + 4, 3, SH);
-  box(P, x, base - 26, w, 26, '#3b2e22', LINE_RUST);
-  for (let r = 0; r < 3; r++) P(x + 2, base - 23 + r * 8, w - 4, 5, r % 2 ? '#2f241a' : '#35291e');
-  // 塑料拱棚温室（钢架 + 半透明旧棚膜）
-  const gx = 150, gw = 32, gy = base - 46;
+  if (!u || u.state === 'locked') { wastelandPatch(P, x, base, 112, 11); return; }
+  if (u.state === 'foundation') { constructionFoundation(P, x, base, 112, 11); return; }
+
+  const tier = u.visualTier;
+  const bedW = tier <= 1 ? 54 : w;
+  P(x - 2, base, bedW + 4, 3, SH);
+  box(P, x, base - 24, bedW, 24, '#3b2e22', LINE_RUST);
+  const rows = tier <= 1 ? 2 : 3;
+  for (let r = 0; r < rows; r++) P(x + 2, base - 21 + r * 8, bedW - 4, 5, r % 2 ? '#2f241a' : '#35291e');
+
+  if (tier <= 1) {
+    const sx = x + 58;
+    P(sx, base - 20, 2, 20, '#5a4634');
+    P(sx + 20, base - 16, 2, 16, '#5a4634');
+    box(P, sx - 2, base - 22, 26, 4, '#5e6b62', LINE);
+    P(sx + 4, base - 10, 12, 10, '#6e563c');
+    return;
+  }
+
+  const gx = 150, gw = 32, gy = base - (tier >= 3 ? 52 : 46);
   P(gx + 1, base, gw, 3, SH);
-  box(P, gx, gy + 12, gw, 34, '#3e4c49', LINE);
-  for (let i = 4; i < gw - 2; i += 6) P(gx + i, gy + 13, 1, 32, '#2d3735');
-  P(gx + 2, gy + 15, gw - 4, 16, 'rgba(138, 174, 168, 0.25)');
-  P(gx + 3, gy + 17, 10, 2, 'rgba(218, 232, 224, 0.35)');
-  // 拱顶
-  box(P, gx - 1, gy + 4, gw + 2, 9, '#516360', LINE);
-  P(gx + 1, gy + 2, gw - 2, 4, '#647874');
-  P(gx + 3, gy + 3, gw - 6, 1, '#8ea39e');
+  box(P, gx, gy + 12, gw, base - (gy + 12), '#3e4c49', LINE);
+  for (let i = 4; i < gw - 2; i += 6) P(gx + i, gy + 13, 1, base - (gy + 14), '#2d3735');
+  P(gx + 2, gy + 15, gw - 4, 16, tier >= 3 ? 'rgba(156, 206, 178, 0.32)' : 'rgba(138, 174, 168, 0.25)');
+  P(gx + 3, gy + 17, 12, 2, 'rgba(218, 232, 224, 0.4)');
+  box(P, gx - 1, gy + 4, gw + 2, 9, tier >= 3 ? '#58706a' : '#516360', LINE);
+  P(gx + 1, gy + 2, gw - 2, 4, '#6b857e');
+  P(gx + 3, gy + 3, gw - 6, 1, '#9ab5ad');
   for (let i = 5; i < gw - 2; i += 6) P(gx + i, gy + 3, 1, 9, '#394644');
   blastDoor(P, gx + 10, base - 16, 12, 16, '#434d4a');
-  lamps.push({ x: gx + 16, y: gy + 24, r: 26, c: '224, 175, 92', a: 0.16 });
+  if (tier >= 3) {
+    box(P, gx - 8, base - 18, 8, 18, '#3f6a7d', LINE);
+    P(gx - 7, base - 16, 6, 2, '#6cb0cc');
+    box(P, gx + 4, gy - 4, 24, 6, '#233b4a', LINE);
+    P(gx + 6, gy - 3, 20, 2, '#4e8aa6');
+    lamps.push({ x: gx + 16, y: gy + 22, r: 34, c: '240, 200, 108', a: 0.22 });
+  } else {
+    lamps.push({ x: gx + 16, y: gy + 24, r: 26, c: '224, 175, 92', a: 0.16 });
+  }
 }
-function wellStatic(P, lv) {
+
+function wellStatic(P, u) {
   const x = 230, base = BUILDING_BASE_Y;
+  if (!u || u.state === 'locked') { wastelandPatch(P, x, base, 76, 17); return; }
+  if (u.state === 'foundation') { constructionFoundation(P, x, base, 76, 17); return; }
+
+  const tier = u.visualTier;
+  if (tier <= 1) {
+    P(x + 6, base, 48, 3, SH);
+    concreteWall(P, x + 8, base - 16, 24, 16, '#575854', '#40413e', '#323330');
+    box(P, x + 16, base - 24, 4, 8, '#4a555e', LINE);
+    P(x + 12, base - 22, 8, 2, '#7d8a94');
+    box(P, x + 36, base - 14, 14, 14, '#2f586b', LINE);
+    P(x + 37, base - 13, 12, 2, '#548fa8');
+    return;
+  }
+
   P(x + 2, base, 72, 3, SH);
-  // 混凝土底座与净水罐
-  concreteWall(P, x + 4, base - 22, 32, 22, '#575854', '#40413e', '#323330');
+  concreteWall(P, x + 4, base - (tier >= 3 ? 26 : 22), 32, tier >= 3 ? 26 : 22, '#575854', '#40413e', '#323330');
   box(P, x + 8, base - 18, 12, 12, '#2f586b', LINE);
   P(x + 9, base - 17, 10, 3, '#548fa8');
   blastDoor(P, x + 22, base - 15, 10, 15, '#3b4348');
-  // 锈铁支架工业水塔
-  const tx = x + 40, h = 44 + Math.min(20, (lv || 1) * 5), top = base - h;
+
+  const tx = x + 40;
+  const h = tier >= 3 ? 66 : 48;
+  const top = base - h;
   P(tx + 4, top + 24, 3, h - 24, '#4e3c30');
   P(tx + 24, top + 24, 3, h - 24, '#4e3c30');
   for (let y = top + 28; y < base - 4; y += 10) P(tx + 6, y, 19, 1, '#5d4739');
-  P(tx + 14, top + 24, 2, h - 24, '#496a78'); // 主水管
+  P(tx + 14, top + 24, 2, h - 24, '#496a78');
   panel(P, tx, top, 31, 24, '#5a6b73', '#49585f', LINE);
   P(tx + 2, top + 2, 27, 2, '#7d929c');
   P(tx + 3, top + 14, 10, 2, '#6b4733');
   box(P, tx + 2, top - 4, 27, 5, '#434a50', LINE);
   P(tx + 12, top - 7, 7, 3, '#6b4733');
-  lamps.push({ x: x + 27, y: base - 14, r: 20, c: '215, 165, 86', a: 0.14 });
+  if (tier >= 3) {
+    P(tx + 2, top + 19, 27, 2, '#b88b3a');
+    P(tx + 15, top - 14, 2, 7, '#7d929c');
+    P(tx + 14, top - 15, 4, 2, '#62c3e8');
+    box(P, x + 6, base - 34, 14, 8, '#3f5b69', LINE);
+    lamps.push({ x: x + 27, y: base - 16, r: 28, c: '110, 195, 224', a: 0.18 });
+  } else {
+    lamps.push({ x: x + 27, y: base - 14, r: 20, c: '215, 165, 86', a: 0.14 });
+  }
 }
-function scrapStatic(P, lv) {
+
+function scrapStatic(P, u) {
   const x = 346, base = BUILDING_BASE_Y;
+  if (!u || u.state === 'locked') { wastelandPatch(P, x, base, 98, 23); return; }
+  if (u.state === 'foundation') { constructionFoundation(P, x, base, 98, 23); return; }
+
+  const tier = u.visualTier;
+  if (tier <= 1) {
+    P(x + 2, base, 76, 3, SH);
+    panel(P, x, base - 24, 44, 24, '#55524c', '#43403b', LINE);
+    steelRoof(P, x - 2, base - 28, 48, 5, '#494e54', '#636a72', '#7d4d32');
+    blastDoor(P, x + 16, base - 16, 12, 16, '#3d4247');
+    box(P, x + 48, base - 12, 14, 12, '#694f37', LINE_RUST);
+    box(P, x + 64, base - 8, 12, 8, '#4a5c63', LINE);
+    return;
+  }
+
   P(x + 2, base, 98, 3, SH);
-  // 铁皮焊工坊
-  panel(P, x, base - 38, 62, 38, '#55524c', '#43403b', LINE);
-  steelRoof(P, x - 3, base - 46, 68, 10, '#494e54', '#636a72', '#7d4d32');
+  const bodyH = tier >= 3 ? 44 : 38;
+  panel(P, x, base - bodyH, 62, bodyH, '#55524c', '#43403b', LINE);
+  steelRoof(P, x - 3, base - bodyH - 8, 68, 10, '#494e54', '#636a72', '#7d4d32');
   winLit(P, x + 8, base - 26, 12, 9, true);
   blastDoor(P, x + 36, base - 22, 18, 22, '#3d4247');
-  // 排气管烟囱
-  box(P, x + 52, base - 60, 6, 16, '#3e4246', LINE);
-  chimneys.push([x + 55, base - 62]);
-  // 室外焊接棚 + 废铁堆 + 油桶
+  box(P, x + 52, base - bodyH - 22, 6, 16, '#3e4246', LINE);
+  chimneys.push([x + 55, base - bodyH - 24]);
   P(x + 64, base - 26, 2, 26, '#484c50');
   P(x + 92, base - 26, 2, 26, '#484c50');
   steelRoof(P, x + 62, base - 30, 34, 6, '#4e4841', '#6b635a', '#7d4d32');
-  // 堆叠废钢板与木箱
   box(P, x + 68, base - 12, 14, 12, '#694f37', LINE_RUST);
   P(x + 70, base - 10, 10, 2, '#87684a');
   box(P, x + 83, base - 16, 10, 16, '#4a5c63', LINE);
   P(x + 84, base - 10, 8, 2, '#6b4733');
-  if (lv > 2) box(P, x + 66, base - 20, 11, 8, '#596066', LINE);
-  lamps.push({ x: x + 78, y: base - 22, r: 30, c: '240, 178, 86', a: 0.22 });
+  if (tier >= 3) {
+    box(P, x + 10, base - bodyH - 20, 6, 14, '#3e4246', LINE);
+    chimneys.push([x + 13, base - bodyH - 22]);
+    P(x + 2, base - 3, 58, 2, '#b88b3a');
+    box(P, x + 66, base - 20, 14, 8, '#596066', LINE);
+    P(x + 60, base - bodyH - 12, 34, 3, '#70634d');
+    P(x + 91, base - bodyH - 12, 2, 16, '#50565c');
+    winLit(P, x + 24, base - 36, 12, 7, true);
+    lamps.push({ x: x + 78, y: base - 22, r: 36, c: '245, 190, 96', a: 0.26 });
+  } else {
+    box(P, x + 66, base - 20, 11, 8, '#596066', LINE);
+    lamps.push({ x: x + 78, y: base - 22, r: 30, c: '240, 178, 86', a: 0.22 });
+  }
   lamps.push({ x: x + 14, y: base - 22, r: 22, c: '230, 165, 80', a: 0.16 });
 }
-function warehouseStatic(P) {
-  const x = 472, base = 98, w = 96;
+
+function warehouseStatic(P, u) {
+  const tier = u?.visualTier || 1;
+  const x = 472, base = 98, w = tier <= 1 ? 64 : 96;
+  const h = tier <= 1 ? 22 : 38;
   P(x + 2, base, w - 2, 3, SH);
-  panel(P, x, base - 38, w, 38, '#464d52', '#373d42', LINE);
-  steelRoof(P, x - 2, base - 44, w + 4, 8, '#383d42', '#525961', '#6e4733');
-  // 卷帘门
+  panel(P, x, base - h, w, h, '#464d52', '#373d42', LINE);
+  steelRoof(P, x - 2, base - h - 6, w + 4, 7, '#383d42', '#525961', '#6e4733');
+  if (tier <= 1) {
+    blastDoor(P, x + 20, base - 14, 18, 14, '#363b40');
+    return;
+  }
   box(P, x + 30, base - 24, 34, 24, '#363b40', LINE);
   for (let y = base - 22; y < base - 2; y += 3) P(x + 31, y, 32, 1, '#4b5259');
   winLit(P, x + 8, base - 26, 14, 7, false);
   winLit(P, x + 72, base - 26, 14, 7, true);
-  P(x + 32, base - 28, 30, 2, '#b88b3a'); // 警示条
+  P(x + 32, base - 28, 30, 2, '#b88b3a');
+  if (tier >= 3) {
+    box(P, x + 14, base - h - 10, 28, 5, '#233845', LINE);
+    P(x + 16, base - h - 9, 24, 2, '#4a859e');
+  }
 }
+
 function containerDorm(P, x, y, w, h, body, rib, rust, lit) {
   panel(P, x, y, w, h, body, rib, LINE);
   P(x + 1, y + 1, w - 2, 2, 'rgba(255,255,255,0.12)');
@@ -385,183 +583,354 @@ function containerDorm(P, x, y, w, h, body, rib, rust, lit) {
   else winLit(P, x + 6, y + 6, 8, 6, false);
   if (w >= 40) blastDoor(P, x + w - 16, y + h - 16, 10, 16, '#363b40');
 }
-function barracksStatic(P, litCount) {
+
+function barracksStatic(P, litCount, u) {
   const base = BUILDING_BASE_Y;
-  // 错落有致的集装箱改建营房（彻底替代 2×5 积木方阵）
-  // 下层 3 个不同色系集装箱
+  const tier = u?.visualTier || 1;
   containerDorm(P, 466, base - 24, 42, 24, '#4e5848', '#3e473a', '#6b4733', litCount > 0);
-  containerDorm(P, 510, base - 26, 44, 26, '#485560', '#39444e', '#6e4a35', litCount > 1);
-  containerDorm(P, 556, base - 22, 38, 22, '#62483c', '#4f382e', '#40342e', litCount > 2);
-  // 上层错落叠放（留出露台、雨棚与梯子）
-  panel(P, 474, base - 46, 38, 22, '#5a554c', '#47433b', LINE);
-  steelRoof(P, 472, base - 50, 42, 5, '#3b4046', '#565c63', '#754b34');
-  winLit(P, 482, base - 39, 9, 6, litCount > 3);
-  winLit(P, 496, base - 39, 9, 6, false);
-  // 空调外机与天线
-  box(P, 518, base - 38, 9, 8, '#696e73', LINE);
-  P(520, base - 36, 5, 4, '#2f3338');
-  P(540, base - 56, 2, 30, '#4f555c');
-  P(536, base - 50, 10, 1, '#5d646b');
-  // 二层铁皮棚屋
-  panel(P, 546, base - 44, 40, 22, '#475249', '#38423a', LINE);
-  steelRoof(P, 544, base - 48, 44, 5, '#3e4246', '#585e64', '#7a4f34');
-  winLit(P, 554, base - 37, 8, 6, litCount > 4);
-  winLit(P, 568, base - 37, 8, 6, litCount > 5);
-  // 门前油桶篝火位（动态火焰在 draw 中绘制）
+  if (tier >= 2 || litCount > 1) {
+    containerDorm(P, 510, base - 26, 44, 26, '#485560', '#39444e', '#6e4a35', litCount > 1);
+  }
+  if (tier >= 2) {
+    containerDorm(P, 556, base - 22, 38, 22, '#62483c', '#4f382e', '#40342e', litCount > 2);
+    panel(P, 474, base - 46, 38, 22, '#5a554c', '#47433b', LINE);
+    steelRoof(P, 472, base - 50, 42, 5, '#3b4046', '#565c63', '#754b34');
+    winLit(P, 482, base - 39, 9, 6, litCount > 3);
+    winLit(P, 496, base - 39, 9, 6, false);
+    box(P, 518, base - 38, 9, 8, '#696e73', LINE);
+    P(520, base - 36, 5, 4, '#2f3338');
+    panel(P, 546, base - 44, 40, 22, '#475249', '#38423a', LINE);
+    steelRoof(P, 544, base - 48, 44, 5, '#3e4246', '#585e64', '#7a4f34');
+    winLit(P, 554, base - 37, 8, 6, litCount > 4);
+    winLit(P, 568, base - 37, 8, 6, litCount > 5);
+  }
+  if (tier >= 3) {
+    panel(P, 496, base - 66, 48, 20, '#4f5d66', '#3d4850', LINE);
+    steelRoof(P, 494, base - 70, 52, 5, '#3a4046', '#5b646e', '#754b34');
+    winLit(P, 504, base - 59, 9, 6, true);
+    winLit(P, 518, base - 59, 9, 6, true);
+    winLit(P, 531, base - 59, 8, 6, true);
+    P(540, base - 82, 2, 16, '#626a73');
+    P(536, base - 76, 10, 1, '#7a848e');
+    lamps.push({ x: 520, y: base - 56, r: 30, c: '240, 186, 98', a: 0.2 });
+  } else if (tier >= 2) {
+    P(540, base - 56, 2, 30, '#4f555c');
+    P(536, base - 50, 10, 1, '#5d646b');
+  }
   box(P, 526, base - 8, 8, 9, '#4c4640', LINE);
   P(527, base - 7, 6, 1, '#6b4733');
   lamps.push({ x: 530, y: base - 10, r: 42, c: '235, 148, 56', a: 0.24 });
   lamps.push({ x: 486, y: base - 14, r: 22, c: '220, 165, 86', a: 0.14 });
 }
-function factoryStatic(P, lv) {
+
+function factoryStatic(P, u) {
   const x = 606, base = BUILDING_BASE_Y;
+  if (!u || u.state === 'locked') { wastelandPatch(P, x, base, 82, 29); return; }
+  if (u.state === 'foundation') { constructionFoundation(P, x, base, 82, 29); return; }
+
+  const tier = u.visualTier;
+  if (tier <= 1) {
+    P(x + 2, base, 60, 3, SH);
+    panel(P, x + 8, base - 26, 54, 26, '#565550', '#42413d', LINE);
+    steelRoof(P, x + 6, base - 31, 58, 6, '#42474d', '#5c6269', '#6e4733');
+    blastDoor(P, x + 28, base - 18, 16, 18, '#3b4046');
+    winLit(P, x + 12, base - 20, 10, 7, true);
+    lamps.push({ x: x + 36, y: base - 16, r: 20, c: '228, 174, 88', a: 0.14 });
+    return;
+  }
+
   P(x + 2, base, 82, 3, SH);
   concreteWall(P, x, base - 50, 82, 50, '#595854', '#444340', '#333230');
-  // 锯齿工业屋顶
   steelRoof(P, x - 2, base - 60, 42, 12, '#42474d', '#5c6269', '#6e4733');
   steelRoof(P, x + 38, base - 56, 46, 8, '#3d4247', '#555b61', '#6e4733');
   winLit(P, x + 8, base - 38, 14, 9, true);
   winLit(P, x + 58, base - 38, 16, 9, true);
   blastDoor(P, x + 30, base - 26, 20, 26, '#3b4046');
-  // 排烟管
   box(P, x + 68, base - 78, 7, 24, '#3d4146', LINE);
   P(x + 67, base - 80, 9, 3, '#585d63');
   chimneys.push([x + 71, base - 82]);
-  if (lv > 2) P(x + 2, base - 2, 78, 2, '#b88b3a');
-  lamps.push({ x: x + 40, y: base - 26, r: 30, c: '228, 174, 88', a: 0.18 });
+  if (tier >= 3) {
+    box(P, x + 10, base - 76, 7, 18, '#3d4146', LINE);
+    P(x + 9, base - 78, 9, 3, '#585d63');
+    chimneys.push([x + 13, base - 80]);
+    P(x + 2, base - 3, 78, 2, '#b88b3a');
+    winLit(P, x + 30, base - 46, 22, 6, true);
+    lamps.push({ x: x + 40, y: base - 28, r: 38, c: '240, 186, 92', a: 0.24 });
+  } else {
+    P(x + 2, base - 2, 78, 2, '#b88b3a');
+    lamps.push({ x: x + 40, y: base - 26, r: 30, c: '228, 174, 88', a: 0.18 });
+  }
 }
-function researchStatic(P, lv) {
+
+function researchStatic(P, u) {
   const x = 708, base = BUILDING_BASE_Y;
+  if (!u || u.state === 'locked') { wastelandPatch(P, x, base, 76, 37); return; }
+  if (u.state === 'foundation') { constructionFoundation(P, x, base, 76, 37); return; }
+
+  const tier = u.visualTier;
+  if (tier <= 1) {
+    P(x + 6, base, 60, 3, SH);
+    concreteWall(P, x + 8, base - 26, 56, 26, '#5a6063', '#454a4d', '#34383b');
+    steelRoof(P, x + 6, base - 31, 60, 6, '#3c454c', '#54616b', '#5d4739');
+    box(P, x + 14, base - 20, 18, 10, '#1b2b33', LINE);
+    P(x + 16, base - 18, 14, 6, '#2e6e80');
+    blastDoor(P, x + 40, base - 16, 12, 16, '#3d4a52');
+    lamps.push({ x: x + 23, y: base - 15, r: 20, c: '90, 180, 200', a: 0.14 });
+    return;
+  }
+
   P(x + 2, base, 76, 3, SH);
   concreteWall(P, x, base - 44, 76, 44, '#5a6063', '#454a4d', '#34383b');
   steelRoof(P, x - 2, base - 50, 80, 7, '#3c454c', '#54616b', '#5d4739');
-  // 太阳能板阵列
   box(P, x + 8, base - 62, 26, 12, '#223644', LINE);
   for (let i = 12; i < 32; i += 6) P(x + i, base - 61, 1, 10, '#3a596e');
   P(x + 9, base - 60, 24, 2, '#3d637d');
-  // 蓝光观测窗
   box(P, x + 8, base - 30, 24, 14, '#1b2b33', LINE);
   P(x + 10, base - 28, 20, 10, '#2e6e80');
   P(x + 12, base - 26, 8, 2, '#78c6d6');
   P(x + 12, base - 22, 14, 1, '#5ca8ba');
   blastDoor(P, x + 40, base - 22, 14, 22, '#3d4a52');
   winLit(P, x + 58, base - 30, 11, 10, false);
-  lamps.push({ x: x + 20, y: base - 23, r: 26, c: '90, 180, 200', a: 0.16 });
-  if (lv > 2) box(P, x + 60, base - 62, 10, 12, '#4a626b', LINE);
+  if (tier >= 3) {
+    box(P, x + 40, base - 66, 28, 16, '#485a63', LINE);
+    P(x + 44, base - 61, 20, 6, '#3996ad');
+    P(x + 46, base - 59, 14, 2, '#9ce8f7');
+    lamps.push({ x: x + 20, y: base - 23, r: 34, c: '90, 200, 225', a: 0.24 });
+  } else {
+    lamps.push({ x: x + 20, y: base - 23, r: 26, c: '90, 180, 200', a: 0.16 });
+  }
 }
-function tacticalStatic(P, lv) {
+
+function tacticalStatic(P, u) {
   const x = 806, base = BUILDING_BASE_Y;
+  if (!u || u.state === 'locked') { wastelandPatch(P, x, base, 78, 41); return; }
+  if (u.state === 'foundation') { constructionFoundation(P, x, base, 78, 41); return; }
+
+  const tier = u.visualTier;
+  if (tier <= 1) {
+    P(x + 4, base, 64, 3, SH);
+    concreteWall(P, x + 6, base - 24, 54, 24, '#53514b', '#3f3d38', '#302f2b');
+    steelRoof(P, x + 4, base - 29, 58, 6, '#3f473e', '#555f53', '#664a35');
+    blastDoor(P, x + 24, base - 16, 14, 16, '#3a3e42');
+    for (let i = 0; i < 2; i++) box(P, x + 48 + i * 8, base - 8, 9, 6, '#6f6551', LINE_RUST);
+    return;
+  }
+
   P(x + 2, base, 78, 3, SH);
   concreteWall(P, x, base - 38, 78, 38, '#53514b', '#3f3d38', '#302f2b');
   steelRoof(P, x - 3, base - 45, 84, 8, '#3f473e', '#555f53', '#664a35');
-  // 伪装网挂边
   for (let i = 0; i < 74; i += 6) P(x + 2 + i, base - 37, 4, 3, i % 12 === 0 ? '#454f3d' : '#363d30');
   winLit(P, x + 8, base - 28, 12, 8, true);
   blastDoor(P, x + 30, base - 24, 18, 24, '#3a3e42');
-  // 沙袋矮墙
   for (let i = 0; i < 3; i++) box(P, x + 52 + i * 8, base - 9, 9, 7, '#6f6551', LINE_RUST);
   box(P, x + 56, base - 15, 9, 7, '#7a6f59', LINE_RUST);
-  if (lv > 2) box(P, x + 54, base - 26, 16, 10, '#4f5d47', LINE);
-  lamps.push({ x: x + 39, y: base - 22, r: 22, c: '220, 168, 86', a: 0.14 });
+  if (tier >= 3) {
+    box(P, x + 16, base - 58, 44, 14, '#475045', LINE);
+    winLit(P, x + 24, base - 54, 28, 5, true);
+    P(x + 68, base - 64, 2, 20, '#6c747c');
+    P(x + 67, base - 66, 4, 2, '#e09f3e');
+    lamps.push({ x: x + 39, y: base - 26, r: 30, c: '235, 178, 92', a: 0.2 });
+  } else {
+    lamps.push({ x: x + 39, y: base - 22, r: 22, c: '220, 168, 86', a: 0.14 });
+  }
 }
-function arkStatic(P, lv) {
+
+function arkStatic(P, u) {
   const x = 904, w = 88, base = BUILDING_BASE_Y;
+  if (!u || u.state === 'locked') { wastelandPatch(P, x, base, w, 53); return; }
+  if (u.state === 'foundation') { constructionFoundation(P, x, base, w, 53); return; }
+
+  const stage = u.visualTier;
   P(x + 2, base, w - 2, 3, SH);
-  // 重装甲混凝土避难所指挥堡（彻底替代卡通木头帆船）
+  if (stage === 1) {
+    concreteWall(P, x, base - 24, w, 24, '#565856', '#404240', '#2e302e');
+    scaffoldTier(P, x + 8, base - 24, w - 16, 16);
+    box(P, x + 26, base - 18, 36, 18, '#363a3e', LINE);
+    P(x + 28, base - 3, 32, 2, '#b88b3a');
+    return;
+  }
+  if (stage === 2) {
+    concreteWall(P, x, base - 46, w, 46, '#565856', '#404240', '#2e302e');
+    scaffoldTier(P, x + 8, base - 46, w - 16, 18);
+    box(P, x + 24, base - 28, 40, 28, '#363a3e', LINE);
+    P(x + 43, base - 26, 2, 26, '#232629');
+    P(x + 26, base - 3, 36, 2, '#b88b3a');
+    return;
+  }
+
   concreteWall(P, x, base - 58, w, 58, '#565856', '#404240', '#2e302e');
-  // 倾斜装甲护肩
-  box(P, x + 6, base - 76, w - 12, 20, '#4b4e4e', LINE);
-  P(x + 8, base - 75, w - 16, 2, '#696e6e');
-  // 顶部雷达与通讯塔
-  box(P, x + 18, base - 90, 52, 16, '#3e4244', LINE);
-  winLit(P, x + 26, base - 85, 36, 5, true);
-  P(x + 43, base - 108, 2, 18, '#697078');
-  P(x + 38, base - 102, 12, 1, '#585f66');
-  // 防爆巨门
   box(P, x + 24, base - 30, 40, 30, '#363a3e', LINE);
   P(x + 26, base - 28, 36, 2, '#51575e');
   P(x + 43, base - 28, 2, 28, '#232629');
   P(x + 26, base - 3, 36, 2, '#b88b3a');
-  // 警示灯与编号带
   P(x + 8, base - 46, 12, 4, '#b88b3a');
   P(x + w - 20, base - 46, 12, 4, '#b88b3a');
-  if (lv > 0) {
+  box(P, x + 6, base - 76, w - 12, 20, '#4b4e4e', LINE);
+  P(x + 8, base - 75, w - 16, 2, '#696e6e');
+  if (stage === 3) {
+    scaffoldTier(P, x + 16, base - 76, w - 32, 14);
     box(P, x + 36, base - 50, 16, 6, '#23363b', LINE);
-    P(x + 38, base - 48, 12, 2, '#69c2c9');
+    P(x + 38, base - 48, 12, 2, '#4ea6ad');
+    return;
   }
-  lamps.push({ x: x + 44, y: base - 26, r: 40, c: '228, 172, 86', a: 0.19 });
+  box(P, x + 18, base - 90, 52, 16, '#3e4244', LINE);
+  winLit(P, x + 26, base - 85, 36, 5, true);
+  box(P, x + 36, base - 50, 16, 6, '#23363b', LINE);
+  P(x + 38, base - 48, 12, 2, '#69c2c9');
+  if (stage >= 5) {
+    P(x + 43, base - 108, 2, 18, '#697078');
+    P(x + 38, base - 102, 12, 1, '#585f66');
+    P(x + 42, base - 110, 4, 2, '#69e0e8');
+    lamps.push({ x: x + 44, y: base - 48, r: 46, c: '105, 200, 210', a: 0.22 });
+    lamps.push({ x: x + 44, y: base - 26, r: 44, c: '240, 182, 92', a: 0.24 });
+  } else {
+    P(x + 43, base - 98, 2, 8, '#585f66');
+    lamps.push({ x: x + 44, y: base - 26, r: 40, c: '228, 172, 86', a: 0.19 });
+  }
 }
 
-/* ───────── 3 座硬朗工业废土奇观 ───────── */
-function waterTower(P, lv) {
-  const x = 190, base = 94, h = Math.min(62, 42 + lv * 7), top = base - h;
+/* ───────── 3 座硬朗工业废土奇观（0阶待建空基座 → 1..5阶逐层长高） ───────── */
+function waterTower(P, u) {
+  const x = 190, base = 94;
+  if (!u || u.state === 'locked') { wastelandPatch(P, x, base, 38, 61); return; }
+  if (u.state === 'foundation') { constructionFoundation(P, x, base, 38, 61); return; }
+
+  const stage = u.visualTier;
   P(x + 4, base, 30, 2, SH);
-  for (const lx of [x + 8, x + 28]) P(lx, top + 24, 3, h - 24, '#4e3c30');
-  for (let y = top + 30; y < base - 2; y += 9) P(x + 11, y, 17, 1, '#5d4739');
+  if (stage === 1) {
+    box(P, x + 2, base - 10, 34, 10, '#4f514f', LINE);
+    scaffoldTier(P, x + 6, base - 10, 26, 18);
+    return;
+  }
+  const drawH = Math.min(72, 26 + stage * 11);
+  const top = base - drawH;
+  for (const lx of [x + 8, x + 28]) P(lx, top + 22, 3, drawH - 22, '#4e3c30');
+  for (let y = top + 28; y < base - 2; y += 9) P(x + 11, y, 17, 1, '#5d4739');
+  if (stage === 2) {
+    scaffoldTier(P, x + 5, top + 4, 28, 18);
+    return;
+  }
   panel(P, x + 3, top + 4, 32, 20, '#50646c', '#405057', LINE);
   P(x + 5, top + 6, 28, 2, '#738d96');
-  box(P, x + 6, top, 26, 5, '#3b4247', LINE);
-  if (lv > 1) P(x + 17, top + 24, 2, h - 24, '#4c8ca1');
+  P(x + 17, top + 24, 2, drawH - 24, '#4c8ca1');
+  if (stage >= 4) {
+    box(P, x + 6, top, 26, 5, '#3b4247', LINE);
+    P(x + 8, top + 12, 22, 3, '#38768c');
+  }
+  if (stage >= 5) {
+    P(x + 10, top + 13, 18, 1, '#84e4f5');
+    P(x + 18, top - 6, 2, 6, '#7a8a94');
+    lamps.push({ x: x + 19, y: top + 12, r: 28, c: '90, 210, 232', a: 0.22 });
+  }
 }
-function fusionGrid(P, lv) {
-  const x = 560, base = 88, h = Math.min(48, 32 + lv * 6), top = base - h;
+
+function fusionGrid(P, u) {
+  const x = 560, base = 88;
+  if (!u || u.state === 'locked') { wastelandPatch(P, x, base, 40, 71); return; }
+  if (u.state === 'foundation') { constructionFoundation(P, x, base, 40, 71); return; }
+
+  const stage = u.visualTier;
+  P(x + 2, base, 36, 2, SH);
   box(P, x, base - 10, 40, 10, '#41464a', LINE);
+  if (stage === 1) {
+    scaffoldTier(P, x + 5, base - 10, 30, 16);
+    return;
+  }
+  const h = Math.min(62, 18 + stage * 9);
+  const top = base - h;
   box(P, x + 5, top + 4, 30, h - 14, '#4a5358', LINE);
-  box(P, x + 10, top + 8, 20, h - 22, '#1f393e', LINE);
-  P(x + 12, top + 10, 16, Math.max(4, h - 26), '#4ca6a8');
-  P(x + 14, top + 12, 12, 2, '#99e2e0');
-  box(P, x + 4, top, 32, 5, '#b88b3a', LINE);
+  if (stage === 2) {
+    scaffoldTier(P, x + 8, top + 4, 24, 10);
+    return;
+  }
+  box(P, x + 10, top + 8, 20, Math.max(8, h - 22), '#1f393e', LINE);
+  if (stage >= 3) {
+    P(x + 12, top + 10, 16, Math.max(4, h - 26), stage >= 5 ? '#5ecfd1' : '#3d8f91');
+  }
+  if (stage >= 4) {
+    P(x + 14, top + 12, 12, 2, '#99e2e0');
+    box(P, x + 4, top, 32, 5, '#b88b3a', LINE);
+  }
+  if (stage >= 5) {
+    lamps.push({ x: x + 20, y: top + 18, r: 34, c: '90, 224, 226', a: 0.25 });
+  }
 }
-function signalTower(P, lv) {
-  // 废土工业信号塔 / 末世雷达灯塔（彻底替代白石火柴人雕像与红白卡通灯塔）
-  const x = 1004, base = 104, h = Math.min(88, 66 + lv * 8), top = base - h;
-  // 混凝土基座
+
+function signalTower(P, u) {
+  const x = 1004, base = 104;
+  if (!u || u.state === 'locked') { wastelandPatch(P, x, base, 38, 83); return; }
+  if (u.state === 'foundation') { constructionFoundation(P, x, base, 38, 83); return; }
+
+  const stage = u.visualTier;
+  P(x + 4, base, 30, 2, SH);
   box(P, x + 6, base - 10, 28, 10, '#4f514f', LINE);
-  // 钢桁架塔身
+  if (stage === 1) {
+    scaffoldTier(P, x + 10, base - 10, 20, 18);
+    return;
+  }
+  const h = Math.min(92, 24 + stage * 14);
+  const top = base - h;
   for (let y = top + 12; y < base - 10; y += 8) {
-    const t = (y - top) / (base - top);
+    const t = (y - top) / Math.max(1, base - top);
     const w = Math.round(8 + t * 14);
     const lx = x + 20 - Math.floor(w / 2);
     P(lx, y, 2, 8, '#555c63');
     P(lx + w - 2, y, 2, 8, '#555c63');
     P(lx, y + 4, w, 1, '#444a50');
   }
-  // 雷达平台与天线桅杆
-  box(P, x + 12, top + 8, 16, 5, '#42474d', LINE);
-  P(x + 19, top - 6, 2, 14, '#6d757d');
-  P(x + 14, top + 2, 12, 1, '#6d757d');
+  if (stage >= 3) {
+    box(P, x + 12, top + 8, 16, 5, '#42474d', LINE);
+  }
+  if (stage >= 4) {
+    P(x + 19, top - 4, 2, 12, '#6d757d');
+    P(x + 14, top + 2, 12, 1, '#6d757d');
+  }
+  if (stage >= 5) {
+    P(x + 19, top - 8, 2, 16, '#87919c');
+    lamps.push({ x: x + 20, y: top - 4, r: 28, c: '240, 110, 96', a: 0.22 });
+  }
 }
 
-/* ───────── 右侧防线静态件（v5.3 三段式：左守阵地 · 中交火带 · 右涌入区） ───────── */
-function defenseStatic(P, lv) {
+/* ───────── 右侧防线静态件（随营地进度 Tier 1 简易哨棚 → Tier 2/3 重装探照灯塔） ───────── */
+function defenseStatic(P, u) {
   const tx = DEFENSE_TOWER_X;
   const base = BUILDING_BASE_Y;
-  // 高耸探照灯哨塔（塔顶留出守望射手站位）
-  P(tx + 4, 72, 4, base - 72, '#3d4247');
-  P(tx + 28, 72, 4, base - 72, '#3d4247');
-  P(tx + 5, 72, 1, base - 72, '#626a73');
-  P(tx + 29, 72, 1, base - 72, '#626a73');
-  for (let y = 84; y < base; y += 14) {
-    P(tx + 6, y, 24, 2, '#34383d');
-    P(tx + 7, y + 4, 2, 2, '#4a5057');
-    P(tx + 25, y + 8, 2, 2, '#4a5057');
+  const tier = u?.visualTier || 1;
+  if (tier <= 1) {
+    P(tx + 6, base - 34, 3, 34, '#5a4734');
+    P(tx + 27, base - 34, 3, 34, '#5a4734');
+    panel(P, tx + 2, base - 42, 32, 14, '#544e43', '#423d35', LINE);
+    steelRoof(P, tx, base - 47, 36, 6, '#3e4246', '#585e64', '#7a4f34');
+    winLit(P, tx + 10, base - 38, 14, 5, true);
+  } else {
+    const topY = tier >= 3 ? 48 : 62;
+    P(tx + 4, topY + 24, 4, base - (topY + 24), '#3d4247');
+    P(tx + 28, topY + 24, 4, base - (topY + 24), '#3d4247');
+    P(tx + 5, topY + 24, 1, base - (topY + 24), '#626a73');
+    P(tx + 29, topY + 24, 1, base - (topY + 24), '#626a73');
+    for (let y = topY + 36; y < base; y += 14) {
+      P(tx + 6, y, 24, 2, '#34383d');
+      P(tx + 7, y + 4, 2, 2, '#4a5057');
+      P(tx + 25, y + 8, 2, 2, '#4a5057');
+    }
+    panel(P, tx, topY + 6, 36, 20, '#4d534b', '#3b403a', LINE);
+    P(tx + 1, topY + 7, 34, 2, '#6c7569');
+    steelRoof(P, tx - 3, topY, 42, 7, '#383d42', '#586069', '#6e4733');
+    winLit(P, tx + 6, topY + 11, 18, 7, true);
+    box(P, tx + 32, topY + 10, 8, 8, '#4f555c', LINE);
+    P(tx + 38, topY + 11, 2, 6, '#fff0b3');
+    if (tier >= 3) {
+      box(P, BARRICADE_X - 38, base - 10, 14, 10, '#4e5b47', LINE);
+      P(BARRICADE_X - 36, base - 8, 10, 2, '#738569');
+      P(tx + 2, topY + 23, 32, 2, '#b88b3a');
+    }
   }
-  // 哨塔装甲掩体与探照灯
-  panel(P, tx, 54, 36, 20, '#4d534b', '#3b403a', LINE);
-  P(tx + 1, 55, 34, 2, '#6c7569');
-  steelRoof(P, tx - 3, 48, 42, 7, '#383d42', '#586069', '#6e4733');
-  winLit(P, tx + 6, 59, 18, 7, true);
-  // 塔顶探照灯头
-  box(P, tx + 32, 58, 8, 8, '#4f555c', LINE);
-  P(tx + 38, 59, 2, 6, '#fff0b3');
 
-  // 中区杀伤带：路面弹坑焦痕与铁丝网拒马（BARRICADE_X .. WIRE_X）
   for (const [cx, cy, rw] of [[BARRICADE_X + 34, 168, 12], [BARRICADE_X + 58, 183, 10], [BARRICADE_X + 76, 165, 9]]) {
     P(cx, cy, rw, 4, '#171513');
     P(cx + 2, cy + 1, rw - 4, 2, '#2d2621');
     P(cx + 1, cy - 1, 3, 1, '#3d342c');
   }
-  // 铁丝网拒马（沿杀伤带右沿错落布置，不挡子弹视线）
   for (const [hx, hy] of [[WIRE_X - 8, 156], [WIRE_X + 2, 178], [WIRE_X + 26, 162], [WIRE_X + 38, 186]]) {
     P(hx, hy - 10, 2, 12, '#5a4a3c');
     P(hx + 10, hy - 10, 2, 12, '#5a4a3c');
@@ -569,10 +938,6 @@ function defenseStatic(P, lv) {
     P(hx - 1, hy - 8, 14, 1, '#7a838c');
     P(hx + 2, hy - 9, 2, 1, '#9ca6b0');
     P(hx + 8, hy - 7, 2, 1, '#9ca6b0');
-  }
-  if (lv > 2) {
-    box(P, BARRICADE_X - 38, base - 10, 14, 10, '#4e5b47', LINE);
-    P(BARRICADE_X - 36, base - 8, 10, 2, '#738569');
   }
 }
 
@@ -626,10 +991,10 @@ function drawAutoTurret(P, recoilX, muzzleOn, t) {
   }
 }
 
-// 哨塔顶部守望射手（持续朝右瞄准点射）
-function drawTowerGunner(P, muzzleOn) {
+// 哨塔顶部守望射手（严格站立在当前等级哨塔屋顶上，持续朝右瞄准点射）
+function drawTowerGunner(P, muzzleOn, roofY = 48) {
   const gx = DEFENSE_TOWER_X + 18;
-  const gy = 54;
+  const gy = roofY + 6;
   // 半身守望兵
   box(P, gx - 2, gy - 11, 7, 7, '#4d5c45', LINE);
   P(gx - 1, gy - 10, 5, 2, '#697d5e');
@@ -669,33 +1034,26 @@ function paintStatic(P, st) {
   P(20, 112, 12, 2, '#3b545e');
   P(28, 120, 10, 1, '#3b545e');
 
-  warehouseStatic(P);
-  greenhouseStatic(P);
-  wellStatic(P, st.b.well);
-  scrapStatic(P, st.b.scrapyard);
-  barracksStatic(P, st.lit);
-  factoryStatic(P, st.b.partsFactory);
-  researchStatic(P, st.b.research);
-  tacticalStatic(P, st.b.tactical);
-  arkStatic(P, st.b.ark);
-  waterTower(P, st.w.water_tower || 0);
-  fusionGrid(P, st.w.fusion_grid || 0);
-  signalTower(P, st.w.orbital_beacon || 0);
-  defenseStatic(P, st.b.scrapyard);
+  warehouseStatic(P, st.u.warehouse);
+  greenhouseStatic(P, st.u.greenhouse);
+  wellStatic(P, st.u.well);
+  scrapStatic(P, st.u.scrapyard);
+  barracksStatic(P, st.lit, st.u.barracks);
+  factoryStatic(P, st.u.partsFactory);
+  researchStatic(P, st.u.research);
+  tacticalStatic(P, st.u.tactical);
+  arkStatic(P, st.u.ark);
+  waterTower(P, st.u.water_tower);
+  fusionGrid(P, st.u.fusion_grid);
+  signalTower(P, st.u.orbital_beacon);
+  defenseStatic(P, st.u.defense);
   sandbags(P);
 }
 
 function staticKey(s, st) {
-  const b = st.buildings || {};
-  const w = st.wonders || {};
-  return [
-    s.canvas.width,
-    s.canvas.height,
-    b.greenhouse, b.well, b.scrapyard, b.wind,
-    b.partsFactory, b.research, b.tactical, b.ark,
-    w.water_tower, w.fusion_grid, w.orbital_beacon,
-    Math.ceil((st.survivors || 0) / 2),
-  ].join('|');
+  const u = getAllUnlockStates(st);
+  const parts = Object.keys(u).sort().map(k => `${k}:${u[k].state}:${u[k].visualTier}`);
+  return [s.canvas.width, s.canvas.height, Math.ceil((st.survivors || 0) / 2), ...parts].join('|');
 }
 
 function buildStatic(s, st) {
@@ -710,8 +1068,7 @@ function buildStatic(s, st) {
   cx.imageSmoothingEnabled = false;
   cx.clearRect(0, 0, W, H);
   paintStatic(makeP(cx, z, 0), {
-    b: st.buildings || {},
-    w: st.wonders || {},
+    u: getAllUnlockStates(st),
     lit: Math.ceil((st.survivors || 0) / 2),
   });
   s.staticLayer = c;
@@ -1143,31 +1500,54 @@ export function initTownCanvas(canvas, ctxObj) {
   };
   api = { ...ctxObj, state };
   // 只读调试钩子（供自动化 QA 与截图验收精确断言）
-  window.__v5TownDebug = () => ({
-    barricadeX: BARRICADE_X,
-    wireX: WIRE_X,
-    towerX: DEFENSE_TOWER_X,
-    guardMaxX: GUARD_MAX_X,
-    zombieMinX: ZOMBIE_MIN_X,
-    visibleRightX: state.zoom > 0 ? +(state.offset + state.width / state.zoom).toFixed(1) : TOWN_WIDTH,
-    offset: state.offset,
-    zoom: state.zoom,
-    width: state.width,
-    height: state.height,
-    guards: state.lastGuardsDebug.map(g => ({ ...g })),
-    zombies: state.lastZombiesDebug.map(z => ({ ...z })),
-    fxCounts: {
-      tracers: state.tracers.length,
-      totalTracersSpawned: state.totalTracersSpawned,
-      dmgTexts: state.dmgTexts.length,
-      totalDmgTextsSpawned: state.totalDmgTextsSpawned,
-      lootOrbs: state.lootOrbs.length,
-      totalLootOrbsSpawned: state.totalLootOrbsSpawned,
-      shellCasings: state.shellCasings.length,
-      hitFlashes: Object.keys(state.hitFlashes).length,
-      effects: state.effects.length,
-    },
-  });
+  window.__v5TownDebug = () => {
+    const st = api.getState();
+    const unlockMap = getAllUnlockStates(st);
+    const buildingsDebug = {};
+    for (const [id, info] of Object.entries(unlockMap)) {
+      buildingsDebug[id] = {
+        unlockState: info.state,
+        unlocked: info.unlocked,
+        visualTier: info.visualTier,
+        level: info.level,
+        tier: info.tier,
+      };
+    }
+    const visibleLabels = [...document.querySelectorAll('.b-label')]
+      .filter(el => !el.hidden && el.offsetParent !== null)
+      .map(el => ({
+        id: el.dataset.buildingLabel,
+        text: (el.querySelector('.b-label-title')?.textContent || '').trim(),
+        unbuilt: el.classList.contains('is-unbuilt'),
+      }));
+    return {
+      barricadeX: BARRICADE_X,
+      wireX: WIRE_X,
+      towerX: DEFENSE_TOWER_X,
+      guardMaxX: GUARD_MAX_X,
+      zombieMinX: ZOMBIE_MIN_X,
+      visibleRightX: state.zoom > 0 ? +(state.offset + state.width / state.zoom).toFixed(1) : TOWN_WIDTH,
+      offset: state.offset,
+      zoom: state.zoom,
+      width: state.width,
+      height: state.height,
+      buildings: buildingsDebug,
+      visibleLabels,
+      guards: state.lastGuardsDebug.map(g => ({ ...g })),
+      zombies: state.lastZombiesDebug.map(z => ({ ...z })),
+      fxCounts: {
+        tracers: state.tracers.length,
+        totalTracersSpawned: state.totalTracersSpawned,
+        dmgTexts: state.dmgTexts.length,
+        totalDmgTextsSpawned: state.totalDmgTextsSpawned,
+        lootOrbs: state.lootOrbs.length,
+        totalLootOrbsSpawned: state.totalLootOrbsSpawned,
+        shellCasings: state.shellCasings.length,
+        hitFlashes: Object.keys(state.hitFlashes).length,
+        effects: state.effects.length,
+      },
+    };
+  };
   const resize = () => {
     const r = canvas.getBoundingClientRect();
     state.width = r.width;
@@ -1262,7 +1642,12 @@ function screenToWorld(s, e) {
   return { x: s.offset + (e.clientX - r.left) / s.zoom, y: (e.clientY - r.top) / s.zoom };
 }
 function findBuildingAt(p) {
-  const site = Object.values(BUILDING_SITES).find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
+  const st = api?.getState?.();
+  const site = Object.values(BUILDING_SITES).find(b => {
+    if (!(p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h)) return false;
+    if (st && getBuildingUnlockState(st, b.id).state === 'locked') return false;
+    return true;
+  });
   if (site) return site.id;
   // 集装箱营房（地面主区域）
   if (p.x >= 466 && p.x <= 594 && p.y >= 102 && p.y <= BUILDING_BASE_Y) return 'barracks';
@@ -1296,14 +1681,24 @@ export function getTownDebug(s = api?.state) {
 export function addTownUpgrade(id, lv) {
   const s = api?.state, site = BUILDING_SITES[id];
   if (!s || !site) return;
-  for (let i = 0; i < 16; i++) {
+  const cx = site.x + site.w / 2;
+  const baseY = site.y + site.h;
+  // v5.5 暖黄焊接火花 + 扬尘微粒 + 0.35s 升起落成动效
+  for (let i = 0; i < 18; i++) {
     s.effects.push({
-      type: 'spark', x: site.x + site.w / 2, y: site.y + 20,
-      vx: Math.cos(i / 16 * Math.PI * 2) * (18 + Math.random() * 40),
-      vy: -28 - Math.random() * 64, life: 0.7 + Math.random() * 0.4,
+      type: 'spark', x: cx + (Math.random() - 0.5) * site.w * 0.6, y: baseY - 10 - Math.random() * 14,
+      vx: Math.cos(i / 18 * Math.PI * 2) * (18 + Math.random() * 42),
+      vy: -26 - Math.random() * 64, life: 0.65 + Math.random() * 0.35,
     });
   }
-  s.effects.push({ type: 'text', x: site.x + site.w / 2, y: site.y, text: `▲ Lv.${lv}`, life: 1.4 });
+  for (let i = 0; i < 10; i++) {
+    s.effects.push({
+      type: 'dust', x: cx + (Math.random() - 0.5) * site.w * 0.7, y: baseY - 2,
+      vx: (Math.random() - 0.5) * 32, vy: -8 - Math.random() * 16, life: 0.5 + Math.random() * 0.3,
+    });
+  }
+  s.effects.push({ type: 'risePulse', x: site.x, y: baseY, w: site.w, h: Math.min(48, site.h), life: 0.35, maxLife: 0.35 });
+  s.effects.push({ type: 'text', x: cx, y: Math.max(16, baseY - 28), text: lv ? `▲ Lv.${lv}` : '▲ 已落成', life: 1.4 });
 }
 export function setTownSelection(id) { if (api) api.state.selected = id || null; }
 export function setTownDefenseFocus() {
@@ -1358,12 +1753,13 @@ function draw(s, api) {
   ctx.drawImage(s.staticLayer, -off, 0);
   const P = makeP(ctx, z, s.offset);
 
-  /* 动态景物：作物、烟雾、焊花、油桶营火、雷达、信标灯 */
-  crops(P, t);
+  /* 动态景物：仅在已建造状态下绘制作物、烟雾、焊花、油桶营火、雷达、信标灯 */
+  const uAll = getAllUnlockStates(st);
+  if (uAll.greenhouse?.state === 'built') crops(P, t);
   smoke(P, s.chimneys || [], t);
 
-  // 铁皮工坊间歇性焊花
-  if (Math.sin(t * 2.2) > 0.25) {
+  // 铁皮工坊间歇性焊花（仅 Lv.4+ 加固及以上或已建工坊）
+  if (uAll.scrapyard?.state === 'built' && uAll.scrapyard.visualTier >= 2 && Math.sin(t * 2.2) > 0.25) {
     for (let i = 0; i < 3; i++) {
       const p = (t * 3.1 + i * 0.33) % 1;
       P(Math.round(426 + Math.cos(i * 2.1 + t * 5) * 9 * p), Math.round(132 - p * 10), 2, 2, p < 0.5 ? '#fff0a8' : '#e09f3e');
@@ -1372,16 +1768,16 @@ function draw(s, api) {
   // 营房前油桶营火
   flame(P, 527, BUILDING_BASE_Y - 8, 6, 8 + Math.round(Math.sin(t * 9) * 2));
 
-  // 科研站旋转雷达
-  {
+  // 科研站旋转雷达（仅 Tier 2+）
+  if (uAll.research?.state === 'built' && uAll.research.visualTier >= 2) {
     const sweep = Math.sin(t * 1.4) * 4;
     P(754, BUILDING_BASE_Y - 58, 2, 8, '#69727a');
     P(Math.round(750 + sweep), BUILDING_BASE_Y - 62, 10, 3, '#8d99a4');
   }
-  // 废土工业信号塔旋转雷达与闪烁红信标
-  {
-    const lv = st.wonders?.orbital_beacon || 0;
-    const top = 104 - Math.min(88, 66 + lv * 8);
+  // 废土工业信号塔旋转雷达与闪烁红信标（仅 4 阶及以上）
+  if (uAll.orbital_beacon?.state === 'built' && uAll.orbital_beacon.visualTier >= 4) {
+    const h = Math.min(92, 24 + uAll.orbital_beacon.visualTier * 14);
+    const top = 104 - h;
     const rx = Math.round(Math.sin(t * 1.8) * 6);
     P(1024 - Math.abs(rx), top + 5, Math.abs(rx) * 2 + 2, 2, '#9ba4ad');
     const blink = Math.floor(t * 2.2) % 2 === 0;
@@ -1550,10 +1946,11 @@ function draw(s, api) {
       s.nextTurretAt = t + (h?.active ? 0.19 : 0.34);
     }
     // 哨塔高架机炮压制
+    const defRoofY = (uAll.defense?.visualTier || 1) <= 1 ? BUILDING_BASE_Y - 47 : ((uAll.defense?.visualTier || 1) === 2 ? 62 : 48);
     if (t >= s.nextTowerAt) {
       const tgt = liveTargets[Math.min(liveTargets.length - 1, Math.random() < 0.5 ? 0 : 1)];
       s.muzzleTimers.tower = 0.11;
-      fireTracer(DEFENSE_TOWER_X + 35, 46, tgt, '#fff0b3', true);
+      fireTracer(DEFENSE_TOWER_X + 35, defRoofY - 2, tgt, '#fff0b3', true);
       s.nextTowerAt = t + (h?.active ? 0.42 : 0.72);
     }
     // 周期性击杀微光掉落飞回演出（保证挂机“刷怪→收货”爽感不断档）
@@ -1583,7 +1980,8 @@ function draw(s, api) {
     // 轻微沙袋受击尘土闪边
     P(BARRICADE_X + 8 + shakeX, 148, 2, 46, 'rgba(235, 196, 128, 0.32)');
   }
-  drawTowerGunner(P, s.muzzleTimers.tower > 0);
+  const defenseRoofY = (uAll.defense?.visualTier || 1) <= 1 ? BUILDING_BASE_Y - 47 : ((uAll.defense?.visualTier || 1) === 2 ? 62 : 48);
+  drawTowerGunner(P, s.muzzleTimers.tower > 0, defenseRoofY);
   drawAutoTurret(P, Math.round(s.turretRecoil), s.muzzleTimers.turret > 0, t);
 
   enemies.forEach((e, i) => {
@@ -1743,10 +2141,10 @@ function draw(s, api) {
     ctx.fillStyle = g;
     ctx.fillRect(gx - gr, gy - gr, gr * 2, gr * 2);
   }
-  // 探照灯扫射光锥（覆盖中右交火区）
-  {
+  // 探照灯扫射光锥（仅 Tier 2+ 钢构哨塔装有探照灯，覆盖中右交火区）
+  if ((uAll.defense?.visualTier || 1) >= 2) {
     const sx = Math.round((DEFENSE_TOWER_X + 38 - s.offset) * z);
-    const sy = Math.round(62 * z);
+    const sy = Math.round((defenseRoofY + 14) * z);
     const swing = Math.sin(t * 0.45) * 16;
     const g = ctx.createLinearGradient(sx, sy, sx + Math.round(230 * z), sy + Math.round(125 * z));
     g.addColorStop(0, 'rgba(248, 226, 156, 0.28)');
@@ -1765,6 +2163,16 @@ function draw(s, api) {
     if (e.type === 'spark') {
       e.x += e.vx * 0.016; e.y += e.vy * 0.016; e.vy += 120 * 0.016;
       P(e.x, e.y, 2, 2, e.life > 0.4 ? '#fff0b3' : '#e09f3e');
+    } else if (e.type === 'dust') {
+      e.x += e.vx * 0.016; e.y += e.vy * 0.016;
+      const a = Math.max(0, Math.min(0.45, e.life * 0.6));
+      P(e.x, e.y, 3, 2, `rgba(176, 162, 140, ${a.toFixed(2)})`);
+    } else if (e.type === 'risePulse') {
+      const p = 1 - Math.max(0, e.life / (e.maxLife || 0.35));
+      const a = Math.max(0, (1 - p) * 0.38);
+      const riseH = Math.round(e.h * (0.25 + p * 0.75));
+      P(e.x + 2, e.y - riseH, e.w - 4, riseH, `rgba(240, 200, 118, ${(a * 0.35).toFixed(2)})`);
+      P(e.x, e.y - riseH, e.w, 2, `rgba(255, 224, 140, ${a.toFixed(2)})`);
     } else if (e.type === 'text') {
       ctx.font = `bold ${Math.round(11 * z)}px "Microsoft YaHei",sans-serif`;
       ctx.textAlign = 'center';
