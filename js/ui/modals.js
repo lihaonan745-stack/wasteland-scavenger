@@ -37,8 +37,10 @@ function unlockPageScroll() {
   }
 }
 
-// v5.7 中英混用清零：展示文案里的英文阶段词统一换成中文「阶段 N」
-const zhText = s => String(s).replace(/Phase\s*(\d)/gi, '阶段 $1').replace(/PHASE\s*(\d)/g, '阶段 $1');
+// v5.8 中英混用清零：展示文案里的英文阶段词统一换成「营地时代 N（名称）」，与 18 步新手引导的「目标 N/18」彻底区分
+const ERA_NAMES = { 1: '荒野篝火', 2: '铁皮前哨', 3: '地下掩体', 4: '末日方舟' };
+const eraLabel = n => `营地时代 ${n}（${ERA_NAMES[n] || '未知时代'}）`;
+const zhText = s => String(s).replace(/PHASE\s*(\d)/gi, (_, n) => eraLabel(Number(n))).replace(/Phase\s*(\d)/gi, (_, n) => eraLabel(Number(n)));
 const TEXT_ATTRS = new Set(['title', 'aria-label', 'placeholder']);
 
 function h(tag, attrs = {}, ...children) {
@@ -452,9 +454,9 @@ export function showGuide() {
       '营地造资源 / 点科技 → 小队自动推图刷装备 → 营地变强再去推更高区域。',
       '离线也在挂机推进；食物 / 净水见底只会降效，绝不会饿死人。',
     ]),
-    block('② 4 阶段与人口扩编', 'people', [
-      'Phase 1 荒野篝火 → Phase 2 铁皮前哨（废料拆解场 Lv.4）→ Phase 3 地下掩体（零件加工厂 Lv.2）→ Phase 4 末日方舟（方舟奇观工程 Lv.1）。',
-      '基础 10 人；Phase 2 / 3 / 4 各 +4，建成巨型净水循环塔 +1、聚变能源矩阵 +1，满编 24 人。',
+    block('② 4 个营地时代与人口扩编', 'people', [
+      '营地时代 1（荒野篝火）→ 营地时代 2（铁皮前哨，废料拆解场 Lv.4）→ 营地时代 3（地下掩体，零件加工厂 Lv.2）→ 营地时代 4（末日方舟，方舟奇观工程 Lv.1）。',
+      '基础 10 人；营地时代 2 / 3 / 4 各 +4，建成巨型净水循环塔 +1、聚变能源矩阵 +1，满编 24 人。',
     ]),
     block('③ 战场集火补刀 · 血月大招', 'crosshair', [
       '点下方目标芯片集火、点舞台丧尸补刀、点降落空投箱领补给。',

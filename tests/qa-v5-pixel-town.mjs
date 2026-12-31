@@ -25,6 +25,7 @@ const SHOTS_V54 = path.join(ROOT, 'docs', 'v5.4-zombie-march');
 const SHOTS_V55 = path.join(ROOT, 'docs', 'v5.5-unlock');
 const SHOTS_V56 = path.join(ROOT, 'docs', 'v5.6-villagers');
 const SHOTS_V57 = path.join(ROOT, 'docs', 'v5.7-polish');
+const SHOTS_V58 = path.join(ROOT, 'docs', 'v5.8-details');
 fs.mkdirSync(SHOTS, { recursive: true });
 fs.mkdirSync(SHOTS_V52, { recursive: true });
 fs.mkdirSync(SHOTS_V53, { recursive: true });
@@ -32,6 +33,7 @@ fs.mkdirSync(SHOTS_V54, { recursive: true });
 fs.mkdirSync(SHOTS_V55, { recursive: true });
 fs.mkdirSync(SHOTS_V56, { recursive: true });
 fs.mkdirSync(SHOTS_V57, { recursive: true });
+fs.mkdirSync(SHOTS_V58, { recursive: true });
 
 let count = 0;
 function check(name, ok, detail = '') {
@@ -1762,8 +1764,226 @@ async function main() {
       cdp.errors.length === 0 && v56Labels.overlaps.length === 0 && v56Labels.count >= 10,
       JSON.stringify({ errors: cdp.errors, count: v56Labels.count, overlaps: v56Labels.overlaps }));
 
+
+    // ═══════════════ v5.8 复测 6 项细节精修 · 实机验收（全部按渲染后的屏幕空间包围盒判定） ═══════════════
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    await sleep(400);
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();
+      a.closeDrawer();a.closeBuildingBubble();a.setLabelsVisible(true,true);a.setMode('day');a.setZoom(1);a.setWatch(false);
+      a.advanceHorde(60);a.panTo(0);
+      Object.assign(s.buildings,{greenhouse:5,well:4,scrapyard:0,wind:0,partsFactory:0,research:0,tactical:0,ark:0});
+      s.wonders={water_tower:0,fusion_grid:0,orbital_beacon:0};
+      s.techs=[];s.survivors=7;s.jobs={farmer:3,water:2,scavenger:2,technician:0};
+      s.settings.autoAdvance=true;
+      s.resources={food:60000,water:60000,scrap:60000,power:0,parts:0,data:0,chips:0,dust:0};
+      a.refresh();})()`);
+    await sleep(600);
+
+    // 抽屉外框 / 右上 × 与全局顶部工具栏（.mode-capsule / .town-title）屏幕空间包围盒间距实测
+    const drawerClearExpr = `(()=>{
+      const box = el => { if(!el) return null; const cs=getComputedStyle(el); if(cs.display==='none'||cs.visibility==='hidden') return null; const r=el.getBoundingClientRect(); return r.width>0&&r.height>0?{l:r.left,t:r.top,r:r.right,b:r.bottom}:null; };
+      const sep = (a,b)=> a.b<=b.t ? b.t-a.b : (a.t>=b.b ? a.t-b.b : (a.r<=b.l ? b.l-a.r : (a.r>=b.r ? a.r-b.r : -1)));
+      const drawer = box(document.querySelector('.drawer'));
+      const close = box(document.querySelector('.drawer-close'));
+      const bars = [['.mode-capsule','mode-capsule'],['.town-title','town-title']].map(function(pair){const b=box(document.querySelector(pair[0]));return b?{name:pair[1],l:b.l,t:b.t,r:b.r,b:b.b}:null;}).filter(Boolean);
+      const strip = document.querySelector('.town-strip').getBoundingClientRect();
+      const rows = bars.map(function(b){ return {bar:b.name, drawerGap: drawer?+sep(drawer,b).toFixed(2):-1, closeGap: close?+sep(close,b).toFixed(2):-1}; });
+      return {
+        open: __WASTELAND__.getOpenDrawer(),
+        hasDrawer: !!drawer, hasClose: !!close,
+        rows: rows,
+        minGap: rows.length ? Math.min.apply(null, rows.map(function(r){return Math.min(r.drawerGap,r.closeGap);})) : -1,
+        intersects: rows.some(function(r){return r.drawerGap<0||r.closeGap<0;}),
+        clearOfStrip: drawer ? drawer.b <= strip.top : false,
+        drawerBottom: drawer ? +drawer.b.toFixed(2) : null,
+        stripTop: +strip.top.toFixed(2),
+      };
+    })()`;
+    const clearAt = async (w, h, dsf, mobile, drawers) => {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: dsf, mobile });
+      await sleep(420);
+      const out = [];
+      for (const d of drawers) {
+        await cdp.eval(`__WASTELAND__.openDrawer('${d}')`);
+        await sleep(280);
+        out.push(await cdp.eval(drawerClearExpr));
+      }
+      await cdp.eval(`__WASTELAND__.closeDrawer()`);
+      await sleep(150);
+      return out;
+    };
+    const FOUR = ['goals', 'build', 'combat', 'tech'];
+    const clearOk = rows => rows.every(r => r.hasDrawer && r.hasClose && r.intersects === false && r.minGap >= 8 && r.clearOfStrip === true);
+
+    const clear1280 = await clearAt(1280, 720, 1, false, FOUR);
+    check('v5.8 1280×720：目标/建造/战况/科技抽屉外框与右上 × 与顶部工具栏屏幕空间 0 交集（净间距 ≥8px）且抽屉底边不遮底边营地',
+      clearOk(clear1280), JSON.stringify(clear1280));
+
+    // 截图 1：1280×720 目标面板（× 与顶栏明显分离 + 真实转化比例 + 铁皮前哨解锁提示 + 左上「温室菜棚」）
+    await cdp.eval(`__WASTELAND__.openDrawer('goals')`);
+    await sleep(450);
+    // 1280×720 下抽屉正文可滚动：把「物资精炼转化」卡片滚进可视区，保证截图与真实点击都落在屏幕空间内
+    await cdp.eval(`document.querySelector('[data-convert-card="scrap"]').scrollIntoView({block:'center'})`);
+    await sleep(220);
+    const goalsPanel = await cdp.eval(`(()=>{
+      const body=document.querySelector('.drawer-body');
+      const t=body.innerText;
+      return {
+        text:t,
+        hasPhase:/Phase\\s*\\d/i.test(t),
+        hasEra2:t.includes('铁皮前哨') && t.includes('营地时代 2'),
+        refineRatio:/废料\\s*500\\s*→\\s*零件\\s*20/.test(t),
+        chipRatio:/食物\\s*2,000\\s*\\+\\s*净水\\s*2,000\\s*→\\s*芯片\\s*2/.test(t),
+        lockedNote:!!body.querySelector('[data-convert-lock="locked"]'),
+        navFarm:document.querySelector('.town-nav [data-pan="farm"]').textContent.trim(),
+        oldName:document.body.innerText.includes('温室农棚'),
+      };
+    })()`);
+    await shot(cdp, '01-drawer-close-clear-1280.png', SHOTS_V58);
+    // 未解锁时点「精炼 ×1」：toast 必须零英文且写明铁皮前哨条件
+    await cdp.click('[data-convert-card="scrap"] .btn');
+    await sleep(220);
+    const lockToast = await cdp.eval(`(()=>{const t=[...document.querySelectorAll('#toast-host .toast')].map(e=>e.textContent.trim()).join(' | ');return {text:t,hasPhase:/Phase\\s*\\d/i.test(t),hasEra2:t.includes('铁皮前哨')&&t.includes('营地时代 2'),ok:__WASTELAND__.getState().resources.parts};})()`);
+    check('v5.8 目标面板：零 Phase 英文、清晰标明「营地时代 2（铁皮前哨）」解锁条件，并展示真实转化比例（废料 500 → 零件 20 / 食物 2,000 + 净水 2,000 → 芯片 2）',
+      goalsPanel.hasPhase === false && goalsPanel.hasEra2 === true && goalsPanel.lockedNote === true
+      && goalsPanel.refineRatio === true && goalsPanel.chipRatio === true,
+      JSON.stringify({ hasPhase: goalsPanel.hasPhase, hasEra2: goalsPanel.hasEra2, refineRatio: goalsPanel.refineRatio, chipRatio: goalsPanel.chipRatio, lockedNote: goalsPanel.lockedNote }));
+    check('v5.8 未解锁时点「废料精炼」：toast 零英文 Phase 且写明「废料拆解场升至 Lv.4 进入「铁皮前哨」后开放」',
+      lockToast.hasPhase === false && lockToast.hasEra2 === true && lockToast.text.includes('废料拆解场升至 Lv.4'), lockToast.text);
+    check('v5.8 文案统一：左上场景快捷导航为「温室菜棚」，全界面零「温室农棚」',
+      goalsPanel.navFarm === '温室菜棚' && goalsPanel.oldName === false, JSON.stringify({ navFarm: goalsPanel.navFarm, oldName: goalsPanel.oldName }));
+    await cdp.eval(`__WASTELAND__.closeDrawer()`);
+
+    const clear1440 = await clearAt(1440, 900, 1, false, FOUR);
+    check('v5.8 1440×900：目标/建造/战况/科技抽屉外框与右上 × 与顶部工具栏屏幕空间 0 交集（净间距 ≥8px）且抽屉底边不遮底边营地',
+      clearOk(clear1440), JSON.stringify(clear1440));
+
+    const clear1366 = await clearAt(1366, 768, 1, false, FOUR);
+    const clear1920 = await clearAt(1920, 1080, 1, false, FOUR);
+    const clear390 = await clearAt(390, 844, 2, true, FOUR);
+    check('v5.8 1366×768 / 1920×1080 / 390×844：抽屉外框与 × 与顶部工具栏同样屏幕空间 0 交集（净间距 ≥8px）且不遮底边营地',
+      clearOk(clear1366) && clearOk(clear1920) && clearOk(clear390),
+      JSON.stringify({ m1366: clear1366.map(r => r.minGap), m1920: clear1920.map(r => r.minGap), m390: clear390.map(r => r.minGap) }));
+
+    // ── 一键均衡奇数人口零漏人 ──
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(420);
+    await cdp.click('#btn-workforce');
+    await sleep(300);
+    const balanceExpr = `(()=>{const s=__WASTELAND__.getState();const sum=Object.values(s.jobs).reduce(function(a,b){return a+(b||0);},0);return {surv:s.survivors,sum:sum,idle:s.survivors-sum,jobs:Object.assign({},s.jobs),head:(document.querySelector('.drawer-body .row strong')?.textContent||'').trim()};})()`;
+    const balanceAt = async pop => {
+      await cdp.eval(`__WASTELAND__.setPopulation(${pop})`);
+      await sleep(160);
+      await cdp.click('[data-action="manual-balance"]');
+      await sleep(220);
+      return await cdp.eval(balanceExpr);
+    };
+    const bal5 = await balanceAt(5);
+    check('v5.8 人口 5 点「一键均衡」：已分配总和严格等于总人口、闲置 0（零漏人）',
+      bal5.surv === 5 && bal5.sum === 5 && bal5.idle === 0 && bal5.head.includes('闲置 0'), JSON.stringify(bal5));
+    const bal7 = await balanceAt(7);
+    check('v5.8 人口 7 点「一键均衡」：已分配总和严格等于总人口、闲置 0（零漏人）',
+      bal7.surv === 7 && bal7.sum === 7 && bal7.idle === 0 && bal7.head.includes('闲置 0'), JSON.stringify(bal7));
+    // 截图 3：1440×900 人口 7/10 一键均衡后 7 人全分配、闲置 0
+    await shot(cdp, '03-workforce-balance-odd-pop.png', SHOTS_V58);
+    await cdp.eval(`__WASTELAND__.getState().buildings.scrapyard=4;__WASTELAND__.refresh()`);
+    await sleep(200);
+    const batch = [];
+    for (const pop of [4, 9, 10, 11]) batch.push(await balanceAt(pop));
+    check('v5.8 人口 4 / 9 / 10 / 11 点「一键均衡」：总分配数恒等于总人口、闲置恒为 0、永不超人口',
+      batch.every(r => r.sum === r.surv && r.idle === 0 && r.sum <= r.surv), JSON.stringify(batch));
+    await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.buildings.scrapyard=0;s.survivors=7;s.jobs={farmer:3,water:2,scavenger:2,technician:0};__WASTELAND__.refresh();})()`);
+    await cdp.click('.drawer-close');
+    await sleep(200);
+
+    // ── 科技卡文案消歧（截图 4）──
+    await cdp.click('#btn-tech');
+    await sleep(350);
+    const techCopy = await cdp.eval(`(()=>{const c=document.querySelector('[data-tech-card="auto_balance"]');return {name:(c?.querySelector('h3')?.textContent||'').trim(),desc:(c?.querySelector('p')?.textContent||'').trim()};})()`);
+    check('v5.8 科技卡「自动均衡人力」说明清晰区分手动与自动（招募/失衡时自动动态调配 · 默认已支持手动一键均衡）',
+      techCopy.name.includes('自动均衡人力') && techCopy.desc.includes('手动一键均衡') && techCopy.desc.includes('自动'), JSON.stringify(techCopy));
+    await shot(cdp, '04-tech-auto-balance-copy.png', SHOTS_V58);
+    await cdp.click('.drawer-close');
+    await sleep(200);
+
+    // ── 血月：面板冷却同步 + 血月进行中禁用 + 左侧单倒计时徽章 + 未解锁自动推进未勾选（截图 2）──
+    await cdp.eval(`__WASTELAND__.action('startHorde')`);
+    await sleep(350);
+    await cdp.eval(`__WASTELAND__.action('useMolotov');__WASTELAND__.action('useFlare')`);
+    await sleep(200);
+    await cdp.click('#btn-combat');
+    await sleep(750);
+    const panelExpr = `(()=>{
+      const body=document.querySelector('.drawer-body');
+      const skill=k=>body.querySelector('[data-panel-skill="'+k+'"]');
+      const hordeBtn=body.querySelector('[data-horde-btn]');
+      const adv=body.querySelector('[data-auto-advance]');
+      const hint=body.querySelector('[data-auto-advance-hint]');
+      const badges=['#horde-banner','#moon-pill'].map(function(sel){
+        const el=document.querySelector(sel); if(!el) return null;
+        const cs=getComputedStyle(el); const r=el.getBoundingClientRect();
+        const visible = !el.hidden && cs.display!=='none' && cs.visibility!=='hidden' && +cs.opacity>0.01 && r.width>0 && r.height>0;
+        return {sel:sel,visible:visible,text:el.textContent.trim(),tone:el.dataset.tone||''};
+      }).filter(Boolean);
+      const num=s=>{const m=String(s||'').match(/(\\d+)s/);return m?Number(m[1]):0;};
+      return {
+        molotov:{text:skill('useMolotov')?.textContent.trim()||'',disabled:!!skill('useMolotov')?.disabled},
+        flare:{text:skill('useFlare')?.textContent.trim()||'',disabled:!!skill('useFlare')?.disabled},
+        hordeBtn:{text:hordeBtn?.textContent.trim()||'',disabled:!!hordeBtn?.disabled,cls:hordeBtn?.className||''},
+        adv:{checked:!!adv?.checked,disabled:!!adv?.disabled,hint:hint?.textContent.trim()||''},
+        badges:badges,
+        visibleBadges:badges.filter(function(b){return b.visible;}),
+        dsb:{molotov:document.getElementById('dsb-molotov-cd')?.textContent||'',flare:document.getElementById('dsb-flare-cd')?.textContent||''},
+        dsbMolotovNum:num(document.getElementById('dsb-molotov-cd')?.textContent),
+        dsbFlareNum:num(document.getElementById('dsb-flare-cd')?.textContent),
+        panelMolotovNum:num(skill('useMolotov')?.textContent),
+        panelFlareNum:num(skill('useFlare')?.textContent),
+        hordeActive:__WASTELAND__.getHorde().active,
+      };
+    })()`;
+    const panel = await cdp.eval(panelExpr);
+    check('v5.8 血月进行中「战况与血月」面板：燃烧瓶 / 照明弹按钮显示实时冷却秒数并置灰禁用，且与右下角防线快捷栏秒数同步',
+      panel.hordeActive === true
+      && /燃烧瓶\s*\(\d+s\)/.test(panel.molotov.text) && panel.molotov.disabled === true
+      && /照明弹\s*\(\d+s\)/.test(panel.flare.text) && panel.flare.disabled === true
+      && panel.panelMolotovNum > 0 && panel.panelMolotovNum === panel.dsbMolotovNum
+      && panel.panelFlareNum > 0 && panel.panelFlareNum === panel.dsbFlareNum,
+      JSON.stringify({ molotov: panel.molotov, flare: panel.flare, dsb: panel.dsb }));
+    check('v5.8 血月进行中：面板「血月进行中」按钮 disabled + 暗红进行中样式（去掉高亮主按钮外观），左侧血月倒计时徽章仅 1 个',
+      panel.hordeBtn.disabled === true && /血月进行中/.test(panel.hordeBtn.text) && panel.hordeBtn.cls.includes('is-running') && !panel.hordeBtn.cls.includes('primary')
+      && panel.visibleBadges.length === 1 && panel.visibleBadges[0].sel === '#moon-pill' && panel.visibleBadges[0].tone === 'active',
+      JSON.stringify({ hordeBtn: panel.hordeBtn, visibleBadges: panel.visibleBadges }));
+    check('v5.8 未研究「自动推进」科技时：复选框 checked=false + disabled=true，并旁注「需研究科技「自动推进」解锁」',
+      panel.adv.checked === false && panel.adv.disabled === true && panel.adv.hint.includes('需研究科技「自动推进」解锁'),
+      JSON.stringify(panel.adv));
+    await shot(cdp, '02-bloodmoon-combat-panel.png', SHOTS_V58);
+    // 研究科技后：按真实设置反映勾选态并允许切换
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();s.techs=[...new Set([...(s.techs||[]),'auto_advance'])];s.settings.autoAdvance=true;a.refresh();})()`);
+    await sleep(750);
+    const advOn = await cdp.eval(`(()=>{const i=document.querySelector('[data-auto-advance]');return {checked:!!i?.checked,disabled:!!i?.disabled};})()`);
+    await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.settings.autoAdvance=false;__WASTELAND__.refresh();})()`);
+    await sleep(750);
+    const advOff = await cdp.eval(`(()=>{const i=document.querySelector('[data-auto-advance]');return {checked:!!i?.checked,disabled:!!i?.disabled};})()`);
+    check('v5.8 研究「自动推进」后：复选框解除禁用并按真实设置反映勾选态（true→已勾选 / false→未勾选）',
+      advOn.checked === true && advOn.disabled === false && advOff.checked === false && advOff.disabled === false,
+      JSON.stringify({ advOn, advOff }));
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();
+      s.techs=(s.techs||[]).filter(function(t){return t!=='auto_advance';});
+      a.advanceHorde(60);a.closeDrawer();a.panTo(0);
+      Object.assign(s.buildings,{greenhouse:5,well:4,scrapyard:5,wind:3,partsFactory:3,research:2,tactical:2,ark:2});
+      s.wonders={water_tower:2,fusion_grid:1,orbital_beacon:1};
+      s.survivors=12;s.jobs={farmer:4,water:2,scavenger:3,technician:2};
+      a.refresh();})()`);
+    await sleep(1400);
+
+    // v5.8 收尾：全程 0 console.error / pageerror / 404 + 建筑铭牌 0 重叠
+    const v58Labels = await cdp.eval(auditLabelsExpr);
+    check('v5.8 全程 0 console.error / pageerror / 404 且建筑铭牌 0 重叠',
+      cdp.errors.length === 0 && v58Labels.overlaps.length === 0 && v58Labels.count >= 10,
+      JSON.stringify({ errors: cdp.errors, count: v58Labels.count, overlaps: v58Labels.overlaps }));
+
     check('全程零 JS 错误 / console.error / 404', cdp.errors.length === 0, cdp.errors.join(' | '));
-    console.log(`\n════════════════════════════════════════\n  v5.7 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS_V56}\n  v5.7 截图：${SHOTS_V57}\n════════════════════════════════════════`);
+    console.log(`\n════════════════════════════════════════\n  v5.8 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS_V56}\n  v5.7 截图：${SHOTS_V57}\n  v5.8 截图：${SHOTS_V58}\n════════════════════════════════════════`);
   } finally {
     try { cdp?.ws?.close(); } catch {}
     try { child.kill(); } catch {}

@@ -283,6 +283,8 @@ body.horde-active .town-nav { visibility: hidden; }
 }
 .moon-pill[data-tone="ready"] { color: #ffe3a8; border-color: rgba(224, 159, 62, 0.72); background: rgba(66, 48, 22, 0.72); }
 .moon-pill[data-tone="active"] { color: #f7d7d2; border-color: #d65a4f; background: rgba(88, 24, 24, 0.92); }
+/* v5.8：血月进行中把防线百分比并入同一条状态条（伪元素不进 textContent） */
+.moon-pill[data-tone="active"]::after { content: attr(data-defense); }
 
 /* ── v5.7 电力为 0 轻提示 ── */
 .power-tip {
@@ -706,10 +708,11 @@ body[data-labels="false"] .building-labels {
 .drawer {
   position: absolute;
   left: 50%;
-  top: 16px;
+  /* v5.8：安全顶距由 JS 按顶部工具栏实测包围盒写入 --drawer-top，抽屉外框与 × 与顶栏屏幕空间零交集（净间距 ≥ 8px） */
+  top: var(--drawer-top, 64px);
   translate: -50% 0;
   width: min(940px, calc(100% - 36px));
-  max-height: calc(100% - 24px);
+  max-height: max(160px, calc(100% - var(--drawer-top, 64px) - 12px));
   display: flex;
   flex-direction: column;
   pointer-events: auto;
@@ -861,6 +864,14 @@ body[data-labels="false"] .building-labels {
 .btn.on { background: rgba(224, 159, 62, 0.2); border-color: var(--amber); color: var(--amber); }
 .btn:disabled { opacity: 0.42; cursor: not-allowed; }
 .btn.is-off { opacity: 0.45; cursor: not-allowed; border-style: dashed; }
+/* v5.8：面板内技能冷却中置灰禁用 / 血月进行中暗红禁用态（去掉高亮主按钮外观） */
+.btn:disabled { cursor: not-allowed; }
+.btn.is-cooling { opacity: 0.5; background: var(--bg-elev); border-color: var(--line); color: var(--muted); }
+.btn.is-running { background: rgba(88, 24, 24, 0.78); border-color: #8a3731; color: #f0c3bd; }
+.btn.is-running:hover:not(:disabled) { border-color: #8a3731; }
+.row label.is-locked { color: var(--muted); }
+.hint.ratio-line { color: #f3c677; font-weight: 600; }
+.hint.lock-line { color: #e6a39b; }
 .mini-btn { width: 28px; height: 27px; min-width: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 /* v5.7 装备 / 操作按钮：合理最小宽度，窄屏自动换行或上下堆叠，绝不竖排 */
 .member-card .btn { min-width: 76px; }
@@ -1032,7 +1043,7 @@ body[data-mode="full"] { --strip: calc(100dvh - 46px); }
 body[data-zoom="1.5"]:not([data-mode="full"]) { --strip: 480px; }
 body[data-mode="full"] .town-title { top: 10px; left: 18px; }
 body[data-mode="full"] .mode-capsule { top: 6px; }
-body[data-mode="full"] .drawer { max-height: calc(100% - 14px); }
+body[data-mode="full"] .drawer { max-height: max(160px, calc(100% - var(--drawer-top, 64px) - 12px)); }
 body.horde-active .sky { background: linear-gradient(180deg, #1b1114 0%, #34181c 50%, #4d1f20 75%, #1c1213 100%); }
 body.horde-active .sky-haze { background: radial-gradient(70% 90% at 72% 100%, rgba(214, 70, 60, 0.28) 0%, transparent 100%); }
 
@@ -1284,7 +1295,7 @@ body.horde-active .sky-haze { background: radial-gradient(70% 90% at 72% 100%, r
   .dsb-ico { font-size: 11px; }
   .right-signs .hud-btn span:nth-child(2) { display: none; }
   .right-signs .hud-btn { padding: 0 8px; }
-  .drawer { top: 10px; width: calc(100% - 16px); max-height: calc(100% - 16px); }
+  .drawer { width: calc(100% - 16px); }
   .drawer-head { padding: 9px 12px; }
   .drawer-head h2 { font-size: 13.5px; }
   .drawer-body { padding: 10px 12px; }

@@ -1,6 +1,6 @@
 // v5.0 入口：原 engine/save/offline/combat/horde/heroics 完整复用，新增纯视觉 town-sim。
 import { SAVE_KEY, createInitialState, cloneState, JOBS, getMaxSurvivors } from './engine/state.js';
-import { buyBuilding, addJobCount, autoBalanceJobs, computeBalancedJobs, setJobCount, totalAssigned, idleSurvivors, recruitSurvivor, setCampMode, buyWonder, refineScrap, convertSupplyToChips, setConverterAuto, addResource, getMods, hasAuto } from './engine/economy.js';
+import { buyBuilding, addJobCount, autoBalanceJobs, computeBalancedJobs, setJobCount, totalAssigned, idleSurvivors, recruitSurvivor, setCampMode, buyWonder, refineScrap, convertSupplyToChips, setConverterAuto, addResource, getMods, hasAuto, getPhase } from './engine/economy.js';
 import { tick, advanceState, researchTech, checkPrestige, calcDustGain, prestige, buyTalent, buyArkCore, setRadioProtocol } from './engine/game.js';
 import { selectZone, selectFloor, changeClass, syncSquad, ensureHp, tapZombie, claimAirdrop, tickAirdrop, spawnAirdrop, getAirdropView, setFocusEnemyIndex, getFocusEnemyIndex as currentFocusEnemyIndex } from './engine/combat.js';
 import { equipBest, equipItem, dismantleItem, itemName } from './engine/loot.js';
@@ -10,7 +10,7 @@ import { loadGame, saveGame, createWebStorage } from './engine/save.js';
 import { getHordeView, tickHorde, startHorde, useMolotov, useFlare } from './engine/horde.js';
 import { getHeroicsView, tickHeroics, fireUltimate, setHeroRage } from './engine/heroics.js';
 import { GOALS } from './config/goals.js';
-import { BUILDING_MAP } from './config/buildings.js';
+import { BUILDING_MAP, PHASE2_SCRAPYARD_LEVEL } from './config/buildings.js';
 import { RESOURCES } from './config/resources.js';
 import { createTownSim, getTownSimDebug } from './engine/town-sim.js';
 import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, triggerTownUltFx, setTownDefenseFocus, BUILDING_SITES } from './ui/town-canvas.js';
@@ -22,7 +22,15 @@ import { initAudio, setSoundEnabled, resumeAudio, suspendAudio, sfx } from './ui
 let state, storage, town, loadResult, booted = false, audioUnlocked = false, hiddenAt = 0, lastFrame = performance.now(), lastSaveAt = Date.now(), lastUiAt = 0, lastBossKey = '', lastAirdrop = false;
 let toastHost;
 const nowPerf = () => performance.now();
-function toast(msg, cls = '') { const el = document.createElement('div'); el.className = `toast ${cls}`; el.textContent = msg; toastHost.append(el); while (toastHost.children.length > 4) toastHost.firstChild.remove(); setTimeout(() => el.remove(), 2400); }
+// v5.8：引擎返回的英文阶段词（Phase N）在展示层统一换成「营地时代 N（名称）」，并写明真实解锁条件
+const ERA_NAMES = { 1: '荒野篝火', 2: '铁皮前哨', 3: '地下掩体', 4: '末日方舟' };
+const eraLabel = n => `营地时代 ${n}（${ERA_NAMES[n] || '未知时代'}）`;
+function zhReason(msg) {
+  const s = String(msg ?? '');
+  if (/Phase\s*2\s*解锁物资精炼转化/i.test(s)) return `${eraLabel(2)}解锁物资精炼转化 · 废料拆解场升至 Lv.${PHASE2_SCRAPYARD_LEVEL} 进入「${ERA_NAMES[2]}」后开放`;
+  return s.replace(/PHASE\s*(\d)/gi, (_, n) => eraLabel(Number(n))).replace(/Phase\s*(\d)/gi, (_, n) => eraLabel(Number(n)));
+}
+function toast(msg, cls = '') { const el = document.createElement('div'); el.className = `toast ${cls}`; el.textContent = zhReason(msg); toastHost.append(el); while (toastHost.children.length > 4) toastHost.firstChild.remove(); setTimeout(() => el.remove(), 2400); }
 function saveNow() { if (!state || !storage) return false; try { state.lastTick = Date.now(); return saveGame(state, storage, Date.now()); } catch { return false; } }
 function settleOffline(sec) { if (!(sec > 1)) return null; return simulateOffline(state, Math.min(sec, 30 * 24 * 3600)); }
 function scheduleReminders() { const bridge = window.AndroidBridge; if (!bridge?.schedule || !state) return; try { const chk = checkPrestige(state); bridge.schedule(1, chk.eligible ? '☄️ 大迁徙就绪' : '', chk.eligible ? `方舟已备好火种，可获得 ${calcDustGain(state)} 枚辐尘核心` : '', chk.eligible ? 5 : 0); bridge.schedule(2, state.events.inbox.length ? '📻 无线电有新电报' : '', state.events.inbox.length ? `收件箱有 ${state.events.inbox.length} 条未读电报` : '', state.events.inbox.length ? 10 : 0); bridge.schedule(3, '🌙 离线补给站', `离线上限 ${getMods(state).offlineCapHours} 小时`, 3600); } catch { /* bridge 不影响游戏 */ } }
@@ -55,12 +63,23 @@ function action(name, payload = {}) {
     }
     case 'jobDelta': r = { ok: true, changed: addJobCount(state, payload.job, payload.delta) }; break;
     case 'autoBalance': r = autoBalanceJobs(state); if (!r.ok) toast(r.reason, 'bad'); break;
-    // v5.7 手动一键均衡：不需要科技，按当前资源需求做一次基础均衡（UI 层只调用合法的岗位分配动作）
+    // v5.8 手动一键均衡：基础名额取自引擎 computeBalancedJobs 的比例取整结果，再把全部余数 100% 分配完（闲置必须归零）。
+    // 全程只用合法引擎动作 setJobCount：先整体清零再逐岗落位，避免顺序落位被「其它岗位仍占着人」夹掉而漏人。
     case 'manualBalance': {
-      const target = computeBalancedJobs(state);
-      for (const j of JOBS) setJobCount(state, j, target[j] || 0);
-      r = { ok: true, jobs: { ...state.jobs } };
-      toast(`已按当前资源需求均衡分配：农夫 ${state.jobs.farmer} · 取水 ${state.jobs.water} · 拾荒 ${state.jobs.scavenger} · 技术 ${state.jobs.technician}`, 'ok');
+      const pop = Math.max(0, Math.floor(Number(state.survivors) || 0));
+      const base = computeBalancedJobs(state);
+      const jobs = {};
+      let sum = 0;
+      for (const j of JOBS) { const v = Math.max(0, Math.floor(Number(base[j]) || 0)); jobs[j] = v; sum += v; }
+      if (sum > pop) for (const j of ['technician', 'scavenger', 'water', 'farmer']) while (sum > pop && jobs[j] > 0) { jobs[j]--; sum--; }
+      // 余数按岗位紧缺度优先级补足：拾荒 → 农夫（食物）→ 取水（净水）→ 技术员（营地时代 2 起才有产出）
+      const order = getPhase(state) >= 2 ? ['scavenger', 'farmer', 'water', 'technician'] : ['scavenger', 'farmer', 'water'];
+      let rest = pop - sum, guard = 0;
+      while (rest > 0 && guard++ < 10000) { for (const j of order) { if (rest <= 0) break; jobs[j]++; rest--; } }
+      for (const j of JOBS) setJobCount(state, j, 0);
+      for (const j of JOBS) setJobCount(state, j, jobs[j]);
+      r = { ok: true, jobs: { ...state.jobs }, idle: idleSurvivors(state) };
+      toast(`已按当前资源需求均衡分配：农夫 ${state.jobs.farmer} · 取水 ${state.jobs.water} · 拾荒 ${state.jobs.scavenger} · 技术 ${state.jobs.technician} · 闲置 ${idleSurvivors(state)}`, 'ok');
       break;
     }
     case 'recruitSurvivor': r = recruitSurvivor(state); toast(r.ok ? `📻 新幸存者加入：人口 ${r.survivors}/${r.max}` : r.reason, r.ok ? 'ok' : 'bad'); break;
@@ -74,7 +93,7 @@ function action(name, payload = {}) {
       state.goals.done[g.id] = true;
       state.goals.current++;
       sfx('good');
-      toast(`阶段 ${state.goals.current}/${GOALS.length} 完成：+${g.reward.amount} ${RESOURCES[g.reward.key].name}`, 'gold');
+      toast(`目标 ${state.goals.current}/${GOALS.length} 完成：+${g.reward.amount} ${RESOURCES[g.reward.key].name}`, 'gold');
       r = { ok: true, claimed: g.id, next: state.goals.current };
       break;
     }
@@ -162,7 +181,7 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); saveNow(); suspendAudio(); } else { resumeAudio(); lastFrame = nowPerf(); const away = hiddenAt ? (Date.now() - hiddenAt) / 1000 : 0; hiddenAt = 0; if (away > 5) { const rep = settleOffline(away); saveNow(); refresh(); if (rep) showOfflineReport(rep, saveNow); } } });
   window.addEventListener('beforeunload', saveNow); window.addEventListener('pagehide', saveNow); window.addEventListener('blur', saveNow);
   window.__WASTELAND__ = {
-    version: '5.7.0', storageKey: SAVE_KEY, getState: () => state, saveNow, refresh, action,
+    version: '5.8.0', storageKey: SAVE_KEY, getState: () => state, saveNow, refresh, action,
     openDrawer, closeDrawer, getOpenDrawer, setMode, setTransparent, setLabelsVisible, getLabelsVisible, selectBuilding: openBuildingBubble, closeBuildingBubble: closeBubble,
     setZoom: v => { setZoomScale(v); return getZoomScale(); }, getZoom: () => getZoomScale(),
     setWatch: v => { setWatchMode(v); return getWatchMode(); }, getWatch: () => getWatchMode(),

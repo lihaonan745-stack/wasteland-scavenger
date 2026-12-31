@@ -1,5 +1,5 @@
 // v5 管理抽屉：仅展示与分发 engine 动作，所有数值由原配置/公式给出。
-import { BUILDINGS } from '../config/buildings.js';
+import { BUILDINGS, PHASE2_SCRAPYARD_LEVEL, PHASE3_PARTS_FACTORY_LEVEL } from '../config/buildings.js';
 import { WONDERS } from '../config/wonders.js';
 import { TECHS, TECH_BRANCHES } from '../config/tech.js';
 import { ZONES } from '../config/zones.js';
@@ -7,7 +7,7 @@ import { RESOURCES } from '../config/resources.js';
 import { CLASSES, SLOTS, STAT_LABELS, itemScore, getItemStats } from '../config/gear.js';
 import { TALENTS } from '../config/prestige.js';
 import { JOBS, JOB_META, getMaxSurvivors } from '../engine/state.js';
-import { quoteBuilding, quoteWonder, idleSurvivors, getRates, getRecruitCost, getPhase, hasAuto, totalAssigned, addJobCount } from '../engine/economy.js';
+import { quoteBuilding, quoteWonder, idleSurvivors, getRates, getRecruitCost, getPhase, hasAuto, totalAssigned, addJobCount, SCRAP_REFINE_COST, SCRAP_REFINE_YIELD, CHIP_CONVERT_FOOD, CHIP_CONVERT_WATER, CHIP_CONVERT_YIELD } from '../engine/economy.js';
 import { getGoalView, GOAL_STATUS } from './goal-state.js';
 import { checkPrestige, calcDustGain, getTechTreeState, getArkCoreStateList, getTalentStateList } from '../engine/game.js';
 import { canChooseEvent } from '../engine/events.js';
@@ -16,6 +16,32 @@ import { getBuildingUnlockState } from './unlock-state.js';
 import { itemName } from '../engine/loot.js';
 
 const NAMES = { food: '食物', water: '净水', scrap: '废料', power: '电力', parts: '零件', data: '数据', chips: '芯片', dust: '辐尘' };
+// v5.8 营地时代文案：与 18 步新手引导的「目标 N/18」彻底区分，英文 Phase 在展示层全面清零。
+// 时代名称与解锁条件全部对齐 js/config/buildings.js 的 computePhase（PHASE2_SCRAPYARD_LEVEL / PHASE3_PARTS_FACTORY_LEVEL）。
+const ERA_NAMES = { 1: '荒野篝火', 2: '铁皮前哨', 3: '地下掩体', 4: '末日方舟' };
+const eraName = n => ERA_NAMES[n] || '未知时代';
+const eraLabel = n => `营地时代 ${n}（${eraName(n)}）`;
+const eraCondition = n => {
+  if (n === 2) return `废料拆解场升至 Lv.${PHASE2_SCRAPYARD_LEVEL} 进入「${eraName(2)}」后解锁`;
+  if (n === 3) return `在「${eraName(2)}」基础上建成零件加工厂 Lv.${PHASE3_PARTS_FACTORY_LEVEL} / 科研观测站 Lv.1 / 战术整备室 Lv.1 进入「${eraName(3)}」后解锁`;
+  if (n === 4) return `建成方舟奇观 Lv.1 进入「${eraName(4)}」后解锁`;
+  return '';
+};
+const eraUnlockText = n => `${eraLabel(n)}解锁 · ${eraCondition(n)}`;
+const fmtInt = n => Math.floor(Number(n) || 0).toLocaleString('zh-CN');
+// v5.8 真实兑换比例：数字 100% 取自 js/engine/economy.js 的常量（SCRAP_REFINE_COST/YIELD、CHIP_CONVERT_*），绝不手写
+const REFINE_RATIO = `每批：废料 ${fmtInt(SCRAP_REFINE_COST)} → 零件 ${fmtInt(SCRAP_REFINE_YIELD)}`;
+const CHIP_RATIO = `每批：食物 ${fmtInt(CHIP_CONVERT_FOOD)} + 净水 ${fmtInt(CHIP_CONVERT_WATER)} → 芯片 ${fmtInt(CHIP_CONVERT_YIELD)}`;
+// 岗位说明：engine/state.js 的 JOB_META.technician.desc 含英文阶段词（红线文件不可改），展示层改写为营地时代口径
+const JOB_DESC_CN = {
+  technician: `营地时代 2（铁皮前哨）起加工零件，营地时代 3（地下掩体）起解析科研数据。`,
+};
+const jobDesc = j => JOB_DESC_CN[j] || JOB_META[j].desc;
+// 科技卡文案消歧：不改 js/config/tech.js，仅展示层覆写「自动均衡人力」说明
+const TECH_DESC_CN = {
+  auto_balance: '招募新幸存者或资源失衡时自动动态调配岗位（默认已支持手动一键均衡）。',
+};
+const techDesc = t => TECH_DESC_CN[t.id] || t.desc;
 // v5.7 装备界面彻底中文化：槽位与词条一律走中文名，绝不漏出 weapon / armor / trinket / chip 等英文 key
 const SLOT_NAME_CN = { weapon: '武器', armor: '防具', trinket: '饰品', chip: '芯片' };
 function statTextCn(stats) {
@@ -184,8 +210,8 @@ const LABEL_ORDER = [
   'defense',
 ];
 
-// v5.7 中英混用清零：所有来自 config / engine 的展示文案统一把英文阶段词换成中文「阶段 N」
-const zhText = s => String(s).replace(/Phase\s*(\d)/gi, '阶段 $1').replace(/PHASE\s*(\d)/g, '阶段 $1');
+// v5.8 兜底：任何来自 config / engine 的残留英文阶段词一律换成「营地时代 N（名称）」，绝不退回含糊的「阶段 N」
+const zhText = s => String(s).replace(/PHASE\s*(\d)/gi, (_, n) => eraLabel(Number(n))).replace(/Phase\s*(\d)/gi, (_, n) => eraLabel(Number(n)));
 const TEXT_ATTRS = new Set(['title', 'aria-label', 'placeholder']);
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -334,7 +360,7 @@ function bind() {
     if (!e.target.closest('#building-bubble') && !e.target.closest('#town-canvas') && !e.target.closest('.b-label')) closeBubble();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawer(); closeBubble(); setHoveredBuilding(null); document.getElementById('resource-popover').hidden = true; } });
-  window.addEventListener('resize', () => { syncBuildingLabels(); positionBubble(); positionHoverTip(); });
+  window.addEventListener('resize', () => { syncDrawerSafeTop(); syncBuildingLabels(); positionBubble(); positionHoverTip(); });
   // v5.6 返修：视口变化后清掉小人名牌的钉住/悬停状态，避免名牌指向画面外的小人
   window.addEventListener('resize', () => { villagerPinInfo = null; villagerHoverInfo = null; villagerGreet = ''; syncVillagerTip(); });
 }
@@ -352,9 +378,29 @@ export function setLabelsVisible(v, persist = true) {
   if (labelsEnabled) syncBuildingLabels();
 }
 export function getLabelsVisible() { return labelsEnabled; }
-export function setMode(mode) { if (!['day', 'dusk', 'dark', 'full'].includes(mode)) return; document.body.dataset.mode = mode; document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode)); ctx.refreshCanvas(); }
+export function setMode(mode) { if (!['day', 'dusk', 'dark', 'full'].includes(mode)) return; document.body.dataset.mode = mode; document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode)); syncDrawerSafeTop(); ctx.refreshCanvas(); }
 export function setTransparent(v) { document.body.dataset.transparent = String(!!v); const b = document.getElementById('btn-transparent'); b.dataset.transparent = String(!!v); b.setAttribute('aria-pressed', String(!!v)); }
-export function openDrawer(name) { openName = name; lockedSectionExpanded = false; jobBlockReason = { job: null, text: '' }; lastDrawerSig = ''; document.body.classList.add('drawer-open'); const host = document.getElementById('drawer-host'); host.textContent = ''; const titles = { workforce: '人力与营地运转', goals: '目标与物资转化', combat: '战况与血月', build: '建造与奇观', tech: '科技与迁徙' }; const d = h('section', { class: 'drawer', 'data-drawer-panel': name, role: 'dialog', 'aria-modal': 'false', 'aria-label': titles[name] }); d.append(h('header', { class: 'drawer-head' }, h('h2', { text: titles[name] }), h('button', { class: 'drawer-close', type: 'button', 'aria-label': '关闭抽屉', onclick: closeDrawer }, '×')), h('div', { class: 'drawer-body' })); host.append(d); renderDrawer(true); }
+export function openDrawer(name) { openName = name; lockedSectionExpanded = false; jobBlockReason = { job: null, text: '' }; lastDrawerSig = ''; document.body.classList.add('drawer-open'); const host = document.getElementById('drawer-host'); host.textContent = ''; const titles = { workforce: '人力与营地运转', goals: '目标与物资转化', combat: '战况与血月', build: '建造与奇观', tech: '科技与迁徙' }; const d = h('section', { class: 'drawer', 'data-drawer-panel': name, role: 'dialog', 'aria-modal': 'false', 'aria-label': titles[name] }); d.append(h('header', { class: 'drawer-head' }, h('h2', { text: titles[name] }), h('button', { class: 'drawer-close', type: 'button', 'aria-label': '关闭抽屉', onclick: closeDrawer }, '×')), h('div', { class: 'drawer-body' })); host.append(d); syncDrawerSafeTop(); renderDrawer(true); }
+/* v5.8 抽屉安全顶距：抽屉外框与右上角 × 必须与全局顶部工具栏（.mode-capsule / .town-title）
+   在屏幕空间零交集、净间距 ≥ 8px。按渲染后的真实包围盒实测，绝不用模拟态坐标。 */
+const DRAWER_TOP_GAP = 12;
+export function syncDrawerSafeTop() {
+  const host = document.getElementById('drawer-host');
+  if (!host) return 0;
+  const hostRect = host.getBoundingClientRect();
+  let bottom = 0;
+  for (const sel of ['.mode-capsule', '.town-title']) {
+    const el = document.querySelector(sel);
+    if (!el) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) bottom = Math.max(bottom, r.bottom);
+  }
+  const top = Math.max(8, Math.ceil(bottom - hostRect.top + DRAWER_TOP_GAP));
+  host.style.setProperty('--drawer-top', `${top}px`);
+  return top;
+}
 export function closeDrawer() { openName = null; drawerPending = false; document.body.classList.remove('drawer-open'); document.getElementById('drawer-host').textContent = ''; }
 export function getOpenDrawer() { return openName; }
 function tabs(names, current, set) { return h('div', { class: 'drawer-tabs' }, names.map(([id, text]) => h('button', { type: 'button', class: id === current ? 'on' : '', onclick: () => { activeTab[openName] = id; set(id); } }, text))); }
@@ -365,6 +411,9 @@ function drawerSignature() {
   const res = Object.keys(s.resources || {}).map(k => `${k}:${fmtHold(s.resources[k])}`).join(',');
   const gv = getGoalView(s);
   const goalSig = `${gv.status}|${gv.index}|${gv.conditions.map(c => `${c.text}:${c.cur}/${c.need}`).join(',')}`;
+  // v5.8 血月冷却 / 剩余秒数纳入签名：面板内的燃烧瓶 / 照明弹 / 血月进行中按钮实时同步右下角防线快捷栏
+  const hv = ctx.getHorde?.();
+  const hordeSig = hv ? `${hv.active ? 1 : 0}|${Math.ceil(hv.timeLeft || 0)}|${Math.ceil(hv.molotovCd || 0)}|${Math.ceil(hv.flareCd || 0)}|${Math.floor(hv.charge || 0)}` : '';
   const base = [
     openName, activeTab[openName] || '', lockedSectionExpanded ? 'L1' : 'L0', goalSig,
     s.survivors, JSON.stringify(s.jobs), s.campMode, s.settings?.buyAmount, s.settings?.autoAdvance,
@@ -374,7 +423,7 @@ function drawerSignature() {
     (s.inventory || []).length, (s.squad?.members || []).length, s.squad?.nextId,
     JSON.stringify((s.squad?.members || []).map(m => [m.id, m.cls, JSON.stringify(m.gear || {})])),
     (s.combat?.enemies || []).map(e => `${e.id}:${Math.ceil(e.hp)}`).join(','),
-    (s.events?.inbox || []).length, (s.log || []).length, JSON.stringify(s.settings || {}),
+    (s.events?.inbox || []).length, (s.log || []).length, JSON.stringify(s.settings || {}), hordeSig,
   ].join('|');
   // 只有建造 / 科技抽屉会把资源数字画进卡片，其余抽屉的签名不含资源，避免无谓重绘
   return openName === 'build' || openName === 'tech' ? `${base}|${res}` : base;
@@ -424,8 +473,8 @@ function renderWorkforce(root) {
     const blocked = jobBlockReason.job === j ? jobBlockReason.text : '';
     grid.append(h('article', { class: 'card job-card', 'data-job-card': j },
       h('h3', {}, `${JOB_META[j].icon} ${JOB_META[j].name}`, h('b', { text: `${count}/${count + idle} 人` })),
-      h('p', { text: JOB_META[j].desc }),
-      h('p', { class: 'hint', text: j === 'technician' ? '上限来源：营地闲置人口（Phase 2 起才有产出）' : '上限来源：营地闲置人口' }),
+      h('p', { text: jobDesc(j) }),
+      h('p', { class: 'hint', text: j === 'technician' ? `上限来源：营地闲置人口（${eraLabel(2)}起才有产出）` : '上限来源：营地闲置人口' }),
       h('div', { class: 'actions' },
         h('button', {
           type: 'button', class: 'btn mini-btn' + (minusBlocked ? ' is-off' : ''), 'aria-disabled': String(minusBlocked), title: minusReason || '减少 1 人',
@@ -451,7 +500,7 @@ function renderGoals(root) {
     h('span', { class: 'goal-prog', text: `${c.cur}/${c.need}` }),
   )));
   const card = h('div', { class: 'card goal-card', 'data-goal-status': view.status },
-    h('h3', {}, `阶段 ${view.stageNo}/${view.total} · ${view.title}`, h('span', { class: 'hint', text: view.status === GOAL_STATUS.ALL_DONE ? '已全部完成' : view.status === GOAL_STATUS.READY_TO_CLAIM ? '可领取' : `还差 ${view.pending} 项` })),
+    h('h3', {}, `目标 ${view.stageNo}/${view.total} · ${view.title}`, h('span', { class: 'hint', text: `${view.status === GOAL_STATUS.ALL_DONE ? '已全部完成' : view.status === GOAL_STATUS.READY_TO_CLAIM ? '可领取' : `还差 ${view.pending} 项`} · 新手引导阶段 ${view.stageNo}/${view.total}` })),
     view.conditions.length ? list : h('p', { text: '全部 18 个阶段目标均已完成，营地已经步入正轨，继续发展并准备大迁徙。' }),
     h('div', { class: 'row', style: 'margin-top:8px' },
       h('button', {
@@ -463,17 +512,42 @@ function renderGoals(root) {
     view.nextTitle ? h('p', { class: 'hint goal-next', text: `下一阶段预告：${view.nextTitle}` }) : h('p', { class: 'hint goal-next', text: '已是最后一个阶段' }),
   );
   root.append(card);
-  root.append(h('h3', { text: '物资精炼转化', style: 'margin-top:14px' }), h('p', { class: 'hint' }, getPhase(s) < 2 ? 'Phase 2 解锁物资精炼转化' : '500 废料 → 20 零件；2,000 食物 + 2,000 净水 → 2 芯片。'), h('div', { class: 'grid' },
-    h('article', { class: 'card' }, h('h3', {}, '⚙️ 废料精炼'), btn('精炼 ×1', 'refineScrap', { times: 1 }), ' ', btn('精炼 ×10', 'refineScrap', { times: 10 }), h('label', {}, h('input', { type: 'checkbox', checked: !!s.converter.autoScrap, onchange: e => ctx.action('setConverterAuto', { key: 'autoScrap', enabled: e.target.checked }) }), ' 自动转化')),
-    h('article', { class: 'card' }, h('h3', {}, '💠 补给换芯片'), btn('转化 ×1', 'convertChips', { times: 1 }), ' ', btn('转化 ×10', 'convertChips', { times: 10 }), h('label', {}, h('input', { type: 'checkbox', checked: !!s.converter.autoChips, onchange: e => ctx.action('setConverterAuto', { key: 'autoChips', enabled: e.target.checked }) }), ' 自动转化'))));
+  // v5.8 物资精炼转化：解锁条件写明营地时代口径，卡片内单行标明真实兑换比例（常量取自 engine/economy.js）
+  const phase = getPhase(s);
+  const convertLocked = phase < 2;
+  const convertCard = (key, title, ratio, action, label, autoKey) => h('article', { class: 'card', 'data-convert-card': key },
+    h('h3', {}, title),
+    h('p', { class: 'hint ratio-line', 'data-ratio': key }, ratio),
+    convertLocked ? h('p', { class: 'hint lock-line' }, `未开放 · ${eraUnlockText(2)}`) : null,
+    btn(`${label} ×1`, action, { times: 1 }), ' ', btn(`${label} ×10`, action, { times: 10 }),
+    h('label', {}, h('input', { type: 'checkbox', checked: !!s.converter[autoKey], onchange: e => ctx.action('setConverterAuto', { key: autoKey, enabled: e.target.checked }) }), ' 自动转化'));
+  root.append(h('h3', { text: '物资精炼转化', style: 'margin-top:14px' }),
+    h('p', { class: 'hint', 'data-convert-lock': convertLocked ? 'locked' : 'open' }, convertLocked ? eraUnlockText(2) : `${eraLabel(phase)} · 兑换比例见下方卡片`),
+    h('div', { class: 'grid' },
+      convertCard('scrap', '⚙️ 废料精炼', REFINE_RATIO, 'refineScrap', '精炼', 'autoScrap'),
+      convertCard('chips', '💠 补给换芯片', CHIP_RATIO, 'convertChips', '转化', 'autoChips')));
 }
 function renderCombat(root) {
   const s = ctx.getState(), hv = ctx.getHorde(), hero = ctx.getHeroics();
   const tab = activeTab.combat || 'battle';
   root.append(tabs([['battle', '区域与防线'], ['squad', '小队与装备']], tab, () => renderDrawer()));
   if (tab === 'battle') {
-    root.append(h('div', { class: 'zone-grid' }, ZONES.map((z, i) => h('button', { type: 'button', class: i === s.progress.zone ? 'on' : '', disabled: i >= s.progress.unlockedZones, onclick: () => ctx.action('selectZone', { zone: i }) }, `T${i + 1} ${z.name}`))), h('div', { class: 'floor-grid' }, Array.from({ length: 10 }, (_, i) => h('button', { type: 'button', class: i + 1 === s.progress.floor ? 'on' : '', onclick: () => ctx.action('selectFloor', { floor: i + 1 }) }, `第 ${i + 1} 层`))), h('div', { class: 'row', style: 'margin:9px 0' }, h('label', {}, h('input', { type: 'checkbox', checked: !!s.settings.autoAdvance, disabled: !hasAuto(s, 'advance'), onchange: e => ctx.action('setAutoAdvance', { value: e.target.checked }) }), ' 自动推进'), btn('定位右侧防线', 'panDefense'), h('span', { class: 'hint' }, `当前战力 · 点击地图丧尸可手动补刀`)));
-    root.append(h('div', { class: 'card' }, h('h3', {}, '🩸 血月守城', h('span', { class: 'hint', text: hv?.active ? `剩余 ${Math.ceil(hv.timeLeft)}s` : hv?.charge >= 180 ? '充能完毕' : `充能 ${Math.floor(hv?.charge || 0)}/180` })), h('div', { class: 'meter' }, h('i', { style: `width:${Math.min(100, (hv?.charge || 0) / 180 * 100)}%` })), h('div', { class: 'row' }, btn(hv?.active ? '血月进行中' : '拉响警报 · 开始血月', 'startHorde', {}, 'btn primary'), btn('🔥 燃烧瓶', 'useMolotov'), btn('✨ 照明弹', 'useFlare'))));
+    // v5.8：未研究「自动推进」时强制未勾选 + 禁用，并写明解锁条件（绝不显示「已勾选 + 置灰」的误导态）
+    const advanceUnlocked = hasAuto(s, 'advance');
+    root.append(h('div', { class: 'zone-grid' }, ZONES.map((z, i) => h('button', { type: 'button', class: i === s.progress.zone ? 'on' : '', disabled: i >= s.progress.unlockedZones, onclick: () => ctx.action('selectZone', { zone: i }) }, `T${i + 1} ${z.name}`))), h('div', { class: 'floor-grid' }, Array.from({ length: 10 }, (_, i) => h('button', { type: 'button', class: i + 1 === s.progress.floor ? 'on' : '', onclick: () => ctx.action('selectFloor', { floor: i + 1 }) }, `第 ${i + 1} 层`))), h('div', { class: 'row', style: 'margin:9px 0' }, h('label', { class: advanceUnlocked ? '' : 'is-locked' }, h('input', { type: 'checkbox', 'data-auto-advance': 'true', checked: advanceUnlocked && !!s.settings.autoAdvance, disabled: !advanceUnlocked, onchange: e => ctx.action('setAutoAdvance', { value: e.target.checked }) }), ' 自动推进'), btn('定位右侧防线', 'panDefense'), h('span', { class: 'hint', 'data-auto-advance-hint': 'true' }, advanceUnlocked ? '已研究科技「自动推进」· 可随时开关' : '需研究科技「自动推进」解锁'), h('span', { class: 'hint' }, '当前战力 · 点击地图丧尸可手动补刀')));
+    // v5.8：面板内技能按钮与右下角防线快捷栏同源显示实时冷却秒数，冷却中置灰禁用；血月进行中按钮禁用 + 暗红进行中样式
+    const hvActive = !!hv?.active;
+    const skillBtn = (icon, label, action, cd) => h('button', {
+      type: 'button', class: 'btn' + (cd > 0 ? ' is-cooling' : ''), disabled: cd > 0, 'data-panel-skill': action,
+      onclick: () => { const r = ctx.action(action); renderDrawer(true); return r; },
+    }, cd > 0 ? `${icon} ${label} (${cd}s)` : `${icon} ${label}`);
+    root.append(h('div', { class: 'card', 'data-horde-card': 'true' }, h('h3', {}, '🩸 血月守城', h('span', { class: 'hint', text: hvActive ? `剩余 ${Math.ceil(hv.timeLeft)}s` : hv?.charge >= 180 ? '充能完毕' : `充能 ${Math.floor(hv?.charge || 0)}/180` })), h('div', { class: 'meter' }, h('i', { style: `width:${Math.min(100, (hv?.charge || 0) / 180 * 100)}%` })), h('div', { class: 'row' },
+      h('button', {
+        type: 'button', class: 'btn' + (hvActive ? ' is-running' : ' primary'), disabled: hvActive, 'data-horde-btn': 'true',
+        onclick: () => { if (hvActive) return null; const r = ctx.action('startHorde'); renderDrawer(true); return r; },
+      }, hvActive ? `血月进行中 (${Math.ceil(hv.timeLeft)}s)` : '拉响警报 · 开始血月'),
+      skillBtn('🔥', '燃烧瓶', 'useMolotov', Math.ceil(hv?.molotovCd || 0)),
+      skillBtn('✨', '照明弹', 'useFlare', Math.ceil(hv?.flareCd || 0)))));
     if (s.combat.enemies?.length) root.append(h('h3', { text: '目标集火' }), h('div', { class: 'row' }, s.combat.enemies.map((e, i) => btn(`${e.boss ? '👑 ' : ''}${e.name} ${Math.ceil(e.hp)}/${e.maxHp}`, 'focusTarget', { index: i }, 'btn ghost'))));
   } else {
     const mods = ctx.getMods();
@@ -515,7 +589,7 @@ function renderBuild(root) {
     const lv = s.buildings[def.id] || 0, q = quoteBuilding(s, def.id, s.settings.buyAmount || 'x1');
     const site = BUILDING_SITES[def.id];
     const badgeText = lv ? `Lv.${lv}` : '待建基座';
-    grid.append(h('article', { class: `card${lv <= 0 ? ' is-foundation' : ''}`, 'data-building-card': def.id }, h('h3', {}, `${def.icon} ${def.name}`, h('span', { class: 'hint', text: badgeText })), h('p', { text: def.desc }), q.available ? costs(q.total) : h('p', { class: 'hint', text: `Phase ${def.phase} 可开工` }), h('div', { class: 'actions' }, btn(`${lv ? '升级' : '建造'}${q.count > 1 ? ` ×${q.count}` : ''}`, 'buyBuilding', { id: def.id }, 'btn primary'), site ? btn('地图定位', 'focusBuilding', { id: def.id }, 'btn ghost') : null)));
+    grid.append(h('article', { class: `card${lv <= 0 ? ' is-foundation' : ''}`, 'data-building-card': def.id }, h('h3', {}, `${def.icon} ${def.name}`, h('span', { class: 'hint', text: badgeText })), h('p', { text: def.desc }), q.available ? costs(q.total) : h('p', { class: 'hint', text: `${eraLabel(def.phase)} 可开工` }), h('div', { class: 'actions' }, btn(`${lv ? '升级' : '建造'}${q.count > 1 ? ` ×${q.count}` : ''}`, 'buyBuilding', { id: def.id }, 'btn primary'), site ? btn('地图定位', 'focusBuilding', { id: def.id }, 'btn ghost') : null)));
   }
   for (const def of WONDERS) {
     const u = getBuildingUnlockState(s, def.id);
@@ -525,7 +599,7 @@ function renderBuild(root) {
     }
     const q = quoteWonder(s, def.id), lv = q.lv;
     const badgeText = lv > 0 ? `${lv}/${def.maxLv} 阶` : '待建基座';
-    grid.append(h('article', { class: `card${lv <= 0 ? ' is-foundation' : ''}`, 'data-wonder-card': def.id }, h('h3', {}, `${iconOf(def)} ${def.name}`, h('span', { class: 'hint', text: badgeText })), h('p', { text: def.desc }), h('p', { class: 'hint', text: q.currentText }), q.maxed ? null : q.available ? costs(q.cost) : h('p', { class: 'hint', text: `Phase ${def.phase} 可开工` }), h('div', { class: 'actions' }, btn(q.maxed ? '已满阶' : lv ? '升阶' : '建成', 'buyWonder', { id: def.id }, 'btn primary'), btn('地图定位', 'focusBuilding', { id: def.id }, 'btn ghost'))));
+    grid.append(h('article', { class: `card${lv <= 0 ? ' is-foundation' : ''}`, 'data-wonder-card': def.id }, h('h3', {}, `${iconOf(def)} ${def.name}`, h('span', { class: 'hint', text: badgeText })), h('p', { text: def.desc }), h('p', { class: 'hint', text: q.currentText }), q.maxed ? null : q.available ? costs(q.cost) : h('p', { class: 'hint', text: `${eraLabel(def.phase)} 可开工` }), h('div', { class: 'actions' }, btn(q.maxed ? '已满阶' : lv ? '升阶' : '建成', 'buyWonder', { id: def.id }, 'btn primary'), btn('地图定位', 'focusBuilding', { id: def.id }, 'btn ghost'))));
   }
   root.append(grid);
 
@@ -561,21 +635,21 @@ function renderTech(root) {
   if (tab === 'tech') {
     for (const br of TECH_BRANCHES) root.append(h('h3', { text: `${br.icon} ${br.name}` }), h('div', { class: 'grid' }, TECHS.filter(t => t.branch === br.id).map(t => {
       const researched = s.techs.includes(t.id), req = (t.req || []).every(r => s.techs.includes(r));
-      return h('article', { class: 'card', 'data-tech-card': t.id }, h('h3', {}, `${t.icon} ${t.name}`, t.permanentAcrossRuns ? h('span', { class: 'badge-perm', text: '✦ 跨轮永久' }) : h('span', { class: 'hint', text: researched ? '已掌握' : req ? '可研究' : '前置未满足' })), h('p', { text: t.desc }), researched ? null : costs(t.cost), btn(researched ? '研究完成' : '研究', 'researchTech', { id: t.id }, 'btn primary'));
+      return h('article', { class: 'card', 'data-tech-card': t.id }, h('h3', {}, `${t.icon} ${t.name}`, t.permanentAcrossRuns ? h('span', { class: 'badge-perm', text: '✦ 跨轮永久' }) : h('span', { class: 'hint', text: researched ? '已掌握' : req ? '可研究' : '前置未满足' })), h('p', { text: techDesc(t) }), researched ? null : costs(t.cost), btn(researched ? '研究完成' : '研究', 'researchTech', { id: t.id }, 'btn primary'));
     })));
   } else if (tab === 'migration') {
     const p = checkPrestige(s);
     root.append(h('div', { class: 'card' }, h('h3', {}, `第 ${p.round} 轮 · 目标 ${p.targetLabel}`, h('span', { class: 'hint', text: `+${calcDustGain(s)} ☢` })), ...p.items.map(it => h('div', { class: 'statline' }, `${it.ok ? '✅' : '⬜'} ${it.label} · ${fmt(it.have)}/${fmt(it.need)}`)), btn('启动大迁徙', 'prestigeRequest', {}, 'btn primary')), h('h3', { text: '方舟核心强化 · 永久保留' }), h('div', { class: 'grid' }, getArkCoreStateList(s).map(a => h('article', { class: 'card', 'data-ark-core': a.key }, h('h3', {}, a.def.name, h('span', { class: 'hint', text: `Lv.${a.lv}` })), h('p', { text: a.nextDesc }), btn(`强化 · ${a.cost} 辐尘`, 'buyArkCore', { key: a.key }, 'btn primary')))), h('h3', { text: '车队天赋树' }), h('div', { class: 'grid' }, getTalentStateList(s).map(t => h('article', { class: 'card' }, h('h3', {}, t.def.name, h('span', { class: 'hint', text: `Lv.${t.lv}/${t.def.maxLv}` })), h('p', { text: t.nextDesc || t.desc }), btn(t.maxed ? '已满级' : `升级 · ${t.cost} 辐尘`, 'buyTalent', { id: t.def.id }, 'btn primary')))));
   } else if (tab === 'radio') {
     root.append(h('div', { class: 'row' }, btn('📻 无线电收件箱', 'openInbox'), btn(s.settings.sound ? '🔊 声音开启' : '🔇 声音关闭', 'toggleSound'), btn('⚙ 存档与设置', 'openSettings'), btn('导入存档', 'openSettings')), h('h3', { text: '无线电协议' }), h('div', { class: 'row' }, [['safe', '稳健'], ['balanced', '均衡'], ['bold', '进取']].map(([id, t]) => btn(t, 'setProtocol', { protocol: id }, 'btn' + (s.settings.radioProtocol === id ? ' primary' : 'ghost')))), h('p', { class: 'hint', text: '研究无线电自动协议后，新电报按所选策略自动结算。' }), h('h3', { text: '营地日志' }), h('div', {}, ...s.log.slice(-12).reverse().map(l => h('p', { class: 'hint', text: l.text }))));
-  } else { root.append(h('div', { class: 'guide-list' }, h('ol', {}, h('li', {}, '拖动小镇或滚轮横向浏览；点击农田/施工牌可建造升级。'), h('li', {}, '农夫、取水员、拾荒工与技术员沿道路工作、搬运；每个小人对应一名真实幸存者。'), h('li', {}, '右侧是小队自动防线，点击丧尸补刀、点击空投箱领取物资。'), h('li', {}, '血月守城持续 30 秒，燃烧瓶灼烧公路，照明弹强化全队。'), h('li', {}, '建造 Phase 2 工坊后可精炼物资；研究 24 项科技并完成里程碑启动大迁徙。'), h('li', {}, '存档每 5 秒自动写入，离线收益与旧版存档完全沿用原引擎。'))), btn('关闭指南', 'closeDrawer', {}, 'btn primary')); }
+  } else { root.append(h('div', { class: 'guide-list' }, h('ol', {}, h('li', {}, '拖动小镇或滚轮横向浏览；点击农田/施工牌可建造升级。'), h('li', {}, '农夫、取水员、拾荒工与技术员沿道路工作、搬运；每个小人对应一名真实幸存者。'), h('li', {}, '右侧是小队自动防线，点击丧尸补刀、点击空投箱领取物资。'), h('li', {}, '血月守城持续 30 秒，燃烧瓶灼烧公路，照明弹强化全队。'), h('li', {}, `进入${eraLabel(2)}后可精炼物资；研究 24 项科技并完成里程碑启动大迁徙。`), h('li', {}, '存档每 5 秒自动写入，离线收益与旧版存档完全沿用原引擎。'))), btn('关闭指南', 'closeDrawer', {}, 'btn primary')); }
 }
 function renderResourcePopover() {
   const s = ctx.getState(), rates = getRates(s), pop = document.getElementById('resource-popover'); pop.textContent = '';
   pop.append(h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:7px' }, h('strong', { text: `全镇资源 · 补给效率 ${Math.round(rates.eff * 100)}%` }), h('span', { class: 'hint', text: rates.tiers.newbieShield ? '新手储备保底生效中' : '补给按真实产销结算' })));
   const grid = h('div', { class: 'resource-detail-grid' });
   for (const [k, meta] of Object.entries(RESOURCES)) { if (meta.isCount) continue; const net = rates.net[k] || 0; grid.append(h('div', { class: `card res-${k}${k === 'food' || k === 'water' ? (rates.tiers[k] < 1 ? ' shortage' : '') : ''}` }, h('span', {}, meta.icon || '•', ' ', meta.name), h('b', { text: fmt(s.resources[k] || 0) }), h('small', { text: `${net >= 0 ? '+' : ''}${net.toFixed(2)}/s` }))); }
-  pop.append(grid, h('p', { class: 'hint', style: 'margin:8px 0 0' }, `人口 ${s.survivors}/${getMaxSurvivors(s)} · 闲置 ${idleSurvivors(s)} · 阶段 Phase ${rates.phase} · 点击铭牌可收起`));
+  pop.append(grid, h('p', { class: 'hint', style: 'margin:8px 0 0' }, `人口 ${s.survivors}/${getMaxSurvivors(s)} · 闲置 ${idleSurvivors(s)} · ${eraLabel(rates.phase)} · 点击铭牌可收起`));
 }
 /* v5.7 血月倒计时（极简三态：进行中红标 / 就绪 / 倒计时；「天」沿用底栏第 N 天的同一 300 秒口径） */
 export function bloodMoonInfo(hv) {
@@ -617,13 +691,22 @@ export function renderPlaque() {
   const powerEl = document.querySelector('#resource-plaque .res-power');
   if (powerEl) { powerEl.dataset.zero = String(powerZero); powerEl.title = powerZero ? '电力为 0 · 建造风能电站后开始供电' : `电力 ${fmtExact(s.resources.power || 0)}`; }
   if (!powerZero) { const tip = document.getElementById('power-tip'); if (tip && !tip.hidden) tip.hidden = true; }
-  const hv = ctx.getHorde(); document.body.classList.toggle('horde-active', !!hv?.active); const banner = document.getElementById('horde-banner'); banner.hidden = !hv?.active; if (hv?.active) { set('horde-time', String(Math.ceil(hv.timeLeft))); set('horde-defense', String(Math.max(0, Math.round(hv.defense / hv.defenseMax * 100)))); }
+  const hv = ctx.getHorde(); document.body.classList.toggle('horde-active', !!hv?.active);
+  // v5.8：血月进行中左侧只保留一条最清晰醒目的状态条（moon-pill），原 horde-banner 重复倒计时永久合并隐藏
+  const banner = document.getElementById('horde-banner'); if (banner) banner.hidden = true;
+  const defensePct = hv?.active && hv.defenseMax > 0 ? Math.max(0, Math.round(hv.defense / hv.defenseMax * 100)) : null;
   // v5.7 血月倒计时（顶部栏极简胶囊）
   const moon = bloodMoonInfo(hv);
   const pill = document.getElementById('moon-pill');
   if (pill) {
     pill.hidden = !moon;
-    if (moon) { pill.textContent = moon.text; pill.dataset.tone = moon.tone; pill.title = moon.state === 'active' ? '血月守城进行中' : moon.state === 'ready' ? '血月已充能完毕，可在「战况与血月」拉响警报' : `约 ${moon.secondsLeft} 秒后血月充能完毕`; }
+    if (moon) {
+      pill.textContent = moon.text;
+      pill.dataset.tone = moon.tone;
+      pill.title = moon.state === 'active' ? `血月守城进行中 · 防线 ${defensePct ?? 100}%` : moon.state === 'ready' ? '血月已充能完毕，可在「战况与血月」拉响警报' : `约 ${moon.secondsLeft} 秒后血月充能完毕`;
+      // 防线百分比走 ::after 伪元素（不进 textContent），与倒计时合并为同一条状态条
+      if (defensePct !== null) pill.dataset.defense = ` · 防线 ${defensePct}%`; else delete pill.dataset.defense;
+    }
   }
   // v5.7 怒气大招满充能：右侧防线导航 + 快捷条大招按钮加克制琥珀呼吸
   const hero = ctx.getHeroics?.();
@@ -666,6 +749,7 @@ export function setZoomScale(v, persist = true) {
   const b = document.getElementById('btn-zoom');
   if (b) { b.textContent = zoomScale === 1.5 ? '1.5×' : '1×'; b.setAttribute('aria-pressed', String(zoomScale === 1.5)); b.dataset.zoom = String(zoomScale); }
   if (persist) { try { localStorage.setItem(ZOOM_STORAGE_KEY, String(zoomScale)); } catch {} }
+  syncDrawerSafeTop();
   ctx?.refreshCanvas?.();
 }
 export function getZoomScale() { return zoomScale; }
@@ -676,6 +760,7 @@ export function setWatchMode(v, persist = true) {
   const b = document.getElementById('btn-watch');
   if (b) { b.setAttribute('aria-pressed', String(watchMode)); b.dataset.watch = String(watchMode); }
   if (persist) { try { localStorage.setItem(WATCH_STORAGE_KEY, watchMode ? '1' : '0'); } catch {} }
+  syncDrawerSafeTop();
   if (ctx) { syncMicroBar(ctx.getState(), bloodMoonInfo(ctx.getHorde?.())); syncBuildingLabels(); }
 }
 export function getWatchMode() { return watchMode; }
@@ -693,7 +778,7 @@ function getBuildingSummary(id, s) {
   let stat = '';
   if (isWonder) {
     const q = quoteWonder(s, id);
-    stat = q?.currentText || (lv > 0 ? `当前 ${lv} 阶生效中` : `Phase ${def?.phase || 2} 解锁建造`);
+    stat = q?.currentText || (lv > 0 ? `当前 ${lv} 阶生效中` : `${eraLabel(def?.phase || 2)} 解锁建造`);
   } else if (id === 'ark') {
     stat = lv > 0 ? `当前：全局产出 +${lv * 25}% · 迁徙辐尘 +${lv * 15}%` : '未建造：建成后全局产出 +25%';
   } else if (id === 'tactical') {
@@ -709,7 +794,7 @@ function getBuildingSummary(id, s) {
         return `${NAMES[k] || k}净值 ${est}`;
       }).join(' · ');
     } else if (lv <= 0) {
-      stat = `Phase ${def.phase} 可建造 · 基础产出 ${(Object.entries(def.output || {}).map(([k]) => NAMES[k] || k).join('/')) || '全局加成'}`;
+      stat = `${eraLabel(def.phase)} 可建造 · 基础产出 ${(Object.entries(def.output || {}).map(([k]) => NAMES[k] || k).join('/')) || '全局加成'}`;
     }
   } else if (id === 'warehouse') {
     stat = `当前人口 ${s.survivors}/${getMaxSurvivors(s)} · 汇总全镇物资`;
@@ -1182,7 +1267,7 @@ function renderBubble() {
     ),
     h('div', { class: 'bubble-purpose', text: info.purpose }),
     info.stat ? h('div', { class: 'bubble-output', text: info.stat }) : null,
-    q ? ((q.available || (isWonder && q.available)) ? costs(q.cost || q.total) : h('div', { class: 'hint', text: `Phase ${def.phase} 解锁` })) : null,
+    q ? ((q.available || (isWonder && q.available)) ? costs(q.cost || q.total) : h('div', { class: 'hint', text: eraUnlockText(def.phase) })) : null,
     h('button', {
       type: 'button',
       class: 'bubble-btn',
