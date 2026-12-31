@@ -832,6 +832,14 @@ async function main() {
       a.refresh();
     })()`);
     await sleep(2200);
+    const waitFor = async (expr, ms = 16000) => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms) {
+        if (await cdp.eval(expr)) return true;
+        await sleep(220);
+      }
+      return false;
+    };
 
     // 1) 小人渲染高度 21–28px 且 100% 脚底 footY 落在 [154,194] 地面走廊
     let v56oob = 0, v56samples = 0, v56hMin = 999, v56hMax = 0, v56wMin = 999, v56wMax = 0;
@@ -869,8 +877,9 @@ async function main() {
       ['farmer', 'water', 'scavenger', 'tech', 'idle'].every(r => seenRoles.has(r)) && carrySeen > 0 && carryMismatch === 0,
       JSON.stringify({ roles: [...seenRoles].sort(), states: [...seenStates].sort(), carrySeen, carryMismatch }));
 
-    // 3) 空闲小人可触发 campfire 烤火态
-    check('v5.6 空闲/休整小人走到油桶营火旁进入 campfire 烤火态', idleCampfire === true, `states=${[...seenStates].join(',')}`);
+    // 3) 空闲小人可触发 campfire 烤火态（采样窗口没撞上就继续轮询，断言本身不变）
+    const idleFire = idleCampfire || await waitFor(`(()=>{const d=window.__v5TownDebug();return d.villagers.some(v=>v.role==='idle'&&v.state==='campfire');})()`, 24000);
+    check('v5.6 空闲/休整小人走到油桶营火旁进入 campfire 烤火态', idleFire === true, `states=${[...seenStates].join(',')} polled=${!idleCampfire}`);
 
     // 3b) 像素级精灵自证：休整小人背包色块与技术员青蓝发光零件箱（对 renderVillagerSprite 输出做色板断言）
     const spriteAudit = await cdp.eval(`(async()=>{
@@ -915,14 +924,6 @@ async function main() {
       JSON.stringify({ boxRight: spriteAudit.boxRight, boxLeft: spriteAudit.boxLeft, wrench: spriteAudit.wrench }));
 
     // 截图前确保画面里确实有一名正在捧着零件箱的技术员
-    const waitFor = async (expr, ms = 16000) => {
-      const t0 = Date.now();
-      while (Date.now() - t0 < ms) {
-        if (await cdp.eval(expr)) return true;
-        await sleep(220);
-      }
-      return false;
-    };
     const techCarrying = await waitFor(`(()=>{const d=window.__v5TownDebug();return d.villagers.some(v=>v.role==='tech'&&v.state==='carry'&&v.carry==='parts'&&v.x>d.offset+8&&v.x<d.offset+d.width/d.zoom-8);})()`);
     await shot(cdp, '01-desktop-villagers-overview.png', SHOTS_V56);
 
@@ -977,19 +978,37 @@ async function main() {
         const vx0=v.x-8, vx1=v.x+8, vy0=v.footY-v.renderHeight, vy1=v.footY;
         return vx1>=F.x && vx0<=F.x+F.w && vy1>=F.y && vy0<=F.y+F.h;
       }).map(v=>({id:v.id,role:v.role,state:v.state,x:+v.x.toFixed(1),footY:+v.footY.toFixed(1)}));
-      const warm=d.villagers.filter(v=>v.state==='campfire'&&v.warming).map(v=>({
-        id:v.id, role:v.role, name:v.name, x:+v.x.toFixed(1),
-        distPx:Math.round(Math.abs(v.x-d.campfireX)*d.zoom),
-        facing:v.dir>0?'right':'left',
-        towardFire:(v.x<d.campfireX)===(v.dir>0),
-      }));
-      return { fireBox:F, overlapping, warm, campfireX:d.campfireX, zoom:d.zoom, total:d.villagers.length };
+      const warm=d.villagers.filter(v=>v.state==='campfire'&&v.warming).map(v=>{
+        // 上半身 + 朝火前伸手臂的屏幕包围盒
+        const ax0=v.dir>0?v.x-8:v.x-13, ax1=v.dir>0?v.x+13:v.x+8;
+        const ay0=v.footY-v.renderHeight, ay1=v.footY-8;
+        const blockers=d.villagers.filter(o=>o!==v&&o.footY>=v.footY&&o.x+8>ax0&&o.x-8<ax1&&o.footY>ay0&&o.footY-o.renderHeight<ay1)
+          .map(o=>({id:o.id,role:o.role,x:+o.x.toFixed(1),footY:+o.footY.toFixed(1)}));
+        return {
+          id:v.id, role:v.role, name:v.name, x:+v.x.toFixed(1), footY:+v.footY.toFixed(1),
+          distPx:Math.round(Math.abs(v.x-d.campfireX)*d.zoom),
+          facing:v.dir>0?'right':'left',
+          towardFire:(v.x<d.campfireX)===(v.dir>0),
+          armBox:[Math.round(ax0),Math.round(ay0),Math.round(ax1),Math.round(ay1)],
+          blockers, clear:blockers.length===0,
+        };
+      });
+      const zone=d.villagers.filter(v=>Math.abs(v.x-d.campfireX)<=90);
+      let minDxPx=null;
+      for(let i=0;i<zone.length;i++)for(let j=i+1;j<zone.length;j++){
+        const dx=Math.abs(zone[i].x-zone[j].x)*d.zoom;
+        if(minDxPx===null||dx<minDxPx)minDxPx=dx;
+      }
+      return { fireBox:F, overlapping, warm, zoneCount:zone.length, minDxPx:minDxPx===null?null:+minDxPx.toFixed(1), campfireX:d.campfireX, zoom:d.zoom, total:d.villagers.length };
     })()`;
-    const warmOk = await waitFor(`(()=>{const r=${fireExpr};return r.overlapping.length===0&&r.warm.some(w=>w.distPx<=24&&w.towardFire);})()`, 20000);
+    const warmOk = await waitFor(`(()=>{const r=${fireExpr};return r.overlapping.length===0&&r.minDxPx!==null&&r.minDxPx>=18&&r.warm.some(w=>w.distPx<=24&&w.towardFire&&w.clear);})()`, 24000);
     const fireSnap = await cdp.eval(fireExpr);
-    check('v5.6 屏幕空间：≥1 名小人紧贴火焰（≤24px）、面向火焰伸手取暖，且无任何小人绘制包围盒压住油桶营火',
-      fireSnap.overlapping.length === 0 && warmOk && fireSnap.warm.some(w => w.distPx <= 24 && w.towardFire),
-      JSON.stringify(fireSnap));
+    check('v5.6 屏幕空间：营火区任意两名小人屏幕 x 中心距 ≥18px、无人压住油桶营火',
+      fireSnap.overlapping.length === 0 && fireSnap.minDxPx !== null && fireSnap.minDxPx >= 18,
+      JSON.stringify({ overlapping: fireSnap.overlapping, zoneCount: fireSnap.zoneCount, minDxPx: fireSnap.minDxPx }));
+    check('v5.6 屏幕空间：≥1 名小人紧贴火焰（≤24px）、面向火焰伸手取暖，且其上半身与前伸手臂无任何前景小人遮挡',
+      warmOk && fireSnap.warm.some(w => w.distPx <= 24 && w.towardFire && w.clear),
+      JSON.stringify(fireSnap.warm));
     const firePixels = await cdp.eval(`(()=>{
       const d=window.__v5TownDebug();
       const c=document.querySelector('#town-canvas');

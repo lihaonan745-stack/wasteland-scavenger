@@ -1379,8 +1379,9 @@ function villager(P, ctx, s, cx, footY, o) {
     R(9 + wig, 1 + ub, 2, 2, look.skin);
   } else if (o.state === 'campfire') {
     if (warming) {
-      part(8, 10 + ub, 4, 2, look.top2);      // 双手前伸取暖
-      R(12, 10 + ub, 1, 2, look.skin);
+      part(1, 9 + ub, 2, 7, look.top2);       // 后臂自然下垂
+      part(9, 9 + ub, 7, 2, look.top2);       // 前臂朝火前伸 7px
+      part(16, 8 + ub, 2, 4, look.skin);      // 手掌（2x4，朝火一侧，清晰可辨）
     } else {
       part(1, 9 + ub, 2, 7, look.top2);
       part(10, 9 + ub, 2, 7, look.top2);
@@ -1769,12 +1770,13 @@ function drawLabel(P, r, boss) {
 }
 
 // 水平优先错位，Y 严格钳位在地面走廊内（v5.6 小人加宽至 13px，错位间距同步放大）
-const VSEP_X = [0, 14, -14, 26, -26, 38, -38];
+const VSEP_X = [0, 14, -14, 26, -26, 38, -38, 52, -52, 66, -66];
 
 /* v5.6 返修：油桶营火在屏幕空间的实际绘制包围盒（油桶 x526..533/y144..152 + 火苗 y134..144，含 1px 余量）。
    站位生成与遮挡判定一律用它，而不是模拟态的 |x - CAMPFIRE_X|。 */
 const FIRE_BOX = { x: 525, y: BUILDING_BASE_Y - 19, w: 10, h: 21 };
 const VILLAGER_HALF_W = 8;
+const FIRE_ZONE = 90; // 营火区半径（世界像素）：区内小人两两保持最小屏幕 x 间距
 const villagerHitsFire = (tx, footY) =>
   tx + VILLAGER_HALF_W >= FIRE_BOX.x && tx - VILLAGER_HALF_W <= FIRE_BOX.x + FIRE_BOX.w &&
   footY >= FIRE_BOX.y && footY - VILLAGER_H - 1 <= FIRE_BOX.y + FIRE_BOX.h;
@@ -2182,19 +2184,29 @@ function draw(s, api) {
   // 幸存者
   const placed = [];
   const vs = s.sim.villagers.map(v => ({ v, x: v.x, y: clampFootY(v.y) })).sort((a, b) => a.y - b.y || a.x - b.x);
-  for (const o of vs) {
+  /* v5.6 三次返修：营火区站位求解。
+     - 烤火小人优先占固定槽位（先求解），其余小人（含路过者）必须避让，烤火者因此绝不会被人挤走；
+     - 营火区内任意两人的屏幕 x 中心距 ≥ 18px（世界单位换算），且前伸手臂额外留空，杜绝同 x 叠罗汉；
+     - 任何小人的绘制包围盒都不得与油桶营火相交。 */
+  const minZoneDx = Math.max(18 / s.zoom, 21);
+  const inFireZone = (x) => Math.abs(x - CAMPFIRE_X) <= FIRE_ZONE;
+  const placeOrder = [...vs].sort((a, b) =>
+    (a.v.state === 'campfire' ? 0 : 1) - (b.v.state === 'campfire' ? 0 : 1) || a.y - b.y || a.x - b.x);
+  for (const o of placeOrder) {
+    const zone = inFireZone(o.v.x);
+    let chosen = null;
     for (const dx of VSEP_X) {
-      let tx = o.v.x + dx;
+      const tx = o.v.x + dx;
+      if (villagerHitsFire(tx, o.y)) continue;
       if (!placed.some(p => Math.abs(p.x - tx) < 13 && Math.abs(p.y - o.y) < 9)) {
-        // v5.6 返修：屏幕空间避让——任何小人的绘制包围盒都不得与油桶营火相交，否则会被画在火之上挡住火苗
-        if (villagerHitsFire(tx, o.y)) tx = tx < CAMPFIRE_X ? CAMPFIRE_X - 14 : CAMPFIRE_X + 14;
-        o.x = tx;
-        break;
+        const clash = zone && placed.some(p => p.zone && Math.abs(p.x - tx) < minZoneDx);
+        if (!clash) { chosen = tx; break; }
       }
     }
-    placed.push(o);
-    actors.push({ kind: 'villager', y: o.y, o });
+    o.x = chosen === null ? o.v.x : chosen;
+    placed.push({ x: o.x, y: o.y, zone: zone || inFireZone(o.x) });
   }
+  for (const o of vs) actors.push({ kind: 'villager', y: o.y, o });
 
   // 运输卡车
   s.sim.vehicles.forEach((tr, i) => {
@@ -2391,7 +2403,8 @@ function draw(s, api) {
       const role = normalizeRole(v.role);
       const st = (v.waveT || 0) > 0 ? 'wave' : v.state;
       const carry = v.state === 'carry' ? (v.carry || 'crate') : null;
-      const warming = isVillagerWarming(v);
+      // v5.6 三次返修：只有紧贴火焰（屏幕距离 ≤24px）的近槽小人才伸手取暖，外圈休整者保持双臂下垂
+      const warming = st === 'campfire' && Math.abs(a.o.x - CAMPFIRE_X) <= 26 && isVillagerWarming(v);
       // v5.6 返修：烤火小人朝向按屏幕空间实际绘制位置判定（火在左则面朝左、火在右则面朝右），伸手取暖的手永远朝火
       const dir = st === 'campfire' ? (a.o.x < CAMPFIRE_X ? 1 : -1) : v.dir;
       const dims = villager(P, ctx, s, a.o.x, a.o.y, {

@@ -66,19 +66,36 @@ export const VILLAGER_BUBBLE_LIFE = 1.5;
 export const VILLAGER_BUBBLE_MAX = 2; // 同屏微图标气泡硬上限
 
 // 集装箱营房前油桶营火（静态层绘制于 x=526..534, y=BUILDING_BASE_Y-8..+1），小人围站在其下方地面走廊。
-// v5.6 返修：站位全部落在火焰两侧 |x-530| ∈ [13,20]，保证烤火小人紧贴火焰、正对火口，且绘制包围盒与火焰零重叠。
+// v5.6 三次返修：固定槽位制——火焰两侧各 2 个近槽（|x-530|=19，屏幕距离约 23px ≤24px），
+// 槽位两两间距 21 世界像素（≈25.5 屏幕像素 ≥18px），并错开 y，保证前伸手臂与上半身不被任何前景小人遮挡。
 export const CAMPFIRE_X = 530;
 export const CAMPFIRE_SPOTS = [
-  { x: 516, y: 157 },
-  { x: 544, y: 157 },
-  { x: 512, y: 160 },
-  { x: 548, y: 160 },
-  { x: 517, y: 163 },
-  { x: 543, y: 163 },
-  { x: 510, y: 166 },
-  { x: 550, y: 166 },
+  { x: 511, y: 157 },
+  { x: 549, y: 157 },
+  { x: 490, y: 163 },
+  { x: 570, y: 163 },
+  { x: 469, y: 166 },
+  { x: 591, y: 166 },
+  { x: 448, y: 160 },
+  { x: 612, y: 160 },
 ];
 const fireSpot = (i) => CAMPFIRE_SPOTS[i % CAMPFIRE_SPOTS.length];
+
+// 分配一个尚未被占用的烤火槽位（含正在走向营火的小人），避免两人挤进同一个槽位
+function claimFireSlot(sim, v, index) {
+  const used = new Set();
+  for (const o of sim.villagers) {
+    if (o === v) continue;
+    if (o.state === 'campfire' || o.dest === 'campfire') {
+      if (Number.isInteger(o.fireSlot)) used.add(o.fireSlot);
+    }
+  }
+  for (let k = 0; k < CAMPFIRE_SPOTS.length; k++) {
+    const idx = (index + k) % CAMPFIRE_SPOTS.length;
+    if (!used.has(idx)) return idx;
+  }
+  return index % CAMPFIRE_SPOTS.length;
+}
 
 export const normalizeRole = (role) => (role === 'technician' ? 'tech' : role === 'logistics' ? 'idle' : (role || 'idle'));
 
@@ -380,7 +397,8 @@ function makeVillager(sim, role, index, state) {
   };
   // 初始错峰：纯视觉演出，确保打开页面即有工作/搬运/烤火/走动的不同生态，且脚底 100% 落地
   if (role === 'idle') {
-    const f = fireSpot(index);
+    v.fireSlot = claimFireSlot(sim, v, index);
+    const f = CAMPFIRE_SPOTS[v.fireSlot];
     v.state = 'campfire';
     v.dest = 'campfire';
     v.x = f.x;
@@ -401,7 +419,8 @@ function makeVillager(sim, role, index, state) {
     v.y = lane;
     v.path = [{ x: p.x, y: lane }, { x: p.x, y: p.y }];
   } else if (index % 4 === 2) {
-    const f = fireSpot(index);
+    v.fireSlot = claimFireSlot(sim, v, index);
+    const f = CAMPFIRE_SPOTS[v.fireSlot];
     v.state = 'campfire';
     v.dest = 'campfire';
     v.x = f.x;
@@ -487,7 +506,8 @@ function goHome(sim, v, i) {
 
 // v5.6 休整：走到集装箱营房前油桶营火旁围站烤火（脚底严格钳位在地面走廊内）
 function goCampfire(sim, v, i) {
-  const f = fireSpot(i);
+  v.fireSlot = claimFireSlot(sim, v, i);
+  const f = CAMPFIRE_SPOTS[v.fireSlot];
   const lane = roadY(sim.rng);
   v.path = [
     { x: v.x, y: lane },
