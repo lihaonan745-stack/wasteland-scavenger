@@ -23,11 +23,13 @@ const SHOTS_V52 = path.join(ROOT, 'docs', 'v5.2-labels');
 const SHOTS_V53 = path.join(ROOT, 'docs', 'v5.3-combat');
 const SHOTS_V54 = path.join(ROOT, 'docs', 'v5.4-zombie-march');
 const SHOTS_V55 = path.join(ROOT, 'docs', 'v5.5-unlock');
+const SHOTS_V56 = path.join(ROOT, 'docs', 'v5.6-villagers');
 fs.mkdirSync(SHOTS, { recursive: true });
 fs.mkdirSync(SHOTS_V52, { recursive: true });
 fs.mkdirSync(SHOTS_V53, { recursive: true });
 fs.mkdirSync(SHOTS_V54, { recursive: true });
 fs.mkdirSync(SHOTS_V55, { recursive: true });
+fs.mkdirSync(SHOTS_V56, { recursive: true });
 
 let count = 0;
 function check(name, ok, detail = '') {
@@ -812,8 +814,134 @@ async function main() {
       JSON.stringify({ barracks: lateDbg.buildings.barracks?.visualTier, ark: lateDbg.buildings.ark?.visualTier, wt: lateDbg.buildings.water_tower?.visualTier, fg: lateDbg.buildings.fusion_grid?.visualTier, ob: lateDbg.buildings.orbital_beacon?.visualTier }));
     await shot(cdp, '03-lategame-full-evolution.png', SHOTS_V55);
 
+    // ── v5.6 营地小人外观精绘与活体生态优化（方案 A）实机验收 ──
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await cdp.eval(`(()=>{
+      const a=__WASTELAND__,s=a.getState();
+      a.closeDrawer();a.closeBuildingBubble();a.setLabelsVisible(true,true);a.setMode('day');a.advanceHorde(60);a.panTo(0);
+      Object.assign(s.buildings,{greenhouse:5,well:4,scrapyard:5,wind:3,partsFactory:3,research:2,tactical:2,ark:2});
+      s.wonders={water_tower:2,fusion_grid:1,orbital_beacon:1};
+      s.survivors=12;
+      s.jobs={farmer:4,water:2,scavenger:3,technician:2};
+      s.squad.members=[
+        {id:'m1',name:'林烬',cls:'ranger',gear:{}},
+        {id:'m2',name:'老K',cls:'tank',gear:{}},
+        {id:'m3',name:'阿禾',cls:'medic',gear:{}},
+        {id:'m4',name:'小满',cls:'scavenger',gear:{}},
+      ];
+      a.refresh();
+    })()`);
+    await sleep(2200);
+
+    // 1) 小人渲染高度 21–28px 且 100% 脚底 footY 落在 [154,194] 地面走廊
+    let v56oob = 0, v56samples = 0, v56hMin = 999, v56hMax = 0, v56wMin = 999, v56wMax = 0;
+    const seenRoles = new Set();
+    const seenStates = new Set();
+    let carryMismatch = 0;
+    let carrySeen = 0;
+    let idleCampfire = false;
+    const CARRY_OF = { farmer: 'veg', water: 'bucket', scavenger: 'scrap', tech: 'parts' };
+    for (let k = 0; k < 14; k++) {
+      const snap = await cdp.eval(`window.__v5TownDebug()`);
+      for (const v of snap.villagers) {
+        v56samples++;
+        if (v.footY < 154 || v.footY > 194) v56oob++;
+        v56hMin = Math.min(v56hMin, v.renderHeight);
+        v56hMax = Math.max(v56hMax, v.renderHeight);
+        v56wMin = Math.min(v56wMin, v.renderWidth);
+        v56wMax = Math.max(v56wMax, v.renderWidth);
+        seenRoles.add(v.role);
+        seenStates.add(v.state);
+        if (v.state === 'carry') {
+          carrySeen++;
+          if (v.carry !== CARRY_OF[v.role]) carryMismatch++;
+        }
+        if (v.role === 'idle' && v.state === 'campfire') idleCampfire = true;
+      }
+      await sleep(420);
+    }
+    check('v5.6 营地小人渲染高度落在 21–28px 且 100% 脚底 footY 钳位在 [154,194] 地面走廊（oob=0）',
+      v56oob === 0 && v56samples >= 100 && v56hMin >= 21 && v56hMax <= 28 && v56wMin >= 12 && v56wMax <= 14,
+      JSON.stringify({ samples: v56samples, oob: v56oob, renderH: [v56hMin, v56hMax], renderW: [v56wMin, v56wMax] }));
+
+    // 2) 多职业小人同时存在（农夫/取水/拾荒/技术/休整）且携带对应职业物资
+    check('v5.6 农夫/取水员/拾荒工/技术员/休整 5 类小人同时存在且搬运物资与职业严格对应',
+      ['farmer', 'water', 'scavenger', 'tech', 'idle'].every(r => seenRoles.has(r)) && carrySeen > 0 && carryMismatch === 0,
+      JSON.stringify({ roles: [...seenRoles].sort(), states: [...seenStates].sort(), carrySeen, carryMismatch }));
+
+    // 3) 空闲小人可触发 campfire 烤火态
+    check('v5.6 空闲/休整小人走到油桶营火旁进入 campfire 烤火态', idleCampfire === true, `states=${[...seenStates].join(',')}`);
+
+    await shot(cdp, '01-desktop-villagers-overview.png', SHOTS_V56);
+
+    // 4) 点击小人触发 wave 挥手并弹出含姓名+职业+当前动作的名牌
+    const v56Before = await cdp.eval(`window.__v5TownDebug()`);
+    const top = v56Before.villagers.reduce((a, b) => (b.footY > a.footY ? b : a));
+    const clickPt = await cdp.eval(`(()=>{const d=__WASTELAND__.getTown(),r=document.querySelector('#town-canvas').getBoundingClientRect();const v=${JSON.stringify(top)};return {x:r.x+(v.x-d.offset)*d.zoom,y:r.y+(v.footY-12)*d.zoom};})()`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...clickPt });
+    await sleep(120);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...clickPt, button: 'left', clickCount: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...clickPt, button: 'left', clickCount: 1 });
+    await sleep(220);
+    const afterClick = await cdp.eval(`(()=>{
+      const d=window.__v5TownDebug();
+      const t=document.getElementById('villager-tip');
+      const waved=d.villagers.filter(v=>v.state==='wave');
+      return {
+        waveCount:d.waveCount,
+        waved:waved.map(v=>({id:v.id,name:v.name,role:v.role,state:v.state})),
+        tipVisible:!!(t&&!t.hidden),
+        tipText:(t?.textContent||'').trim(),
+        bubbleOpen:!document.getElementById('building-bubble').hidden,
+      };
+    })()`);
+    const ROLE_CN = { farmer: '农夫', water: '取水员', scavenger: '拾荒工', tech: '技术员', idle: '休整' };
+    const tipOk = afterClick.tipVisible
+      && afterClick.waved.length === 1
+      && afterClick.tipText.includes(afterClick.waved[0].name)
+      && afterClick.tipText.includes(ROLE_CN[afterClick.waved[0].role]);
+    check('v5.6 点击小人立刻触发 wave 挥手并弹出「姓名 · 职业 · 当前动作」暗色小名牌',
+      afterClick.waveCount === v56Before.waveCount + 1 && tipOk && afterClick.bubbleOpen === false,
+      JSON.stringify(afterClick));
+    await shot(cdp, '02-villager-closeup-click.png', SHOTS_V56);
+
+    // 5) 油桶营火烤火 + 公路带车灯小货车
+    await cdp.eval(`__WASTELAND__.panTo(330)`);
+    await sleep(1500);
+    const fireSnap = await cdp.eval(`(()=>{const d=window.__v5TownDebug();return {campfireX:d.campfireX,fire:d.villagers.filter(v=>v.state==='campfire').length,total:d.villagers.length};})()`);
+    check('v5.6 营地中心油桶营火旁存在烤火小人', fireSnap.fire >= 1, JSON.stringify(fireSnap));
+    await shot(cdp, '03-campfire-and-truck.png', SHOTS_V56);
+
+    // 6) 手机端 390×844 清晰度与零溢出
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await cdp.eval(`__WASTELAND__.panTo(330);__WASTELAND__.refresh()`);
+    await sleep(900);
+    const mob = await cdp.eval(`(()=>{
+      const d=window.__v5TownDebug();
+      const c=document.querySelector('#town-canvas');
+      const r=c.getBoundingClientRect();
+      return {
+        overflow:document.documentElement.scrollWidth-innerWidth,
+        zoom:d.zoom,
+        screenPx:Math.round(d.villagers[0].renderHeight*d.zoom*2),
+        inView:d.villagers.filter(v=>v.x>=d.offset&&v.x<=d.offset+d.width/d.zoom).length,
+      };
+    })()`);
+    check('v5.6 手机 390×844 小人清晰可辨（屏幕高度 ≥40px）且零横向溢出',
+      mob.overflow === 0 && mob.screenPx >= 40 && mob.inView >= 1, JSON.stringify(mob));
+    await shot(cdp, '04-mobile-villagers.png', SHOTS_V56);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await cdp.eval(`__WASTELAND__.panTo(0);__WASTELAND__.refresh()`);
+    await sleep(500);
+
+    // 7) 全程 0 console.error / pageerror / 404 + 建筑铭牌 0 重叠
+    const v56Labels = await cdp.eval(auditLabelsExpr);
+    check('v5.6 全程 0 console.error / pageerror / 404 且建筑铭牌 0 重叠',
+      cdp.errors.length === 0 && v56Labels.overlaps.length === 0 && v56Labels.count >= 10,
+      JSON.stringify({ errors: cdp.errors, count: v56Labels.count, overlaps: v56Labels.overlaps }));
+
     check('全程零 JS 错误 / console.error / 404', cdp.errors.length === 0, cdp.errors.join(' | '));
-    console.log(`\n════════════════════════════════════════\n  v5.5 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS_V55}\n════════════════════════════════════════`);
+    console.log(`\n════════════════════════════════════════\n  v5.6 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS_V56}\n════════════════════════════════════════`);
   } finally {
     try { cdp?.ws?.close(); } catch {}
     try { child.kill(); } catch {}

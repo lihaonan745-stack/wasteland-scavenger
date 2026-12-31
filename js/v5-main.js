@@ -14,7 +14,7 @@ import { BUILDING_MAP } from './config/buildings.js';
 import { RESOURCES } from './config/resources.js';
 import { createTownSim, getTownSimDebug } from './engine/town-sim.js';
 import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, triggerTownUltFx, setTownDefenseFocus, BUILDING_SITES } from './ui/town-canvas.js';
-import { initV5UI, renderPlaque, openDrawer, closeDrawer, openBuildingBubble, closeBubble, getOpenDrawer, setMode, setTransparent, positionBubble, syncBuildingLabels, syncDefenseSkillBar, setHoveredBuilding, setLabelsVisible, getLabelsVisible } from './ui/v5-ui.js';
+import { initV5UI, renderPlaque, openDrawer, closeDrawer, openBuildingBubble, closeBubble, getOpenDrawer, setMode, setTransparent, positionBubble, syncBuildingLabels, syncDefenseSkillBar, setHoveredBuilding, setLabelsVisible, getLabelsVisible, setHoveredVillager, clickVillager, anchorVillager, endVillagerPin } from './ui/v5-ui.js';
 import { initModals, showOfflineReport, showInbox, showSettings, showGuide, closeModal } from './ui/modals.js';
 import { initAudio, setSoundEnabled, resumeAudio, suspendAudio, sfx } from './ui/audio.js';
 
@@ -111,6 +111,7 @@ function boot() {
   town = initTownCanvas(document.getElementById('town-canvas'), {
     getState: () => state, createSim: () => createTownSim(state), getHorde: () => getHordeView(state),
     getSimDebug: getTownSimDebug, onSelect: id => openBuildingBubble(id), onHover: id => setHoveredBuilding(id), onTransform: () => { syncBuildingLabels(); syncDefenseSkillBar(); positionBubble(); }, onTapZombie: () => action('tapZombie'), onClaimAirdrop: () => action('claimAirdrop'),
+    onVillagerHover: info => setHoveredVillager(info), onVillagerClick: info => clickVillager(info), onVillagerAnchor: info => anchorVillager(info), onVillagerPinEnd: () => endVillagerPin(),
   });
   initV5UI({ getState: () => state, action, getHorde: () => getHordeView(state), getHeroics: () => getHeroicsView(state), getMods: () => getMods(state), pan: where => town.panTo(where === 'defense' ? 1110 : where === 'farm' ? 0 : 330), canvasDebug: () => getTownDebug(), refreshCanvas: () => { positionBubble(); syncBuildingLabels(); } });
   initAudio(state.settings.sound);

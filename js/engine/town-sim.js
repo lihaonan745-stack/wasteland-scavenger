@@ -49,13 +49,78 @@ const BARRACKS_DOORS = [
 ];
 
 const JOBS = {
-  farmer: { node: [118, 156], carry: 'wheat' },
-  water: { node: [268, 156], carry: 'water' },
+  farmer: { node: [118, 156], carry: 'veg' },
+  water: { node: [268, 156], carry: 'bucket' },
   scavenger: { node: [392, 156], carry: 'scrap' },
   technician: { node: [644, 156], carry: 'parts' },
   idle: { node: [528, 162], carry: null },
   logistics: { node: [946, 174], carry: 'crate' },
 };
+
+/* ───────── v5.6 营地小人：职业 / 状态 / 具象物资 语义（UI 名牌与 QA 共用单一来源） ───────── */
+export const VILLAGER_ROLE_LABEL = { farmer: '农夫', water: '取水员', scavenger: '拾荒工', tech: '技术员', idle: '休整' };
+export const VILLAGER_CARRY_LABEL = { veg: '蔬菜', bucket: '净水', scrap: '废料', parts: '零件', crate: '物资' };
+export const VILLAGER_WORK_LABEL = { farmer: '照料温室', water: '深井打水', scavenger: '拆解废料', tech: '检修设备', idle: '闲逛' };
+export const VILLAGER_WAVE_DURATION = 0.8;
+export const VILLAGER_BUBBLE_LIFE = 1.5;
+export const VILLAGER_BUBBLE_MAX = 2; // 同屏微图标气泡硬上限
+
+// 集装箱营房前油桶营火（静态层绘制于 x=526..534, y=BUILDING_BASE_Y-8..+1），小人围站在其下方地面走廊
+export const CAMPFIRE_X = 530;
+export const CAMPFIRE_SPOTS = [
+  { x: 511, y: 159 },
+  { x: 521, y: 165 },
+  { x: 540, y: 161 },
+  { x: 550, y: 166 },
+  { x: 504, y: 166 },
+  { x: 558, y: 160 },
+  { x: 530, y: 168 },
+  { x: 494, y: 162 },
+];
+const fireSpot = (i) => CAMPFIRE_SPOTS[i % CAMPFIRE_SPOTS.length];
+
+export const normalizeRole = (role) => (role === 'technician' ? 'tech' : role === 'logistics' ? 'idle' : (role || 'idle'));
+
+// 末世气质的稳定中文名池（同一人每次同名；真实小队成员名优先）
+const FALLBACK_NAMES = ['灰隼', '铁钉', '老烟', '阿锈', '半夏', '枯井', '夜莺', '断弦', '麦芒', '石夯', '霜降', '火塘', '麻雀', '黑豆', '油壶', '陈默', '白露', '阿砾'];
+function pickName(state, index) {
+  const members = state?.squad?.members || [];
+  const real = members[index]?.name;
+  if (typeof real === 'string' && real.trim()) return real.trim();
+  const taken = new Set(members.map(m => m?.name).filter(Boolean));
+  let i = index;
+  for (let k = 0; k < FALLBACK_NAMES.length; k++) {
+    const cand = FALLBACK_NAMES[(i + k) % FALLBACK_NAMES.length];
+    if (!taken.has(cand)) return cand;
+  }
+  return FALLBACK_NAMES[index % FALLBACK_NAMES.length];
+}
+
+export function describeVillager(v) {
+  const role = normalizeRole(v.role);
+  let action;
+  if ((v.waveT || 0) > 0) action = '挥手回应';
+  else if (v.state === 'carry') action = `搬运${VILLAGER_CARRY_LABEL[v.carry] || '物资'}中`;
+  else if (v.state === 'work') action = VILLAGER_WORK_LABEL[role] || '干活中';
+  else if (v.state === 'campfire') action = '营火取暖';
+  else action = role === 'idle' ? '闲逛中' : '前往工位';
+  return `${v.name || '幸存者'} · ${VILLAGER_ROLE_LABEL[role] || '幸存者'} · ${action}`;
+}
+
+export function triggerVillagerWave(sim, id, greet = '') {
+  const v = (sim?.villagers || []).find(x => x.id === id);
+  if (!v) return null;
+  v.waveT = VILLAGER_WAVE_DURATION;
+  v.greet = greet || v.greet || '';
+  return v;
+}
+
+function pushBubble(sim, v, kind) {
+  if (!sim.bubbles) sim.bubbles = [];
+  if (sim.bubbles.length >= VILLAGER_BUBBLE_MAX) return;
+  if (sim.bubbles.some(b => b.vid === v.id)) return;
+  sim.bubbles.push({ vid: v.id, kind, life: VILLAGER_BUBBLE_LIFE, maxLife: VILLAGER_BUBBLE_LIFE });
+}
 
 function rngOf(seed) {
   let s = seed >>> 0;
@@ -106,6 +171,7 @@ export function createTownSim(state) {
     vehicles: [],
     crates: [],
     effects: [],
+    bubbles: [],
     // v5.4 纯视觉丧尸行军状态机（与 combat.js / horde.js 完全解耦）
     zombieActors: [],
     zombieRng: rngOf(0x70515e),
@@ -279,7 +345,7 @@ export function syncAndTickZombies(sim, dt, incoming, visibleRightX) {
   return sim.zombieActors.filter(a => a.enterDelay <= 0);
 }
 
-function makeVillager(sim, role, index) {
+function makeVillager(sim, role, index, state) {
   const r = sim.rng;
   const d = JOBS[role] || JOBS.idle;
   const p = home(index);
@@ -287,7 +353,9 @@ function makeVillager(sim, role, index) {
   const lane = roadY(r);
   const v = {
     id: `v${sim.nextId++}`,
+    slot: index,
     role,
+    name: pickName(state, index),
     x: startX,
     y: lane,
     state: 'walk',
@@ -295,12 +363,28 @@ function makeVillager(sim, role, index) {
     path: [{ x: startX, y: lane }],
     dir: r() > 0.5 ? 1 : -1,
     animT: r() * 6,
+    phase: r() * 4,
     wait: r() * 2,
     shade: index % 5,
     tool: role,
+    cart: role === 'scavenger' && index % 2 === 0,
+    waveT: 0,
+    greet: '',
+    moving: false,
+    bubbleCd: 1.5 + r() * 4,
+    dest: 'work',
   };
-  // 初始错峰：纯视觉演出，确保打开页面即有工作/搬运/巡逻的不同生态，且脚底 100% 落地
-  if (index % 4 === 0) {
+  // 初始错峰：纯视觉演出，确保打开页面即有工作/搬运/烤火/走动的不同生态，且脚底 100% 落地
+  if (role === 'idle') {
+    const f = fireSpot(index);
+    v.state = 'campfire';
+    v.dest = 'campfire';
+    v.x = f.x;
+    v.y = clampFootY(f.y);
+    v.path = [];
+    v.dir = f.x < CAMPFIRE_X ? 1 : -1;
+    v.wait = 1 + r() * 3;
+  } else if (index % 4 === 0) {
     v.state = 'work';
     v.x = d.node[0] + (r() - 0.5) * 22;
     v.y = clampFootY(d.node[1] + (r() - 0.5) * 3);
@@ -309,12 +393,17 @@ function makeVillager(sim, role, index) {
   } else if (index % 4 === 1) {
     v.state = 'carry';
     v.carry = d.carry || 'crate';
+    v.dest = 'deliver';
     v.y = lane;
     v.path = [{ x: p.x, y: lane }, { x: p.x, y: p.y }];
   } else if (index % 4 === 2) {
-    v.state = 'rest';
-    v.x = p.x;
-    v.y = p.y;
+    const f = fireSpot(index);
+    v.state = 'campfire';
+    v.dest = 'campfire';
+    v.x = f.x;
+    v.y = clampFootY(f.y);
+    v.path = [];
+    v.dir = f.x < CAMPFIRE_X ? 1 : -1;
     v.wait = 1 + r() * 2;
   }
   v.y = clampFootY(v.y);
@@ -337,7 +426,7 @@ function syncPopulation(sim, state) {
     return role;
   });
   if (populationChanged) {
-    sim.villagers = Array.from({ length: n }, (_, i) => makeVillager(sim, roles[i], i));
+    sim.villagers = Array.from({ length: n }, (_, i) => makeVillager(sim, roles[i], i, state));
   }
   while (sim.vehicles.length < 2) {
     sim.vehicles.push({
@@ -351,9 +440,12 @@ function syncPopulation(sim, state) {
   }
   while (sim.villagers.length > n) sim.villagers.pop();
   sim.villagers.forEach((v, i) => {
+    v.slot = i;
+    if (!v.name) v.name = pickName(state, i);
     if (v.role !== roles[i]) {
       v.role = roles[i];
       v.carry = null;
+      v.cart = v.role === 'scavenger' && i % 2 === 0;
       goWork(sim, v);
     }
   });
@@ -372,6 +464,7 @@ function goWork(sim, v) {
     { x: tx, y: ty },
   ];
   v.state = 'walk';
+  v.dest = 'work';
   v.wait = 0;
 }
 
@@ -384,6 +477,35 @@ function goHome(sim, v, i) {
     { x: p.x, y: clampFootY(p.y) },
   ];
   v.state = v.carry ? 'carry' : 'walk';
+  v.dest = 'deliver';
+  v.wait = 0;
+}
+
+// v5.6 休整：走到集装箱营房前油桶营火旁围站烤火（脚底严格钳位在地面走廊内）
+function goCampfire(sim, v, i) {
+  const f = fireSpot(i);
+  const lane = roadY(sim.rng);
+  v.path = [
+    { x: v.x, y: lane },
+    { x: f.x, y: lane },
+    { x: f.x, y: clampFootY(f.y) },
+  ];
+  v.state = 'walk';
+  v.dest = 'campfire';
+  v.carry = null;
+  v.wait = 0;
+}
+
+// 空闲幸存者：在营地中心一带闲逛几步后再回营火
+function goWander(sim, v) {
+  const lane = roadY(sim.rng);
+  const tx = Math.max(470, Math.min(600, 470 + sim.rng() * 130));
+  v.path = [
+    { x: v.x, y: lane },
+    { x: tx, y: lane },
+  ];
+  v.state = 'walk';
+  v.dest = 'wander';
   v.wait = 0;
 }
 
@@ -392,28 +514,46 @@ export function tickTownSim(sim, dt, state) {
   dt = Math.min(dt, 2);
   sim.time += dt;
   syncPopulation(sim, state);
+  if (!sim.bubbles) sim.bubbles = [];
   sim.villagers.forEach((v, i) => {
-    v.animT += dt * (v.state === 'rest' ? 2 : 7);
+    v.slot = i;
+    v.moving = false;
+    // v5.6 点击挥手：约 0.8s 轻轻蹦跳 + 举手回应，期间原地不动
+    if (v.waveT > 0) {
+      v.waveT = Math.max(0, v.waveT - dt);
+      v.animT += dt * 8;
+      v.y = clampFootY(v.y);
+      return;
+    }
+    v.animT += dt * (v.state === 'campfire' ? 2.4 : 7);
     if (v.state === 'work') {
       v.y = clampFootY(v.y);
       v.wait -= dt;
+      v.bubbleCd -= dt;
       if (v.wait <= 0) {
         v.carry = JOBS[v.role]?.carry || null;
+        pushBubble(sim, v, v.role === 'farmer' ? 'leaf' : v.role === 'water' ? 'drop' : 'gear');
         goHome(sim, v, i);
       }
       return;
     }
-    if (v.state === 'rest') {
+    if (v.state === 'campfire') {
       v.y = clampFootY(v.y);
       v.wait -= dt;
-      if (v.wait <= 0) goWork(sim, v);
+      v.bubbleCd -= dt;
+      if (v.bubbleCd <= 0) {
+        v.bubbleCd = 4 + sim.rng() * 5;
+        pushBubble(sim, v, 'flame');
+      }
+      if (v.wait <= 0) {
+        if (v.role === 'idle') goWander(sim, v);
+        else goWork(sim, v);
+      }
       return;
     }
     const to = v.path[0];
     if (!to) {
-      v.carry = null;
-      v.state = 'rest';
-      v.wait = 1.5 + sim.rng() * 3;
+      arriveAt(sim, v, i);
       v.y = clampFootY(v.y);
       return;
     }
@@ -432,18 +572,12 @@ export function tickTownSim(sim, dt, state) {
       v.x += (dx / dist) * step;
       v.y += (dy / dist) * step;
     }
+    v.moving = true;
+    // 4 帧摆臂迈步相位严格随位移推进（与丧尸行军同一套节奏）
+    v.phase = ((v.phase || 0) + step * 0.3) % 4;
     // 绝对防漂浮钳位
     v.y = clampFootY(v.y);
-    if (!v.path.length) {
-      if (v.state === 'carry') {
-        v.carry = null;
-        v.state = 'rest';
-        v.wait = 0.8 + sim.rng() * 2;
-      } else {
-        v.state = 'work';
-        v.wait = 2.5 + sim.rng() * 4;
-      }
-    }
+    if (!v.path.length) arriveAt(sim, v, i);
   });
   for (const t of sim.vehicles) {
     t.x += dt * t.speed * t.dir;
@@ -453,7 +587,27 @@ export function tickTownSim(sim, dt, state) {
     if (t.x < 74) t.dir = 1;
   }
   sim.effects = sim.effects.filter(e => (e.life -= dt) > 0);
+  sim.bubbles = sim.bubbles.filter(b => (b.life -= dt) > 0);
   return sim;
+}
+
+function arriveAt(sim, v, i) {
+  const dest = v.dest || 'work';
+  if (dest === 'deliver') {
+    // 物资送达仓库/营房门口 → 卸货后去营火旁休整
+    v.carry = null;
+    goCampfire(sim, v, i);
+  } else if (dest === 'campfire') {
+    v.state = 'campfire';
+    v.wait = 2.5 + sim.rng() * 4;
+    v.dir = v.x < CAMPFIRE_X ? 1 : -1;
+  } else if (dest === 'wander') {
+    goCampfire(sim, v, i);
+  } else {
+    v.state = 'work';
+    v.wait = 2.5 + sim.rng() * 4;
+  }
+  v.y = clampFootY(v.y);
 }
 
 export function getTownSimDebug(sim) {
@@ -467,14 +621,19 @@ export function getTownSimDebug(sim) {
     },
     villagers: (sim?.villagers || []).map(v => ({
       id: v.id,
-      role: v.role,
+      name: v.name,
+      role: normalizeRole(v.role),
+      job: v.role,
       x: v.x,
       y: v.y,
       footY: v.y,
-      state: v.state,
+      state: (v.waveT || 0) > 0 ? 'wave' : v.state,
       carry: v.carry,
+      cart: !!v.cart,
       dir: v.dir,
+      text: describeVillager(v),
     })),
     vehicles: sim?.vehicles.map(v => ({ x: v.x, y: v.y, dir: v.dir })) || [],
+    bubbles: (sim?.bubbles || []).length,
   };
 }

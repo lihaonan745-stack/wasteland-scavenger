@@ -24,6 +24,11 @@ import {
   syncAndTickZombies,
   staggerZombie,
   getTownSimDebug,
+  normalizeRole,
+  describeVillager,
+  triggerVillagerWave,
+  VILLAGER_ROLE_LABEL,
+  CAMPFIRE_X,
 } from '../engine/town-sim.js';
 import { getBuildingUnlockState, getAllUnlockStates } from './unlock-state.js';
 
@@ -1204,22 +1209,306 @@ const SQUAD = {
   scavenger: { skin: '#c29c7c', hair: '#292522', hat: '#5c4b37', top: '#69503a', top2: '#85664b', pants: '#312c28', gear: 'rifle', goggles: true },
 };
 
+/* ───────── v5.6 精绘营地小人：13×24px 硬朗写实比例 + 4 帧步态 + 职业具象物资 + 干活动作 ───────── */
+const VILLAGER_W = 13;
+const VILLAGER_H = 24;
+
+const VLOOK = {
+  farmer: {
+    line: '#1b2418', skin: '#c9a585', hair: '#3a2c22',
+    hat: '#b9a273', hat2: '#8d784f',            // 遮阳布帽
+    top: '#4a6b41', top2: '#628a55', apron: '#2f4a30', // 深绿耐脏围裙
+    pants: '#35393c', boot: '#1e1c1a',
+  },
+  water: {
+    line: '#16222b', skin: '#c6a182', hair: '#27262a',
+    hat: '#3d5567', hat2: '#58788c',
+    top: '#44647d', top2: '#5f86a0', cape: '#2c4454', // 冷灰蓝防水工装 + 披肩
+    pants: '#2b3138', boot: '#191c20',
+  },
+  scavenger: {
+    line: '#241a12', skin: '#c09a7b', hair: '#3a2820',
+    hat: '#d9732a', hat2: '#f2a44c',            // 铁锈橘黄安全帽
+    top: '#5d4a3b', top2: '#7b6350', goggles: '#63b4cf',
+    pants: '#302c28', boot: '#1c1815',
+  },
+  tech: {
+    line: '#1b2026', skin: '#cba888', hair: '#2a2826',
+    top: '#8d959d', top2: '#adb5bd', scarf: '#4b7382', // 浅灰工装 + 防尘围巾
+    goggles: '#63b4cf', badge: '#6fe0e0',
+    pants: '#353b43', boot: '#1b1e22',
+  },
+  idle: {
+    line: '#1f1a14', skin: '#c7a283', hair: '#352c25',
+    top: '#6b5a41', top2: '#86714f',            // 深卡其
+    jacket: '#3f4d60', jacket2: '#56677d',      // 旧牛仔夹克
+    pack: '#4a4034', pack2: '#5f5344',
+    pants: '#2f2d2b', boot: '#1b1917',
+  },
+};
+
+const GREETINGS = {
+  farmer: ['收成还行', '苗长高了', '有新鲜菜'],
+  water: ['水够喝', '井水干净', '桶满了'],
+  scavenger: ['收到！', '又拆一车', '废铁不少'],
+  tech: ['设备正常', '修好了', '零件够用'],
+  idle: ['防线稳着呢', '物资够用', '歇会儿'],
+};
+
+// 极克制微图标气泡（9×8 像素图标 + 1px 深色衬底，整体 ≤12px）
+const BUBBLES = {
+  leaf: { rows: ['....gg...', '...gGGg..', '..gGGGg..', '..gGGg...', '.gGg.....', '.gg......', 'g........', '.........'], pal: { g: '#3f6b34', G: '#8fd16a' } },
+  drop: { rows: ['....b....', '...bb....', '...bBb...', '..bBBb...', '..bBBb...', '..bBb....', '...b.....', '.........'], pal: { b: '#2f6f8c', B: '#8fd8f2' } },
+  gear: { rows: ['...yyy...', '..yYYYy..', '.yYYyYYy.', '..yYyYy..', '.yYYyYYy.', '..yYYYy..', '...yyy...', '.........'], pal: { y: '#7a6238', Y: '#e0b24a' } },
+  flame: { rows: ['....o....', '...oo....', '..oOo....', '..oOOo...', '.oOOOo...', '.oOOOo...', '..oOo....', '.........'], pal: { o: '#c45323', O: '#f7d56e' } },
+};
+
+function microBubble(P, ctx, x, y, kind, alpha) {
+  const def = BUBBLES[kind] || BUBBLES.gear;
+  const X = Math.round(x) - 5;
+  const Y = Math.round(y) - 9;
+  const prev = ctx.globalAlpha;
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  P(X - 1, Y - 1, 11, 10, 'rgba(14, 17, 22, 0.82)');
+  def.rows.forEach((row, ry) => {
+    for (let rx = 0; rx < row.length; rx++) {
+      const c = row[rx];
+      if (c === '.') continue;
+      P(X + rx, Y + ry, 1, 1, def.pal[c]);
+    }
+  });
+  ctx.globalAlpha = prev;
+}
+
+/**
+ * 精绘营地小人。返回实际渲染包围尺寸（供命中检测与 QA 断言）。
+ * 坐标：X0 = cx-6（13px 宽），Y0 = footY-24（24px 高，含 1px 深色同类色描边）。
+ */
+function villager(P, ctx, s, cx, footY, o) {
+  const by = Math.round(footY);
+  const d = o.dir < 0 ? -1 : 1;
+  const look = VLOOK[o.role] || VLOOK.idle;
+  const X0 = Math.round(cx) - 6;
+  const Y0 = by - VILLAGER_H;
+  const moving = !!o.moving;
+  const phase = ((Math.floor(o.phase ?? 0) % 4) + 4) % 4;
+  const stride = !moving ? 0 : (phase === 0 ? 1 : phase === 2 ? -1 : 0);
+  const bob = moving && (phase === 1 || phase === 3) ? -1 : 0;
+  const waveProg = o.state === 'wave' ? Math.max(0, Math.min(1, 1 - (o.waveT || 0) / 0.8)) : 0;
+  const hop = o.state === 'wave' ? Math.round(Math.sin(Math.PI * waveProg) * 3) : 0;
+  const workBeat = Math.floor((o.animT || 0) * 1.6) % 2;
+
+  // 干活动作：农夫弯腰照料、拾荒工俯身焊割、技术员半蹲检修
+  let uy = 0;
+  let ux = 0;
+  if (o.state === 'work') {
+    if (o.role === 'farmer') { uy = 2 + workBeat; ux = 1; }
+    else if (o.role === 'scavenger') { uy = 1; ux = 1; }
+    else if (o.role === 'tech') { uy = 1; ux = 0; }
+  }
+  const ub = bob + uy - hop;      // 上半身纵向偏移
+  const crouch = o.state === 'work' && o.role === 'farmer' ? 2 : (o.state === 'work' ? 1 : 0);
+
+  const m = (x, w) => (d > 0 ? x : VILLAGER_W - x - w);
+  const R = (x, y, w, h, c) => P(X0 + m(x, w), Y0 + y, w, h, c);
+  const part = (x, y, w, h, c) => { R(x - 1, y - 1, w + 2, h + 2, look.line); R(x, y, w, h, c); };
+
+  drawShadow(ctx, cx, by, 6.6, 2.4, s);
+
+  /* 双腿：4 帧交替迈步（脚底严格贴地；后迈腿先画，前迈腿后画以保证双腿都清晰可辨） */
+  const legX = [3, 8];
+  const frontIdx = stride > 0 ? 0 : 1;
+  const legs = [0, 1].map(i => {
+    const isFront = stride !== 0 && i === frontIdx;
+    return { x: legX[i] + (stride === 0 ? 0 : (isFront ? 1 : -1)), lift: stride !== 0 && !isFront ? 1 : 0 };
+  });
+  const legOrder = stride === 0 ? [0, 1] : (frontIdx === 0 ? [1, 0] : [0, 1]);
+  for (const i of legOrder) {
+    const lg = legs[i];
+    const h = 8 - lg.lift - crouch;
+    part(lg.x, 23 - h - hop, 2, h, look.pants);
+    R(lg.x, 22 - hop, 2, 1, look.boot);
+  }
+
+  /* 躯干 */
+  part(3 + ux, 8 + ub, 7, 9, look.top);
+  R(4 + ux, 9 + ub, 5, 2, look.top2);
+
+  /* 头 */
+  part(4 + ux, 1 + ub, 5, 7, look.skin);
+  R(4 + ux, 1 + ub, 5, 2, look.hair);
+  R(7 + ux, 4 + ub, 1, 1, '#2b2420');   // 1px 眼神：让朝向一眼可辨
+
+  /* 职业外观细节 */
+  if (o.role === 'farmer') {
+    R(4 + ux, 0 + ub, 5, 2, look.hat2);
+    R(2 + ux, 2 + ub, 9, 1, look.hat);       // 宽帽檐
+    R(4 + ux, 11 + ub, 5, 6, look.apron);    // 深绿围裙
+    R(5 + ux, 9 + ub, 1, 3, look.apron);
+    R(8 + ux, 9 + ub, 1, 3, look.apron);
+  } else if (o.role === 'water') {
+    R(4 + ux, 0 + ub, 5, 2, look.hat);
+    R(3 + ux, 2 + ub, 7, 1, look.hat2);
+    R(2 + ux, 8 + ub, 9, 3, look.cape);      // 防水披肩
+    R(3 + ux, 11 + ub, 7, 1, look.cape);
+  } else if (o.role === 'scavenger') {
+    R(3 + ux, 0 + ub, 7, 3, look.hat);       // 铁锈橘黄安全帽
+    R(2 + ux, 2 + ub, 9, 1, look.hat2);
+    R(4 + ux, 4 + ub, 5, 2, look.goggles);   // 护目镜
+    R(4 + ux, 6 + ub, 5, 1, '#2a3d47');
+  } else if (o.role === 'tech') {
+    R(3 + ux, 8 + ub, 7, 2, look.scarf);     // 防尘围巾
+    R(4 + ux, 4 + ub, 5, 2, look.goggles);   // 护目镜
+    R(7 + ux, 12 + ub, 2, 2, look.badge);
+  } else {
+    R(0 + ux, 8 + ub, 2, 7, look.pack);      // 背包（在身后）
+    R(0 + ux, 9 + ub, 1, 3, look.pack2);
+    R(3 + ux, 8 + ub, 2, 9, look.jacket);    // 旧牛仔夹克敞开
+    R(8 + ux, 8 + ub, 2, 9, look.jacket);
+    R(3 + ux, 8 + ub, 7, 2, look.jacket2);
+    R(5 + ux, 10 + ub, 3, 7, look.top);
+  }
+
+  /* 手臂（依状态切换；画在职业细节之后，避免被围裙/披肩盖住） */
+  if (o.state === 'carry') {
+    part(8, 10 + ub, 3, 4, look.top2);
+  } else if (o.state === 'wave') {
+    const wig = Math.floor((o.animT || 0) * 7) % 2;
+    part(1, 9 + ub, 2, 7, look.top2);
+    part(9 + wig, 2 + ub, 2, 8, look.top2);   // 举手挥手
+    R(9 + wig, 1 + ub, 2, 2, look.skin);
+  } else if (o.state === 'campfire') {
+    const warm = Math.floor((o.animT || 0) * 0.7) % 3 === 0;
+    if (warm) {
+      part(8, 10 + ub, 4, 2, look.top2);      // 偶尔双手前伸取暖
+      R(12, 10 + ub, 1, 2, look.skin);
+    } else {
+      part(1, 9 + ub, 2, 7, look.top2);
+      part(10, 9 + ub, 2, 7, look.top2);
+    }
+  } else if (o.state === 'work') {
+    part(1, 9 + ub, 2, 7, look.top2);
+    const swing = workBeat ? 2 : 0;
+    if (o.role === 'water') {
+      part(9, 6 + ub + swing, 2, 7, look.top2);       // 提拉井绳
+      R(10, 4 + ub + swing, 1, 3, '#8a8172');
+    } else if (o.role === 'scavenger') {
+      part(9, 10 + ub, 3, 3, look.top2);               // 焊枪前伸
+      R(12, 10 + ub, 2, 2, '#3a3f45');
+      if (workBeat) R(13, 9 + ub, 2, 2, '#fff0a8');
+    } else if (o.role === 'tech') {
+      part(9, 8 + ub + swing, 2, 5, look.top2);       // 小扳手敲修
+      R(11, 6 + ub + swing, 2, 4, '#99a1a8');
+      R(11, 5 + ub + swing, 3, 1, '#b9c1c9');
+    } else {
+      part(9, 11 + ub + swing, 2, 5, look.top2);      // 农夫弯腰照料
+      R(11, 15 + ub + swing, 2, 2, look.skin);
+    }
+  } else {
+    const sw = stride;
+    part(1, 9 + ub + sw, 2, 7, look.top2);
+    part(10, 9 + ub - sw, 2, 7, look.top2);
+  }
+
+  /* 具象搬运物资 */
+  if (o.state === 'carry' && o.carry) {
+    if (o.carry === 'veg') {                 // 嫩绿蔬菜筐
+      R(10, 8 + ub, 7, 4, '#4f7d3f');
+      R(11, 7 + ub, 2, 2, '#8fd16a');
+      R(14, 7 + ub, 2, 2, '#7fb85a');
+      R(10, 12 + ub, 7, 4, '#7a5d3d');
+      R(11, 13 + ub, 5, 1, '#a8835a');
+    } else if (o.carry === 'bucket') {       // 泛蓝反光净水桶
+      R(11, 12 + ub, 6, 7, '#3d728a');
+      R(12, 13 + ub, 4, 1, '#a6e2f5');
+      R(12, 16 + ub, 2, 1, '#2b5367');
+      R(11, 10 + ub, 6, 1, '#6b7480');
+      R(11, 11 + ub, 1, 1, '#6b7480');
+    } else if (o.carry === 'scrap' && o.cart) { // 推小手推车
+      R(12, 15, 10, 3, '#4a5056');
+      R(12, 12, 10, 3, '#5c6066');
+      R(13, 10, 7, 2, '#7b828b');
+      R(16, 11, 3, 1, '#8c5338');
+      R(11, 13, 1, 4, '#3a3f45');
+      R(13, 18, 4, 4, '#1f2226');
+      R(14, 19, 2, 2, '#6f7780');
+    } else if (o.carry === 'scrap') {        // 肩扛废铁捆（不遮挡面部）
+      R(9, 5 + ub, 8, 4, '#5c6066');
+      R(10, 4 + ub, 5, 2, '#8b9199');
+      R(15, 6 + ub, 2, 2, '#8c5338');
+      R(10, 8 + ub, 1, 3, '#3a3f45');
+    } else if (o.carry === 'parts') {        // 带青蓝微光的精密零件/数据箱
+      R(10, 10 + ub, 7, 5, '#2f4a55');
+      R(11, 11 + ub, 5, 2, '#6fe0e0');
+      R(11, 14 + ub, 5, 1, '#1d3139');
+    } else {
+      R(10, 10 + ub, 7, 5, '#7a5d3d');
+      R(11, 11 + ub, 5, 1, '#c49645');
+    }
+  }
+
+  return { w: VILLAGER_W + (o.role === 'idle' ? 1 : 0), h: VILLAGER_H };
+}
+
+/**
+ * v5.6 调试/QA 用：把单个营地小人精灵渲染到任意 2D 上下文（纯绘制，无状态副作用）。
+ * 供自动化断言精确核对精灵尺寸与像素构成。
+ */
+export function renderVillagerSprite(ctx, zoom, x, footY, o) {
+  const P = makeP(ctx, zoom, 0);
+  return villager(P, ctx, { zoom, dpr: 1, offset: 0 }, x, footY, o);
+}
+
 function truck(P, ctx, s, x, footY, dir, t, v) {
   const X = Math.round(x);
   const Y = Math.round(footY) - 13;
   const body = v ? '#5e4c3b' : '#4a5448';
   const hi = v ? '#78624d' : '#606d5e';
+  const d = dir < 0 ? -1 : 1;
+  const PX = (x0, w) => X + (d > 0 ? x0 : 32 - x0 - w);
+
+  // 温暖前照灯光锥（画在车身之前，不遮挡车轮与货堆）
+  {
+    const z = s.zoom * s.dpr;
+    const hx = Math.round((PX(32, 0) - s.offset) * z);
+    const hy = Math.round((Y + 8) * z);
+    const len = Math.round(46 * z);
+    const g = ctx.createLinearGradient(hx, hy, hx + d * len, hy + Math.round(8 * z));
+    g.addColorStop(0, 'rgba(248, 214, 140, 0.34)');
+    g.addColorStop(1, 'rgba(248, 214, 140, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(hx, hy - Math.round(1 * z));
+    ctx.lineTo(hx + d * len, hy + Math.round(1 * z));
+    ctx.lineTo(hx + d * len, hy + Math.round(15 * z));
+    ctx.lineTo(hx, hy + Math.round(3 * z));
+    ctx.closePath();
+    ctx.fill();
+  }
+
   drawShadow(ctx, X + 16, footY, 17, 2.5, s);
   box(P, X, Y + 3, 32, 9, body, LINE);
-  P(P_X(X, dir, 1, 14), Y - 3, 17, 7, '#3f4448');
-  P(P_X(X, dir, 2, 15), Y - 2, 15, 2, hi);
-  box(P, P_X(X, dir, 19, 1), Y - 1, 12, 8, body, LINE);
-  P(P_X(X, dir, 22, 3), Y + 1, 6, 4, '#27353d');
-  // 车灯微光
-  P(P_X(X, dir, 31, -1), Y + 7, 2, 2, '#f0d48a');
+  // 车厢货堆（木箱 + 废铁捆 + 防水布）
+  P(PX(2, 17), Y - 3, 17, 7, '#3f4448');
+  P(PX(3, 15), Y - 2, 15, 2, hi);
+  box(P, PX(3, 7), Y - 6, 7, 4, '#7a5d3d', LINE_RUST);
+  P(PX(4, 5), Y - 5, 5, 1, '#a8835a');
+  box(P, PX(11, 7), Y - 5, 7, 3, '#5c6066', LINE);
+  P(PX(12, 4), Y - 4, 4, 1, '#8c5338');
+  // 驾驶室
+  box(P, PX(19, 12), Y - 1, 12, 8, body, LINE);
+  P(PX(22, 6), Y + 1, 6, 4, '#27353d');
+  P(PX(23, 4), Y + 1, 2, 1, '#4f6573');
+  // 车灯
+  P(PX(31, 2), Y + 7, 2, 2, '#f6dd96');
+  // 车轮转动帧（轮辐按 4 帧循环）
+  const spin = Math.floor(t * 1.4) % 4;
   for (const wx of [X + 5, X + 23]) {
     box(P, wx, Y + 9, 6, 5, '#1f2226', LINE);
-    P(wx + 2, Y + 11, 2, 1, '#6f7780');
+    if (spin === 0) P(wx + 2, Y + 11, 2, 1, '#6f7780');
+    else if (spin === 1) P(wx + 3, Y + 10, 1, 3, '#6f7780');
+    else if (spin === 2) P(wx + 2, Y + 12, 2, 1, '#6f7780');
+    else P(wx + 2, Y + 10, 1, 3, '#6f7780');
   }
 }
 
@@ -1464,8 +1753,8 @@ function drawLabel(P, r, boss) {
   P(x, y, w, 1, boss ? '#e09f3e' : '#56606b');
 }
 
-// 水平优先错位，Y 严格钳位在地面走廊内
-const VSEP_X = [0, 9, -9, 17, -17, 24, -24];
+// 水平优先错位，Y 严格钳位在地面走廊内（v5.6 小人加宽至 13px，错位间距同步放大）
+const VSEP_X = [0, 14, -14, 26, -26, 38, -38];
 
 let api = null;
 export function initTownCanvas(canvas, ctxObj) {
@@ -1497,6 +1786,14 @@ export function initTownCanvas(canvas, ctxObj) {
     totalLootOrbsSpawned: 0,
     lastGuardsDebug: [],
     lastZombiesDebug: [],
+    // v5.6 营地小人命中检测、挥手计数与微粒子
+    lastVillagerDebug: [],
+    villagerDust: [],
+    villagerSparks: [],
+    waveCount: 0,
+    hoverVillagerId: null,
+    pinnedVillagerId: null,
+    tipTick: 0,
   };
   api = { ...ctxObj, state };
   // 只读调试钩子（供自动化 QA 与截图验收精确断言）
@@ -1535,6 +1832,9 @@ export function initTownCanvas(canvas, ctxObj) {
       visibleLabels,
       guards: state.lastGuardsDebug.map(g => ({ ...g })),
       zombies: state.lastZombiesDebug.map(z => ({ ...z })),
+      villagers: state.lastVillagerDebug.map(v => ({ ...v, renderHeight: v.renderH, renderWidth: v.renderW })),
+      waveCount: state.waveCount || 0,
+      campfireX: CAMPFIRE_X,
       fxCounts: {
         tracers: state.tracers.length,
         totalTracersSpawned: state.totalTracersSpawned,
@@ -1568,6 +1868,20 @@ export function initTownCanvas(canvas, ctxObj) {
   const onMove = e => {
     if (!state.dragging) {
       const p = screenToWorld(state, e);
+      // v5.6 小人优先命中：不抢建筑悬停、不干扰拖拽
+      const vv = findVillagerAt(p);
+      const vid = vv ? vv.id : null;
+      if (state.hoverVillagerId !== vid) {
+        state.hoverVillagerId = vid;
+        api.onVillagerHover?.(vid ? { ...vv } : null);
+      }
+      if (vid) {
+        if (state.hovered) {
+          state.hovered = null;
+          api.onHover?.(null);
+        }
+        return;
+      }
       const hit = findBuildingAt(p);
       if (state.hovered !== hit) {
         state.hovered = hit;
@@ -1587,6 +1901,10 @@ export function initTownCanvas(canvas, ctxObj) {
     if (state.hovered) {
       state.hovered = null;
       api.onHover?.(null);
+    }
+    if (state.hoverVillagerId) {
+      state.hoverVillagerId = null;
+      api.onVillagerHover?.(null);
     }
   };
   const onUp = e => {
@@ -1614,6 +1932,16 @@ export function initTownCanvas(canvas, ctxObj) {
       state.offset += (state.targetOffset - state.offset) * Math.min(1, dt * 12);
       state.frames++;
       draw(state, api);
+      // v5.6 名牌跟随：每 6 帧把当前悬停/点击小人的最新位置推给 UI
+      if (state.pinnedVillagerId && state.time >= (state.pinnedUntil || 0)) {
+        state.pinnedVillagerId = null;
+        api.onVillagerPinEnd?.();
+      }
+      const trackId = state.hoverVillagerId || state.pinnedVillagerId;
+      if (trackId && (state.tipTick = ((state.tipTick || 0) + 1) % 6) === 0) {
+        const info = state.lastVillagerDebug.find(v => v.id === trackId);
+        if (info) api.onVillagerAnchor?.({ ...info });
+      }
       const tKey = `${Math.round(state.offset * 10)}|${Math.round(state.zoom * 1000)}|${Math.round(state.width)}|${Math.round(state.height)}`;
       if (state.lastTransformKey !== tKey) {
         state.lastTransformKey = tKey;
@@ -1655,9 +1983,30 @@ function findBuildingAt(p) {
   if (p.x >= DEFENSE_TOWER_X - 4 && p.x <= BARRICADE_X + 16 && p.y >= 48 && p.y <= 198) return 'defense';
   return null;
 }
+function findVillagerAt(p) {
+  const list = api?.state?.lastVillagerDebug || [];
+  // 自上而下（最靠前的小人优先）
+  for (let i = list.length - 1; i >= 0; i--) {
+    const v = list[i];
+    if (Math.abs(p.x - v.x) <= 9 && p.y >= v.footY - v.renderH - 3 && p.y <= v.footY + 3) return v;
+  }
+  return null;
+}
 function hitTest(e) {
   const s = api.state;
   const p = screenToWorld(s, e);
+  // v5.6 小人精准命中优先：点击立刻触发约 0.8s 蹦跳挥手 + 名牌招呼语，绝不抢建筑/铭牌点击
+  const vv = findVillagerAt(p);
+  if (vv) {
+    s.waveCount = (s.waveCount || 0) + 1;
+    const pool = GREETINGS[vv.role] || GREETINGS.idle;
+    const greet = pool[s.waveCount % pool.length];
+    triggerVillagerWave(s.sim, vv.id, greet);
+    s.pinnedVillagerId = vv.id;
+    s.pinnedUntil = s.time + 3.6;
+    api.onVillagerClick?.({ ...vv, greet, text: `${vv.name} · ${VILLAGER_ROLE_LABEL[vv.role] || '幸存者'} · 挥手回应` });
+    return;
+  }
   const zs = (s.sim?.zombieActors || []).filter(a => a.state !== 'dying' && a.enterDelay <= 0);
   const z = zs.find(z => Math.hypot(z.x - p.x, z.y - 10 - p.y) < 19);
   if (z) { api.onTapZombie(); return; }
@@ -1793,7 +2142,7 @@ function draw(s, api) {
   for (const o of vs) {
     for (const dx of VSEP_X) {
       const tx = o.v.x + dx;
-      if (!placed.some(p => Math.abs(p.x - tx) < 8 && Math.abs(p.y - o.y) < 5)) {
+      if (!placed.some(p => Math.abs(p.x - tx) < 13 && Math.abs(p.y - o.y) < 9)) {
         o.x = tx;
         break;
       }
@@ -1989,18 +2338,41 @@ function draw(s, api) {
   });
 
   const zombiesDebug = [];
+  const villagerDebug = [];
   actors.sort((a, b) => a.y - b.y);
   for (const a of actors) {
     if (a.kind === 'villager') {
       const v = a.o.v;
-      const base = OUTFIT[v.role] || OUTFIT.idle;
-      const oo = {
-        ...base, dir: v.dir,
-        frame: v.state === 'rest' ? 0 : Math.floor(v.animT * 1.4) % 2,
-        carry: v.state === 'carry' ? (v.carry || 'crate') : null,
-        work: v.state === 'work',
-      };
-      person(P, ctx, s, a.o.x, a.o.y, oo);
+      const role = normalizeRole(v.role);
+      const st = (v.waveT || 0) > 0 ? 'wave' : v.state;
+      const carry = v.state === 'carry' ? (v.carry || 'crate') : null;
+      const dims = villager(P, ctx, s, a.o.x, a.o.y, {
+        role, dir: v.dir, state: st, carry, cart: v.cart,
+        moving: v.moving, phase: v.phase, animT: v.animT, waveT: v.waveT,
+      });
+      villagerDebug.push({
+        id: v.id,
+        name: v.name,
+        role,
+        state: st,
+        x: a.o.x,
+        footY: a.o.y,
+        renderW: dims.w,
+        renderH: dims.h,
+        carry,
+        cart: !!v.cart,
+        dir: v.dir,
+        greet: v.greet || '',
+        text: describeVillager(v),
+      });
+      // 高速搬运/推车：脚后极克制的 1-2px 尘土微粒
+      if (v.moving && (carry || v.cart) && s.villagerDust.length < 14 && Math.random() < 0.28) {
+        s.villagerDust.push({ x: a.o.x - v.dir * (5 + Math.random() * 3), y: a.o.y - 1, vx: -v.dir * (4 + Math.random() * 5), vy: -3 - Math.random() * 4, s: Math.random() < 0.5 ? 1 : 2, life: 0.42 });
+      }
+      // 拾荒工在拆解场干活时偶发暖黄小焊花
+      if (v.state === 'work' && role === 'scavenger' && s.villagerSparks.length < 10 && Math.random() < 0.16) {
+        s.villagerSparks.push({ x: a.o.x + v.dir * 8, y: a.o.y - 12, vx: v.dir * (6 + Math.random() * 16), vy: -14 - Math.random() * 16, life: 0.34 });
+      }
     } else if (a.kind === 'truck') {
       truck(P, ctx, s, a.tr.x, a.y, a.tr.dir, a.tr.animT, a.i);
     } else if (a.kind === 'squad') {
@@ -2062,6 +2434,29 @@ function draw(s, api) {
     }
   }
   s.lastZombiesDebug = zombiesDebug;
+  s.lastVillagerDebug = villagerDebug;
+
+  /* v5.6 小人脚下微尘、拾荒焊花与克制微图标气泡 */
+  for (const p of s.villagerDust) {
+    p.x += p.vx * 0.016;
+    p.y += p.vy * 0.016;
+    p.life -= 0.016;
+    P(p.x, p.y, p.s, p.s, `rgba(176, 162, 140, ${Math.max(0, Math.min(0.38, p.life)).toFixed(2)})`);
+  }
+  s.villagerDust = s.villagerDust.filter(p => p.life > 0);
+  for (const p of s.villagerSparks) {
+    p.x += p.vx * 0.016;
+    p.y += p.vy * 0.016;
+    p.vy += 90 * 0.016;
+    p.life -= 0.016;
+    P(p.x, p.y, 2, 2, p.life > 0.2 ? '#fff0a8' : '#e09f3e');
+  }
+  s.villagerSparks = s.villagerSparks.filter(p => p.life > 0);
+  for (const b of s.sim.bubbles || []) {
+    const vd = villagerDebug.find(x => x.id === b.vid);
+    if (!vd) continue;
+    microBubble(P, ctx, vd.x + 2, vd.footY - vd.renderH - 3, b.kind, Math.min(1, b.life / 0.45));
+  }
 
   // 高速清晰曳光弹轨迹线（横穿中区交火带）
   for (const tr of s.tracers) {

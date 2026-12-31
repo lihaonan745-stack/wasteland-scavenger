@@ -657,6 +657,103 @@ export function syncBuildingLabels() {
   }
 }
 
+/* ───────── v5.6 营地小人极简暗色名牌（悬停 / 点击挥手回应） ───────── */
+let villagerHoverInfo = null;
+let villagerPinInfo = null;
+let villagerGreet = '';
+let villagerTipKey = '';
+
+function villagerTipEl() {
+  let el = document.getElementById('villager-tip');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'villager-tip';
+    el.className = 'villager-tip';
+    el.setAttribute('role', 'status');
+    el.hidden = true;
+    document.querySelector('.town-strip')?.append(el);
+  }
+  return el;
+}
+
+export function setHoveredVillager(info) {
+  villagerHoverInfo = info || null;
+  syncVillagerTip();
+}
+
+export function clickVillager(info) {
+  if (!info) return;
+  villagerPinInfo = info;
+  villagerGreet = info.greet || '';
+  syncVillagerTip();
+}
+
+export function anchorVillager(info) {
+  if (!info) return;
+  if (villagerHoverInfo && villagerHoverInfo.id === info.id) villagerHoverInfo = info;
+  if (villagerPinInfo && villagerPinInfo.id === info.id) villagerPinInfo = { ...villagerPinInfo, ...info };
+  syncVillagerTip();
+}
+
+export function endVillagerPin() {
+  villagerPinInfo = null;
+  villagerGreet = '';
+  syncVillagerTip();
+}
+
+function syncVillagerTip() {
+  if (!ctx) return;
+  const el = villagerTipEl();
+  const info = villagerHoverInfo || villagerPinInfo;
+  if (!info) {
+    el.hidden = true;
+    villagerTipKey = '';
+    return;
+  }
+  const greet = villagerPinInfo && villagerPinInfo.id === info.id ? villagerGreet : '';
+  const key = `${info.id}|${info.text}|${greet}`;
+  if (key !== villagerTipKey) {
+    villagerTipKey = key;
+    el.textContent = '';
+    el.append(h('span', { class: 'vt-text', text: info.text }));
+    if (greet) el.append(h('span', { class: 'vt-greet', text: `「${greet}」` }));
+  }
+  el.hidden = false;
+  positionVillagerTip(el, info);
+}
+
+function positionVillagerTip(el, info) {
+  const d = ctx.canvasDebug?.();
+  if (!d || !d.zoom) return;
+  const strip = el.parentElement;
+  const stripRect = strip.getBoundingClientRect();
+  const w = el.offsetWidth || 168;
+  const hgt = el.offsetHeight || 20;
+  const x = (info.x - d.offset) * d.zoom;
+  const headTop = (info.footY - info.renderH) * d.zoom;
+  const left = Math.max(6, Math.min(d.width - w - 6, Math.round(x - w / 2)));
+  const labelRects = [...document.querySelectorAll('.b-label')]
+    .filter(n => !n.hidden && n.offsetParent !== null)
+    .map(n => {
+      const r = n.getBoundingClientRect();
+      return { x: r.left - stripRect.left, y: r.top - stripRect.top, w: r.width, h: r.height };
+    });
+  const collides = (y) => labelRects.some(r => left < r.x + r.w && left + w > r.x && y < r.y + r.h && y + hgt > r.y);
+  const candidates = [
+    Math.round(headTop - hgt - 6),
+    Math.round(headTop - hgt - 30),
+    Math.round(info.footY * d.zoom + 6),
+  ];
+  let top = candidates[0];
+  for (const c of candidates) {
+    if (c < 4 || c + hgt > stripRect.height - 4) continue;
+    top = c;
+    if (!collides(c)) break;
+  }
+  el.style.left = `${left}px`;
+  el.style.top = `${Math.max(4, Math.min(stripRect.height - hgt - 4, top))}px`;
+}
+
 export function setHoveredBuilding(id) {
   if (hoveredId === id) return;
   hoveredId = id || null;
