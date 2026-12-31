@@ -76,6 +76,27 @@ const home = (i) => {
 
 const roadY = (r) => clampFootY(ROAD_LANE_TOP + r() * (ROAD_LANE_BOT - ROAD_LANE_TOP));
 
+// v5.4 丧尸分类型写实缓步速度（逻辑像素/秒）与视觉行军常量
+export const ZOMBIE_SPAWN_MIN_OFFSET = 145; // 相对 BARRICADE_X 的默认入场左界（1287）
+export const ZOMBIE_SPAWN_MAX_OFFSET = 198; // 相对 BARRICADE_X 的默认入场右界（1340，钳制在 ZOMBIE_MAX_X 内）
+export const ZOMBIE_DYING_DURATION = 0.35;  // 阵亡倒地淡出时长（秒）
+
+const ZOMBIE_SPEED_RANGE = {
+  walker:  [11.2, 14.8], // 普通行尸：一瘸一拐明显蹒跚节奏
+  fat:     [8.0,  10.8], // 胖尸/巨怪：沉重缓慢迈步
+  runner:  [18.2, 21.8], // 疯咬/疾跑：比行尸快一档但清晰可见推进
+  armored: [9.5,  12.4], // 重甲尸：稳重推进
+  boss:    [7.2,   9.8], // 尸王/Boss：威压缓步稳步推进
+};
+
+const ZOMBIE_STOP_OFFSET = {
+  walker:  14,
+  runner:  14,
+  armored: 16,
+  fat:     18,
+  boss:    22,
+};
+
 export function createTownSim(state) {
   const rng = rngOf(0x56f00d);
   const sim = {
@@ -85,12 +106,177 @@ export function createTownSim(state) {
     vehicles: [],
     crates: [],
     effects: [],
+    // v5.4 纯视觉丧尸行军状态机（与 combat.js / horde.js 完全解耦）
+    zombieActors: [],
+    zombieRng: rngOf(0x70515e),
+    zombieSpawnCooldown: 0,
     nextId: 1,
     lastPopulation: -1,
     lastJobKey: '',
   };
   syncPopulation(sim, state);
   return sim;
+}
+
+function pickZombieSpeed(sim, kind) {
+  const [lo, hi] = ZOMBIE_SPEED_RANGE[kind] || ZOMBIE_SPEED_RANGE.walker;
+  return +(lo + sim.zombieRng() * (hi - lo)).toFixed(2);
+}
+
+function computeZombieSpawnX(sim, visibleRightX, staggerIdx = 0) {
+  const rightLimit = Number.isFinite(visibleRightX) && visibleRightX > BARRICADE_X + 40
+    ? Math.min(ZOMBIE_MAX_X - 8, visibleRightX - 16)
+    : Math.min(ZOMBIE_MAX_X - 8, BARRICADE_X + ZOMBIE_SPAWN_MAX_OFFSET);
+  const defaultMin = BARRICADE_X + ZOMBIE_SPAWN_MIN_OFFSET;
+  const defaultMax = Math.min(ZOMBIE_MAX_X - 8, BARRICADE_X + ZOMBIE_SPAWN_MAX_OFFSET);
+  const r = sim.zombieRng();
+
+  // 如果当前视口能容纳整段默认公路（如 1920 宽屏、1440 防线视角、390 手机防线视角）
+  if (rightLimit >= defaultMin + 12) {
+    const hi = Math.min(defaultMax, rightLimit);
+    const lo = Math.min(defaultMin, hi - 10);
+    const base = lo + r * Math.max(8, hi - lo);
+    return clampZombieX(Math.min(rightLimit, base + Math.min(18, staggerIdx * 6)));
+  }
+
+  // 窄视口且尚未平移到最右端时，确保入场点仍在可见公路右端之内（绝不卡屏外被隔空点杀）
+  const fallbackHi = Math.max(ZOMBIE_MIN_X + 28, rightLimit);
+  const fallbackLo = Math.max(ZOMBIE_MIN_X + 12, fallbackHi - 34);
+  return clampZombieX(fallbackLo + r * Math.max(6, fallbackHi - fallbackLo));
+}
+
+function getZombieStopX(kind, boss) {
+  const off = boss ? ZOMBIE_STOP_OFFSET.boss : (ZOMBIE_STOP_OFFSET[kind] || 14);
+  return Math.max(ZOMBIE_MIN_X, BARRICADE_X + off);
+}
+
+export function staggerZombie(sim, id, duration = 0.09, knockbackPx = 1.2) {
+  if (!sim?.zombieActors) return;
+  const actor = sim.zombieActors.find(z => z.id === id && z.state !== 'dying');
+  if (!actor) return;
+  // 节流保护：每只丧尸最多每 0.55s 触发一次明显后挫，防止被机炮高频打到原地罚站
+  if ((actor.staggerCooldown || 0) > 0) return;
+  actor.staggerCooldown = 0.55;
+  actor.staggerTimer = Math.max(actor.staggerTimer || 0, Math.min(0.11, duration));
+  const maxPush = Math.min(ZOMBIE_MAX_X - 6, Math.max(actor.stopX + 2, actor.x + Math.min(1.5, knockbackPx)));
+  actor.x = clampZombieX(maxPush);
+}
+
+/**
+ * 推进纯视觉丧尸行军状态机：
+ * - 新丧尸从右侧公路起点（visibleRightX 内侧）缓缓步行入场
+ * - 按类型速度向左平滑推进，带受击微顿与轻微击退
+ * - 抵近沙袋后停步转为抓挠攻击，严格 >= ZOMBIE_MIN_X 零穿墙
+ * - 阵亡后原地播放 0.35s 倒地淡出动画
+ */
+export function syncAndTickZombies(sim, dt, incoming, visibleRightX) {
+  if (!sim) return [];
+  const safeDt = Math.max(0, Math.min(0.15, dt || 0));
+  if (sim.zombieSpawnCooldown > 0) sim.zombieSpawnCooldown = Math.max(0, sim.zombieSpawnCooldown - safeDt);
+
+  const byId = new Map();
+  for (const a of sim.zombieActors) byId.set(a.id, a);
+
+  const activeIds = new Set();
+  const isInitial = sim.zombieActors.length === 0;
+  let newSpawnCount = 0;
+
+  for (let i = 0; i < incoming.length; i++) {
+    const src = incoming[i];
+    activeIds.add(src.id);
+    let actor = byId.get(src.id);
+    if (!actor) {
+      const kind = src.boss ? 'boss' : (src.kind || 'walker');
+      const spawnX = computeZombieSpawnX(sim, visibleRightX, isInitial ? i : newSpawnCount);
+      const stopX = getZombieStopX(kind, src.boss);
+      const enterDelay = isInitial
+        ? i * 0.18
+        : (newSpawnCount === 0 ? 0 : Math.min(1.0, 0.4 + sim.zombieRng() * 0.55));
+      actor = {
+        id: src.id,
+        kind,
+        boss: !!src.boss,
+        name: src.name || '',
+        hp: src.hp,
+        laneY: clampFootY(src.y),
+        x: spawnX,
+        spawnX,
+        y: clampFootY(src.y),
+        stopX,
+        speed: pickZombieSpeed(sim, kind),
+        state: 'marching',
+        phase: sim.zombieRng() * 4,
+        staggerTimer: 0,
+        staggerCooldown: 0,
+        dyingTimer: 0,
+        enterDelay,
+        source: src.source || 'combat',
+      };
+      sim.zombieActors.push(actor);
+      byId.set(actor.id, actor);
+      newSpawnCount++;
+    } else {
+      actor.kind = src.boss ? 'boss' : (src.kind || actor.kind);
+      actor.boss = !!src.boss;
+      actor.name = src.name || actor.name;
+      actor.hp = src.hp;
+      actor.stopX = getZombieStopX(actor.kind, actor.boss);
+      if (actor.state === 'dying') {
+        actor.state = actor.x <= actor.stopX + 2 ? 'attacking' : 'marching';
+        actor.dyingTimer = 0;
+      }
+      // 略微平滑同步车道 Y，不突变跳跃
+      actor.y += (clampFootY(src.y) - actor.y) * Math.min(1, safeDt * 4);
+    }
+  }
+
+  // 不再活跃的丧尸切入 0.35s 倒地淡出状态
+  for (const actor of sim.zombieActors) {
+    if (!activeIds.has(actor.id) && actor.state !== 'dying') {
+      actor.state = 'dying';
+      actor.dyingTimer = ZOMBIE_DYING_DURATION;
+    }
+  }
+
+  // 逐帧推进位置与步态相位
+  for (const actor of sim.zombieActors) {
+    if (actor.state === 'dying') {
+      actor.dyingTimer -= safeDt;
+      continue;
+    }
+    if (actor.enterDelay > 0) {
+      actor.enterDelay = Math.max(0, actor.enterDelay - safeDt);
+      continue;
+    }
+    if (actor.staggerTimer > 0) {
+      actor.staggerTimer = Math.max(0, actor.staggerTimer - safeDt);
+    }
+    if (actor.staggerCooldown > 0) {
+      actor.staggerCooldown = Math.max(0, actor.staggerCooldown - safeDt);
+    }
+    const moveFactor = actor.staggerTimer > 0 ? 0.35 : 1.0;
+    if (actor.x > actor.stopX + 0.5) {
+      actor.state = 'marching';
+      const step = actor.speed * moveFactor * safeDt;
+      actor.x = clampZombieX(Math.max(actor.stopX, actor.x - step));
+      // 步态相位严格随移动速度推进，4 帧循环（runner 步频更快，fat/boss 更沉重）
+      const strideRate = actor.kind === 'runner' ? 0.42 : actor.kind === 'fat' ? 0.26 : actor.kind === 'boss' ? 0.24 : 0.32;
+      actor.phase = (actor.phase + step * strideRate) % 4;
+      if (actor.x <= actor.stopX + 0.5) {
+        actor.x = actor.stopX;
+        actor.state = 'attacking';
+      }
+    } else {
+      actor.x = actor.stopX;
+      actor.state = 'attacking';
+      actor.phase = (actor.phase + safeDt * 3.2) % 4;
+    }
+    actor.y = clampFootY(actor.y);
+  }
+
+  sim.zombieActors = sim.zombieActors.filter(a => a.state !== 'dying' || a.dyingTimer > 0);
+  // 返回待渲染列表（跳过仍在等待错峰入场的丧尸）
+  return sim.zombieActors.filter(a => a.enterDelay <= 0);
 }
 
 function makeVillager(sim, role, index) {

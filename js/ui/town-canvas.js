@@ -16,10 +16,13 @@ import {
   GUARD_MAX_X,
   ZOMBIE_MIN_X,
   ZOMBIE_MAX_X,
+  ZOMBIE_DYING_DURATION,
   clampFootY,
   clampGuardX,
   clampZombieX,
   tickTownSim,
+  syncAndTickZombies,
+  staggerZombie,
   getTownSimDebug,
 } from '../engine/town-sim.js';
 
@@ -872,14 +875,18 @@ function getZombieDims(kind, boss) {
   return { w: 9, h: 19 };
 }
 
-// 4 类鲜明像素丧尸剪影（全部面朝左扑向防线，支持受击闪白与抵近挥爪动画）
+// 4 类鲜明像素丧尸剪影（全部面朝左扑向防线，支持 4 帧蹒跚步态、受击闪白、抵近挥爪与阵亡淡出）
 function zombie(P, ctx, s, cx, footY, o) {
-  const by = Math.round(footY);
   const kind = o.boss ? 'boss' : (o.kind || 'walker');
   const dims = getZombieDims(kind, o.boss);
-  const st = o.frame ? 1 : 0;
-  const lunge = o.attacking ? (o.frame ? -2 : 0) : 0;
-  const xBase = Math.round(cx) + lunge;
+  const phase4 = ((Math.floor(o.phase ?? (o.frame ? 2 : 0)) % 4) + 4) % 4;
+  const st = phase4 === 0 ? 1 : phase4 === 2 ? -1 : 0;
+  const bob = (phase4 === 1 || phase4 === 3) ? -1 : 0;
+  const isDying = o.state === 'dying';
+  const dyingP = isDying ? Math.max(0, Math.min(1, o.dyingProgress || 0)) : 0;
+  const lunge = o.attacking ? (phase4 === 0 || phase4 === 2 ? -2 : 0) : 0;
+  const by = Math.round(footY) + (isDying ? Math.round(dyingP * 3) : bob);
+  const xBase = Math.round(cx) + lunge + (isDying ? Math.round(dyingP * 4) : 0);
   const flash = !!o.flash;
 
   const skin = flash ? '#f7f9fc' : o.skin;
@@ -889,15 +896,18 @@ function zombie(P, ctx, s, cx, footY, o) {
   const hair = flash ? '#ffffff' : o.hair;
   const line = flash ? '#cfd8e3' : LINE;
 
-  drawShadow(ctx, xBase, by, dims.w * 0.56, kind === 'fat' || kind === 'boss' ? 2.8 : 2.0, s);
+  const prevAlpha = ctx.globalAlpha;
+  if (isDying) ctx.globalAlpha = Math.max(0, prevAlpha * (1 - dyingP));
+
+  drawShadow(ctx, xBase, Math.round(footY), dims.w * 0.56, kind === 'fat' || kind === 'boss' ? 2.8 : 2.0, s);
 
   if (kind === 'fat') {
     // 胖尸 / 巨怪：1.85× 宽大臃肿体型 + 明显突出大肚腩 + 粗壮双臂 + 变异脓疱
     const X = xBase - 8;
     const Y = by - 23;
-    // 粗短腿
-    P(X + 3, Y + 17 - st, 4, 6 + st, pants);
-    P(X + 10, Y + 17 + st, 4, 6 - st, pants);
+    // 粗短腿（沉重交替迈步）
+    P(X + 3 + (st > 0 ? -1 : 0), Y + 17 - Math.max(0, st), 4, 6 + Math.max(0, st), pants);
+    P(X + 10 + (st < 0 ? 1 : 0), Y + 17 + Math.min(0, st), 4, 6 - Math.min(0, st), pants);
     // 臃肿圆肚躯干
     box(P, X + 1, Y + 6, 15, 13, coat, line);
     P(X, Y + 9, 17, 9, skin);           // 裂开衣衫露出的巨大腐绿肚腩
@@ -918,6 +928,7 @@ function zombie(P, ctx, s, cx, footY, o) {
     box(P, X + 4, Y + 1, 8, 6, skin, line);
     P(P_X(X + 5, 1, 0, 0), Y + 1, 6, 2, hair);
     if (!flash) P(X + 5, Y + 3, 2, 2, '#e85d4a'); // 浊红凶眼
+    if (isDying) ctx.globalAlpha = prevAlpha;
     return dims;
   }
 
@@ -925,9 +936,9 @@ function zombie(P, ctx, s, cx, footY, o) {
     // 精英 / 尸王：20×28 压迫感巨型变异体 + 红金肩甲与脊刺
     const X = xBase - 10;
     const Y = by - 28;
-    // 粗壮下肢
-    P(X + 3, Y + 20 - st, 5, 8 + st, pants);
-    P(X + 12, Y + 20 + st, 5, 8 - st, pants);
+    // 粗壮下肢（威压缓步）
+    P(X + 3 + (st > 0 ? -1 : 0), Y + 20 - Math.max(0, st), 5, 8 + Math.max(0, st), pants);
+    P(X + 12 + (st < 0 ? 1 : 0), Y + 20 + Math.min(0, st), 5, 8 - Math.min(0, st), pants);
     // 宽厚重甲胸腔
     box(P, X + 1, Y + 7, 18, 15, coat, line);
     box(P, X, Y + 6, 6, 8, flash ? '#ffffff' : '#573b47', line);
@@ -946,6 +957,7 @@ function zombie(P, ctx, s, cx, footY, o) {
       P(X + 6, Y + 3, 2, 2, '#ff4d42');
       P(X + 10, Y + 3, 2, 2, '#ff4d42');
     }
+    if (isDying) ctx.globalAlpha = prevAlpha;
     return dims;
   }
 
@@ -953,15 +965,15 @@ function zombie(P, ctx, s, cx, footY, o) {
     // 疾跑 / 疯咬：压低身姿前冲姿态 + 猩红双眼 + 细微速度残影
     const X = xBase - 5;
     const Y = by - 16;
-    if (!flash) {
+    if (!flash && !isDying) {
       // 右侧速度残影
       P(X + 10, Y + 5, 5, 1, 'rgba(214,90,79,0.35)');
       P(X + 12, Y + 9, 4, 1, 'rgba(214,90,79,0.28)');
       P(X + 11, Y + 13, 3, 1, 'rgba(214,90,79,0.22)');
     }
-    // 跨步蹬地双腿
-    P(X + 2 - st, Y + 11, 2, 5, pants);
-    P(X + 7 + st, Y + 11, 2, 5, pants);
+    // 跨步蹬地双腿（步幅更大）
+    P(X + 2 - st * 2, Y + 11, 2, 5, pants);
+    P(X + 7 + st * 2, Y + 11, 2, 5, pants);
     // 明显前倾躯干
     box(P, X + 2, Y + 5, 7, 7, coat, line);
     P(X + 3, Y + 6, 4, 2, coat2);
@@ -972,6 +984,7 @@ function zombie(P, ctx, s, cx, footY, o) {
     box(P, X - 1, Y, 6, 5, skin, line);
     P(X - 1, Y, 6, 2, hair);
     if (!flash) P(X, Y + 2, 2, 1, '#ff3b30');
+    if (isDying) ctx.globalAlpha = prevAlpha;
     return dims;
   }
 
@@ -979,8 +992,8 @@ function zombie(P, ctx, s, cx, footY, o) {
     // 重甲尸：宽肩防暴背心与头盔
     const X = xBase - 6;
     const Y = by - 20;
-    P(X + 2, Y + 14 - st, 3, 6 + st, pants);
-    P(X + 7, Y + 14 + st, 3, 6 - st, pants);
+    P(X + 2 - (st > 0 ? 1 : 0), Y + 14 - Math.max(0, st), 3, 6 + Math.max(0, st), pants);
+    P(X + 7 + (st < 0 ? 1 : 0), Y + 14 + Math.min(0, st), 3, 6 - Math.min(0, st), pants);
     box(P, X, Y + 6, 12, 9, coat, line);
     P(X + 1, Y + 7, 10, 3, flash ? '#ffffff' : '#6b7785');
     P(X + 1, Y + 11, 10, 2, flash ? '#e8edf2' : '#3a424a');
@@ -989,25 +1002,28 @@ function zombie(P, ctx, s, cx, footY, o) {
     box(P, X + 2, Y, 8, 6, skin, line);
     box(P, X + 1, Y - 1, 10, 3, flash ? '#ffffff' : '#535e69', line);
     if (!flash) P(X + 3, Y + 3, 2, 1, '#e8685a');
+    if (isDying) ctx.globalAlpha = prevAlpha;
     return dims;
   }
 
-  // walker 普通行尸：明显驼背佝偻、双臂前伸蹒跚晃动、腐绿皮肤
-  const X = xBase - 4;
+  // walker 普通行尸：明显驼背佝偻、4帧一瘸一拐交替迈步、躯干微晃、双臂前伸蹒跚
+  const sway = phase4 === 0 ? -1 : 0;
+  const X = xBase - 4 + sway;
   const Y = by - 19;
-  // 拖沓弯曲双腿
-  P(X + 2, Y + 13 - st, 2, 6 + st, pants);
-  P(X + 5, Y + 13 + st, 2, 6 - st, pants);
+  // 拖沓弯曲双腿（4 帧明显交替步态）
+  P(X + 2 - st, Y + 13 - Math.max(0, st), 2, 6 + Math.max(0, st), pants);
+  P(X + 5 + st, Y + 13 + Math.min(0, st), 2, 6 - Math.min(0, st), pants);
   // 驼背前倾躯干
   box(P, X + 1, Y + 6, 8, 8, coat, line);
   P(X + 4, Y + 5, 5, 3, coat2); // 拱起驼背轮廓
-  // 双臂水平僵硬前伸朝左
-  P(X - 5, Y + 7 + st, 6, 2, skin);
-  P(X - 4, Y + 10 - st, 5, 2, skin);
+  // 双臂水平僵硬前伸朝左（微摆）
+  P(X - 5, Y + 7 + (st > 0 ? 1 : 0), 6, 2, skin);
+  P(X - 4, Y + 10 + (st < 0 ? -1 : 0), 5, 2, skin);
   // 前倾低头
   box(P, X, Y + 1, 6, 5, skin, line);
   P(X, Y + 1, 6, 2, hair);
   if (!flash) P(X + 1, Y + 3, 1, 1, '#e04f43');
+  if (isDying) ctx.globalAlpha = prevAlpha;
   return dims;
 }
 
@@ -1019,28 +1035,25 @@ const ZLOOK = {
   boss: { skin: '#73586e', hair: '#2a1f29', coat: '#472a36', coat2: '#693b4b', pants: '#221c22', armor: true },
 };
 
-// 严格钳位所有活跃丧尸到 BARRICADE_X + 16 .. TOWN_WIDTH - 10，绝不越过沙袋混站
-function enemyPoints(s, state) {
+// 收集当前逻辑敌人描述（真实 X 坐标与缓步推进交由 town-sim.js 视觉状态机驱动，严禁原地定桩抖动）
+function collectIncomingEnemies(state) {
   const out = [];
   const h = api.getHorde?.();
   if (h?.active) {
     for (const z of h.zombies || []) {
-      const mappedX = clampZombieX(ZOMBIE_MIN_X + Math.max(0, Math.min(1.06, z.x)) * (ZOMBIE_MAX_X - ZOMBIE_MIN_X - 8));
       const zy = clampFootY(164 + (z.lane || 0) * 13);
       out.push({
         id: z.id || `h_${out.length}`,
-        x: mappedX,
         y: zy,
         hp: Math.max(0, Math.min(1, z.hp / Math.max(1, z.maxHp))),
         name: ZK[z.kind] || '行尸',
         kind: z.kind || 'walker',
         boss: false,
-        attacking: !!z.attacking || mappedX <= ZOMBIE_MIN_X + 6,
+        source: 'horde',
       });
     }
   }
   const combatEnemies = (state.combat.enemies || []).slice(0, 6);
-  const t = s.time || 0;
   combatEnemies.forEach((e, i) => {
     const nm = e.name || '';
     const isFat = /胖|巨|肿|脓|缝|肉/.test(nm);
@@ -1048,24 +1061,17 @@ function enemyPoints(s, state) {
     const isArmored = /甲|盾|武|碾|炉|铁/.test(nm);
     const isWalker = /行尸|普通|丧尸/.test(nm) && !isFat && !isRunner && !isArmored;
     const kind = e.boss ? 'boss' : isFat ? 'fat' : isRunner ? 'runner' : isArmored ? 'armored' : isWalker ? 'walker' : ['walker', 'runner', 'fat', 'armored'][i % 4];
-    // 自然的推进与抵近沙袋压迫站位（绝对 >= ZOMBIE_MIN_X）
-    const approach = Math.sin(t * 0.55 + i * 1.3) * 4;
-    const baseDist = ZOMBIE_MIN_X + 8 + i * 26 + approach;
-    const ex = clampZombieX(e.boss ? Math.max(ZOMBIE_MIN_X + 34, baseDist + 16) : baseDist);
     const laneY = clampFootY(162 + (i % 3) * 13);
     out.push({
       id: e.id || `c_${i}_${e.name || ''}`,
-      x: ex,
       y: laneY,
       hp: Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp))),
       name: e.name,
       kind,
       boss: !!e.boss,
-      attacking: ex <= ZOMBIE_MIN_X + 14,
+      source: 'combat',
     });
   });
-
-  // 常态战斗空窗兜底（仅当战斗寻路短瞬间空时，保持防线前有视觉巡游丧尸？不，尊重真实combat数据，仅在已有敌人时渲染）
   return out;
 }
 
@@ -1111,7 +1117,7 @@ export function initTownCanvas(canvas, ctxObj) {
     canvas, ctx, sim: ctxObj.createSim(),
     offset: 0, targetOffset: 0, zoom: 1, width: 0, height: 0, dpr: 1,
     frames: 0, time: 0, selected: null, effects: [],
-    last: performance.now(), raf: 0,
+    last: performance.now(), raf: 0, lastDt: 0.016,
     dragging: false, moved: false, startX: 0, startOffset: 0, hordeFxAt: -99,
     // v5.3 防线战斗视觉特效状态（纯粹客户端视觉演出，不碰数值引擎）
     tracers: [],
@@ -1143,6 +1149,7 @@ export function initTownCanvas(canvas, ctxObj) {
     towerX: DEFENSE_TOWER_X,
     guardMaxX: GUARD_MAX_X,
     zombieMinX: ZOMBIE_MIN_X,
+    visibleRightX: state.zoom > 0 ? +(state.offset + state.width / state.zoom).toFixed(1) : TOWN_WIDTH,
     offset: state.offset,
     zoom: state.zoom,
     width: state.width,
@@ -1222,6 +1229,7 @@ export function initTownCanvas(canvas, ctxObj) {
     state.last = now;
     if (!document.hidden) {
       state.time += dt;
+      state.lastDt = dt;
       tickTownSim(state.sim, dt, api.getState());
       state.offset += (state.targetOffset - state.offset) * Math.min(1, dt * 12);
       state.frames++;
@@ -1265,7 +1273,7 @@ function findBuildingAt(p) {
 function hitTest(e) {
   const s = api.state;
   const p = screenToWorld(s, e);
-  const zs = enemyPoints(s, api.getState());
+  const zs = (s.sim?.zombieActors || []).filter(a => a.state !== 'dying' && a.enterDelay <= 0);
   const z = zs.find(z => Math.hypot(z.x - p.x, z.y - 10 - p.y) < 19);
   if (z) { api.onTapZombie(); return; }
   if (api.getHorde?.().active) {
@@ -1421,8 +1429,12 @@ function draw(s, api) {
   });
   s.lastGuardsDebug = guardsDebug;
 
-  // 丧尸（严格钳位 x >= ZOMBIE_MIN_X = BARRICADE_X + 16）
-  const enemies = enemyPoints(s, st);
+  // 丧尸（v5.4 纯视觉行军状态机：从右端可见公路缓缓步行逼近，严格钳位 x >= ZOMBIE_MIN_X = BARRICADE_X + 16）
+  const visibleRightX = s.zoom > 0 ? s.offset + s.width / s.zoom : TOWN_WIDTH;
+  const targetRightX = s.zoom > 0 ? s.targetOffset + s.width / s.zoom : TOWN_WIDTH;
+  const incomingEnemies = collectIncomingEnemies(st);
+  const enemies = syncAndTickZombies(s.sim, s.lastDt || 0.016, incomingEnemies, Math.max(visibleRightX, targetRightX));
+  const liveTargets = enemies.filter(e => e.state !== 'dying' && e.x >= ZOMBIE_MIN_X - 2 && e.x <= visibleRightX - 4);
 
   // 侦测丧尸掉血与击杀，触发受击闪白、伤害飘字、击杀爆掉落飞回营地
   const nowIds = new Set();
@@ -1473,10 +1485,12 @@ function draw(s, api) {
   };
 
   for (const e of enemies) {
+    if (e.state === 'dying') continue;
     nowIds.add(e.id);
     const prevHp = s.lastEnemyHp[e.id];
     if (prevHp !== undefined && e.hp < prevHp - 0.004) {
       s.hitFlashes[e.id] = t + 0.095;
+      staggerZombie(s.sim, e.id, 0.1, 1.5);
       const dmgVal = Math.max(12, Math.round((prevHp - e.hp) * (e.boss ? 2800 : 480)));
       spawnDmgText(e.x, e.y, dmgVal, dmgVal >= 85 || Math.random() < 0.28);
     }
@@ -1492,7 +1506,7 @@ function draw(s, api) {
     }
   }
 
-  // 常态战斗火力演出：守卫点射 + 哨塔高架机炮 + 防爆墙自动重机枪（全部带枪口焰 + 曳光弹 + 飞出弹壳）
+  // 常态战斗火力演出：守卫点射 + 哨塔高架机炮 + 防爆墙自动重机枪（只瞄准已进入公路可见段的活跃丧尸，绝不往屏外空地瞎射）
   const fireTracer = (x0, y0, target, color, heavy = false) => {
     const tx = target.x + (Math.random() - 0.5) * 6;
     const ty = target.y - 8 - Math.random() * 6;
@@ -1506,7 +1520,9 @@ function draw(s, api) {
       vy: -24 - Math.random() * 16,
       life: 0.48,
     });
-    s.hitFlashes[target.id] = t + 0.08;
+    s.hitFlashes[target.id] = t + 0.085;
+    // 受击微顿与 1-2px 轻微后挫
+    staggerZombie(s.sim, target.id, 0.09 + Math.random() * 0.03, heavy ? 1.8 : 1.2);
     // 同步轻克制伤害飘字与偶尔的视觉掉落飞回演出
     if (Math.random() < (heavy ? 0.55 : 0.4)) {
       const crit = Math.random() < 0.24;
@@ -1515,19 +1531,19 @@ function draw(s, api) {
     }
   };
 
-  if (enemies.length) {
+  if (liveTargets.length) {
     // 守卫步枪连射
     if (t >= s.nextShotAt) {
       const gi = Math.floor(Math.random() * Math.max(1, guardsDebug.length));
       const g = guardsDebug[gi] || { x: BARRICADE_X - 24, y: 168 };
-      const tgt = enemies[Math.floor(Math.random() * Math.min(3, enemies.length))];
+      const tgt = liveTargets[Math.floor(Math.random() * Math.min(3, liveTargets.length))];
       s.muzzleTimers.guards[gi] = 0.09;
       fireTracer(g.x + 12, g.y - 10, tgt, '#ffe494', false);
       s.nextShotAt = t + (h?.active ? 0.16 : 0.28) + Math.random() * 0.12;
     }
     // 重机枪自动炮塔点射（带后坐力）
     if (t >= s.nextTurretAt) {
-      const tgt = enemies[0];
+      const tgt = liveTargets[0];
       s.muzzleTimers.turret = 0.1;
       s.turretRecoil = 2.5;
       fireTracer(BARRICADE_X + 18, 154, tgt, '#ffbe55', true);
@@ -1535,19 +1551,19 @@ function draw(s, api) {
     }
     // 哨塔高架机炮压制
     if (t >= s.nextTowerAt) {
-      const tgt = enemies[Math.min(enemies.length - 1, Math.random() < 0.5 ? 0 : 1)];
+      const tgt = liveTargets[Math.min(liveTargets.length - 1, Math.random() < 0.5 ? 0 : 1)];
       s.muzzleTimers.tower = 0.11;
       fireTracer(DEFENSE_TOWER_X + 35, 46, tgt, '#fff0b3', true);
       s.nextTowerAt = t + (h?.active ? 0.42 : 0.72);
     }
     // 周期性击杀微光掉落飞回演出（保证挂机“刷怪→收货”爽感不断档）
     if (t >= s.nextKillBurstAt) {
-      const tgt = enemies[Math.floor(Math.random() * Math.min(2, enemies.length))];
+      const tgt = liveTargets[Math.floor(Math.random() * Math.min(2, liveTargets.length))];
       spawnKillLoot(tgt.x, tgt.y, tgt.kind);
       s.nextKillBurstAt = t + (h?.active ? 1.1 : 1.9);
     }
     // 抵近沙袋的丧尸触发沙袋微震与火花
-    if (enemies.some(e => e.attacking) && Math.random() < 0.08) {
+    if (liveTargets.some(e => e.state === 'attacking') && Math.random() < 0.08) {
       s.barricadeShake = 1.4;
       s.deathPuffs.push({ x: BARRICADE_X + 10, y: 158 + Math.random() * 28, vx: -12, vy: -14, life: 0.28, color: '#d9a441' });
     }
@@ -1600,25 +1616,34 @@ function draw(s, api) {
     } else if (a.kind === 'zombie') {
       const e = a.e;
       const look = ZLOOK[e.kind] || ZLOOK.walker;
-      const flash = (s.hitFlashes[e.id] || 0) > t;
-      const recoil = flash ? 2 : 0;
+      const flash = e.state !== 'dying' && (s.hitFlashes[e.id] || 0) > t;
+      const recoil = flash ? 1.5 : 0;
+      const dyingProgress = e.state === 'dying' ? Math.max(0, Math.min(1, 1 - e.dyingTimer / ZOMBIE_DYING_DURATION)) : 0;
       const dims = zombie(P, ctx, s, e.x + recoil, e.y, {
         ...look,
         kind: e.kind,
         boss: e.boss,
-        attacking: e.attacking,
+        attacking: e.state === 'attacking',
+        state: e.state,
+        dyingProgress,
+        phase: e.phase,
         flash,
-        frame: Math.floor(t * (e.kind === 'runner' ? 7 : 3) + a.i) % 2,
+        frame: Math.floor(e.phase || 0) % 2,
       });
       zombiesDebug.push({
         id: e.id,
         kind: e.kind,
-        x: e.x,
-        y: e.y,
+        x: +e.x.toFixed(2),
+        y: +e.y.toFixed(1),
+        spawnX: +e.spawnX.toFixed(2),
+        speed: e.speed,
+        state: e.state,
+        phase: +(e.phase || 0).toFixed(2),
         renderW: dims.w,
         renderH: dims.h,
         boss: !!e.boss,
         hasBigLabel: !!e.boss, // 彻底移除杂兵大黑框，仅 Boss/精英显示紧凑短名牌
+        inView: e.x >= s.offset && e.x <= visibleRightX,
       });
       // 紧贴头顶的超细精致微血条（3-4px 上方，宽 14-24px、高 2-3px）
       const hpRatio = Math.max(0, Math.min(1, e.hp));
@@ -1820,7 +1845,7 @@ function draw(s, api) {
   }
 
   /* v5.3 彻底砍掉普通杂兵大黑框：仅 Boss / 精英怪显示紧凑精致暗红金短名牌 */
-  const bossEnemies = enemies.filter(e => e.boss);
+  const bossEnemies = enemies.filter(e => e.boss && e.state !== 'dying');
   if (bossEnemies.length) {
     const fs = Math.max(9, Math.round(9 * z));
     ctx.font = `700 ${fs}px "Microsoft YaHei","PingFang SC",sans-serif`;

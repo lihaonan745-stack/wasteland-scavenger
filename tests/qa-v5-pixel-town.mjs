@@ -21,9 +21,11 @@ const MIME = {
 const SHOTS = path.join(ROOT, 'docs', 'v5.1-wasteland');
 const SHOTS_V52 = path.join(ROOT, 'docs', 'v5.2-labels');
 const SHOTS_V53 = path.join(ROOT, 'docs', 'v5.3-combat');
+const SHOTS_V54 = path.join(ROOT, 'docs', 'v5.4-zombie-march');
 fs.mkdirSync(SHOTS, { recursive: true });
 fs.mkdirSync(SHOTS_V52, { recursive: true });
 fs.mkdirSync(SHOTS_V53, { recursive: true });
+fs.mkdirSync(SHOTS_V54, { recursive: true });
 
 let count = 0;
 function check(name, ok, detail = '') {
@@ -559,8 +561,110 @@ async function main() {
     await sleep(600);
     await shot(cdp, '04-desktop-camp-labels.png', SHOTS_V53);
 
+    // ── v5.4 防线丧尸从右端缓缓步行逼近与步态优化实机验收 ──
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await cdp.eval(`(()=>{
+      const a=__WASTELAND__,s=a.getState();
+      a.closeDrawer();a.closeBuildingBubble();a.setLabelsVisible(true,true);a.setMode('day');a.advanceHorde(60);
+      Object.assign(s.buildings,{greenhouse:5,well:4,scrapyard:5,wind:3,partsFactory:3,research:2,tactical:2,ark:2});
+      s.wonders={water_tower:2,fusion_grid:1,orbital_beacon:1};
+      s.survivors=12;
+      s.jobs={farmer:4,water:2,scavenger:3,technician:2};
+      s.squad.members=[
+        {id:'m1',name:'林烬',cls:'ranger',gear:{}},
+        {id:'m2',name:'老K',cls:'tank',gear:{}},
+        {id:'m3',name:'阿禾',cls:'medic',gear:{}},
+        {id:'m4',name:'小满',cls:'scavenger',gear:{}},
+      ];
+      s.combat.mode='fight';
+      s.combat.enemies=[
+        {id:'v54_walk',name:'行尸',hp:4800,maxHp:5000,atk:2,boss:false},
+        {id:'v54_fat',name:'腐烂胖尸',hp:9500,maxHp:10000,atk:3,boss:false},
+        {id:'v54_run',name:'疯咬丧尸',hp:4200,maxHp:5000,atk:2,boss:false},
+        {id:'v54_boss',name:'巨力暴走尸',hp:14000,maxHp:15000,atk:4,boss:true},
+      ];
+      for(const m of s.squad.members){s.combat.hp[m.id]=9999;}
+      a.panDefense();
+      a.refresh();
+    })()`);
+    // 等 0.7s 让首批错峰丧尸全部从右端公路入场可见（enterDelay 最长 0.54s）
+    await sleep(750);
+    const marchT0 = await cdp.eval(`window.__v5TownDebug()`);
+    await shot(cdp, '01-march-t0-enter.png', SHOTS_V54);
+
+    // 等待约 2.0s，连续采样同一波丧尸平滑向左推进过程
+    await sleep(2000);
+    const marchT2 = await cdp.eval(`window.__v5TownDebug()`);
+    await shot(cdp, '02-march-t2-advance.png', SHOTS_V54);
+
+    const t0Walk = marchT0.zombies.find(z => z.id === 'v54_walk');
+    const t2Walk = marchT2.zombies.find(z => z.id === 'v54_walk');
+    const t0Run = marchT0.zombies.find(z => z.id === 'v54_run');
+    const t2Run = marchT2.zombies.find(z => z.id === 'v54_run');
+    const t2Fat = marchT2.zombies.find(z => z.id === 'v54_fat');
+    const t2Boss = marchT2.zombies.find(z => z.id === 'v54_boss');
+
+    const walkDx = t0Walk && t2Walk ? +(t0Walk.x - t2Walk.x).toFixed(2) : -1;
+    const runDx = t0Run && t2Run ? +(t0Run.x - t2Run.x).toFixed(2) : -1;
+    check('v5.4 丧尸出生在右侧公路（spawnX >= barricadeX + 100）且 2s 内平滑向左缓步推进',
+      !!t0Walk && !!t2Walk && t0Walk.spawnX >= marchT0.barricadeX + 100 && walkDx >= 10 && walkDx <= 60 && runDx >= 15 && runDx <= 75,
+      JSON.stringify({ spawnX: t0Walk?.spawnX, barricadeX: marchT0.barricadeX, t0X: t0Walk?.x, t2X: t2Walk?.x, walkDx, runDx }));
+
+    check('v5.4 不同类型丧尸速度分层（胖尸/Boss 慢于疾跑）且始终零穿墙（x >= barricadeX + 12）',
+      !!t2Fat && !!t2Boss && !!t2Run &&
+      t2Fat.speed < t2Run.speed && t2Boss.speed < t2Run.speed &&
+      marchT0.zombies.every(z => z.x >= marchT0.barricadeX + 12) &&
+      marchT2.zombies.every(z => z.x >= marchT2.barricadeX + 12),
+      JSON.stringify({ fatSpeed: t2Fat?.speed, bossSpeed: t2Boss?.speed, walkSpeed: t2Walk?.speed, runSpeed: t2Run?.speed, minX: Math.min(...marchT2.zombies.map(z => z.x)) }));
+
+    check('v5.4 桌面 1440×900 防线视角所有活跃丧尸均在可见公路内（无屏外隔空点杀）',
+      marchT2.zombies.length >= 4 && marchT2.zombies.every(z => z.inView === true),
+      JSON.stringify({ visibleRightX: marchT2.visibleRightX, xs: marchT2.zombies.map(z => ({ id: z.id, x: z.x, inView: z.inView })) }));
+
+    // 1920×1080 宽屏视角（直接对照老板截图，确认右下角僵尸清晰可见正在慢慢走过来）
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+    await cdp.eval(`(()=>{
+      const a=__WASTELAND__,s=a.getState();
+      a.panTo(0);
+      a.action('startHorde');
+      s.combat.enemies=[
+        {id:'uw_walk',name:'行尸',hp:4800,maxHp:5000,atk:2,boss:false},
+        {id:'uw_fat',name:'腐烂胖尸',hp:9500,maxHp:10000,atk:3,boss:false},
+        {id:'uw_run',name:'疯咬丧尸',hp:4200,maxHp:5000,atk:2,boss:false},
+        {id:'uw_boss',name:'巨力暴走尸',hp:14000,maxHp:15000,atk:4,boss:true},
+      ];
+      a.refresh();
+    })()`);
+    await sleep(1600);
+    const uwDbg = await cdp.eval(`window.__v5TownDebug()`);
+    check('v5.4 宽屏 1920×1080 右下角公路完整可见且所有活跃丧尸均在屏内行军',
+      uwDbg.visibleRightX >= uwDbg.barricadeX + 180 && uwDbg.zombies.length >= 4 && uwDbg.zombies.every(z => z.inView === true),
+      JSON.stringify({ visibleRightX: uwDbg.visibleRightX, barricadeX: uwDbg.barricadeX, zombieCount: uwDbg.zombies.length, inViewCount: uwDbg.zombies.filter(z => z.inView).length }));
+    await shot(cdp, '03-ultrawide-1920-march.png', SHOTS_V54);
+
+    // 390×844 手机竖屏「右侧防线」丧尸缓步逼近视图
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await cdp.eval(`(()=>{
+      const a=__WASTELAND__,s=a.getState();
+      a.advanceHorde(60);a.setMode('day');
+      s.combat.enemies=[
+        {id:'mb_walk',name:'行尸',hp:4800,maxHp:5000,atk:2,boss:false},
+        {id:'mb_fat',name:'腐烂胖尸',hp:9500,maxHp:10000,atk:3,boss:false},
+        {id:'mb_run',name:'疯咬丧尸',hp:4200,maxHp:5000,atk:2,boss:false},
+      ];
+      a.refresh();
+    })()`);
+    await sleep(200);
+    await cdp.click('[data-pan="defense"]');
+    await sleep(1400);
+    const mobMarchDbg = await cdp.eval(`window.__v5TownDebug()`);
+    check('v5.4 手机 390×844「右侧防线」活跃丧尸在可见公路内缓缓逼近',
+      mobMarchDbg.zombies.filter(z => z.inView).length >= 2 && mobMarchDbg.zombies.every(z => z.x >= mobMarchDbg.barricadeX + 12),
+      JSON.stringify({ visibleRightX: mobMarchDbg.visibleRightX, inViewCount: mobMarchDbg.zombies.filter(z => z.inView).length }));
+    await shot(cdp, '04-mobile-march.png', SHOTS_V54);
+
     check('全程零 JS 错误 / console.error / 404', cdp.errors.length === 0, cdp.errors.join(' | '));
-    console.log(`\n════════════════════════════════════════\n  v5.3 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS_V53}\n════════════════════════════════════════`);
+    console.log(`\n════════════════════════════════════════\n  v5.4 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS_V54}\n════════════════════════════════════════`);
   } finally {
     try { cdp?.ws?.close(); } catch {}
     try { child.kill(); } catch {}
