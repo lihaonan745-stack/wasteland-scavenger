@@ -27,6 +27,7 @@ import {
   normalizeRole,
   describeVillager,
   triggerVillagerWave,
+  isVillagerWarming,
   VILLAGER_ROLE_LABEL,
   CAMPFIRE_X,
 } from '../engine/town-sim.js';
@@ -1297,7 +1298,7 @@ function villager(P, ctx, s, cx, footY, o) {
   const waveProg = o.state === 'wave' ? Math.max(0, Math.min(1, 1 - (o.waveT || 0) / 0.8)) : 0;
   const hop = o.state === 'wave' ? Math.round(Math.sin(Math.PI * waveProg) * 3) : 0;
   const workBeat = Math.floor((o.animT || 0) * 1.6) % 2;
-  const warming = o.warming !== undefined ? !!o.warming : (Math.floor((o.animT || 0) * 0.8) % 2 === 0);
+  const warming = o.warming !== undefined ? !!o.warming : (Math.floor((o.animT || 0) * 0.7) % 3 !== 2);
 
   // 干活动作：农夫弯腰照料、拾荒工俯身焊割、技术员半蹲检修
   let uy = 0;
@@ -1770,6 +1771,14 @@ function drawLabel(P, r, boss) {
 // 水平优先错位，Y 严格钳位在地面走廊内（v5.6 小人加宽至 13px，错位间距同步放大）
 const VSEP_X = [0, 14, -14, 26, -26, 38, -38];
 
+/* v5.6 返修：油桶营火在屏幕空间的实际绘制包围盒（油桶 x526..533/y144..152 + 火苗 y134..144，含 1px 余量）。
+   站位生成与遮挡判定一律用它，而不是模拟态的 |x - CAMPFIRE_X|。 */
+const FIRE_BOX = { x: 525, y: BUILDING_BASE_Y - 19, w: 10, h: 21 };
+const VILLAGER_HALF_W = 8;
+const villagerHitsFire = (tx, footY) =>
+  tx + VILLAGER_HALF_W >= FIRE_BOX.x && tx - VILLAGER_HALF_W <= FIRE_BOX.x + FIRE_BOX.w &&
+  footY >= FIRE_BOX.y && footY - VILLAGER_H - 1 <= FIRE_BOX.y + FIRE_BOX.h;
+
 let api = null;
 export function initTownCanvas(canvas, ctxObj) {
   const ctx = canvas.getContext('2d', { alpha: true });
@@ -1849,6 +1858,7 @@ export function initTownCanvas(canvas, ctxObj) {
       villagers: state.lastVillagerDebug.map(v => ({ ...v, renderHeight: v.renderH, renderWidth: v.renderW })),
       waveCount: state.waveCount || 0,
       campfireX: CAMPFIRE_X,
+      fireBox: { ...FIRE_BOX },
       fxCounts: {
         tracers: state.tracers.length,
         totalTracersSpawned: state.totalTracersSpawned,
@@ -1871,6 +1881,11 @@ export function initTownCanvas(canvas, ctxObj) {
     canvas.height = Math.max(1, Math.round(r.height * state.dpr));
     state.zoom = Math.max(r.height / TOWN_HEIGHT, r.width / TOWN_WIDTH);
     clampOffset(state);
+    // v5.6 返修：视口尺寸变化后旧指针坐标已失效，立即清掉小人悬停，避免名牌指向画面外的小人
+    if (state.hoverVillagerId) {
+      state.hoverVillagerId = null;
+      api.onVillagerHover?.(null);
+    }
   };
   new ResizeObserver(resize).observe(canvas);
   resize();
@@ -2169,10 +2184,10 @@ function draw(s, api) {
   const vs = s.sim.villagers.map(v => ({ v, x: v.x, y: clampFootY(v.y) })).sort((a, b) => a.y - b.y || a.x - b.x);
   for (const o of vs) {
     for (const dx of VSEP_X) {
-      const tx = o.v.x + dx;
-      // v5.6 返修：烤火小人的错位落点绝不落在火焰正前方，保证火苗始终可见
-      if (o.v.state === 'campfire' && Math.abs(tx - CAMPFIRE_X) < 9) continue;
+      let tx = o.v.x + dx;
       if (!placed.some(p => Math.abs(p.x - tx) < 13 && Math.abs(p.y - o.y) < 9)) {
+        // v5.6 返修：屏幕空间避让——任何小人的绘制包围盒都不得与油桶营火相交，否则会被画在火之上挡住火苗
+        if (villagerHitsFire(tx, o.y)) tx = tx < CAMPFIRE_X ? CAMPFIRE_X - 14 : CAMPFIRE_X + 14;
         o.x = tx;
         break;
       }
@@ -2376,9 +2391,11 @@ function draw(s, api) {
       const role = normalizeRole(v.role);
       const st = (v.waveT || 0) > 0 ? 'wave' : v.state;
       const carry = v.state === 'carry' ? (v.carry || 'crate') : null;
-      const warming = st === 'campfire' && Math.floor((v.animT || 0) * 0.8) % 2 === 0;
+      const warming = isVillagerWarming(v);
+      // v5.6 返修：烤火小人朝向按屏幕空间实际绘制位置判定（火在左则面朝左、火在右则面朝右），伸手取暖的手永远朝火
+      const dir = st === 'campfire' ? (a.o.x < CAMPFIRE_X ? 1 : -1) : v.dir;
       const dims = villager(P, ctx, s, a.o.x, a.o.y, {
-        role, dir: v.dir, state: st, carry, cart: v.cart,
+        role, dir, state: st, carry, cart: v.cart,
         moving: v.moving, phase: v.phase, animT: v.animT, waveT: v.waveT, warming,
       });
       villagerDebug.push({
@@ -2392,7 +2409,7 @@ function draw(s, api) {
         renderH: dims.h,
         carry,
         cart: !!v.cart,
-        dir: v.dir,
+        dir,
         warming,
         greet: v.greet || '',
         text: describeVillager(v),
@@ -2467,6 +2484,12 @@ function draw(s, api) {
   }
   s.lastZombiesDebug = zombiesDebug;
   s.lastVillagerDebug = villagerDebug;
+
+  /* v5.6 返修：油桶与火苗在小人之上重绘，作为「火苗永不被任何小人遮住」的硬保证
+     （站位已在屏幕空间排除火焰包围盒，正常情况下此处不会压到任何小人） */
+  box(P, 526, BUILDING_BASE_Y - 8, 8, 9, '#4c4640', LINE);
+  P(527, BUILDING_BASE_Y - 7, 6, 1, '#6b4733');
+  flame(P, 527, BUILDING_BASE_Y - 8, 6, 8 + Math.round(Math.sin(t * 9) * 2));
 
   /* v5.6 小人脚下微尘、拾荒焊花与克制微图标气泡 */
   for (const p of s.villagerDust) {

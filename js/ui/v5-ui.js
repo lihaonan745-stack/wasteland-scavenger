@@ -238,6 +238,8 @@ function bind() {
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawer(); closeBubble(); setHoveredBuilding(null); document.getElementById('resource-popover').hidden = true; } });
   window.addEventListener('resize', () => { syncBuildingLabels(); positionBubble(); positionHoverTip(); });
+  // v5.6 返修：视口变化后清掉小人名牌的钉住/悬停状态，避免名牌指向画面外的小人
+  window.addEventListener('resize', () => { villagerPinInfo = null; villagerHoverInfo = null; villagerGreet = ''; syncVillagerTip(); });
 }
 export function setLabelsVisible(v, persist = true) {
   labelsEnabled = !!v;

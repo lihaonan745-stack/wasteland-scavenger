@@ -100,8 +100,8 @@ function chrome() {
   ].filter(Boolean);
   return paths.find(p => fs.existsSync(p));
 }
-async function shot(cdp, name, dir = SHOTS) {
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+async function shot(cdp, name, dir = SHOTS, opts = {}) {
+  if (!opts.keepHover) await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
   await cdp.eval(`document.getElementById('toast-host').textContent=''`);
   await sleep(160);
   const r = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
@@ -967,33 +967,118 @@ async function main() {
       JSON.stringify(afterClick));
     await shot(cdp, '02-villager-closeup-click.png', SHOTS_V56);
 
-    // 5) 油桶营火烤火 + 公路带车灯小货车
+    // 5) 油桶营火烤火 + 公路带车灯小货车（判定与绘制统一走屏幕空间：按渲染后的绘制包围盒与火焰包围盒算遮挡）
     await cdp.eval(`__WASTELAND__.panTo(330)`);
     await sleep(600);
-    const warmOk = await waitFor(`(()=>{const d=window.__v5TownDebug();return d.villagers.some(v=>v.state==='campfire'&&v.warming&&Math.abs(v.x-d.campfireX)>=8&&Math.abs(v.x-d.campfireX)<=26&&v.x>d.offset+8&&v.x<d.offset+d.width/d.zoom-8);})()`, 16000);
-    const fireSnap = await cdp.eval(`(()=>{const d=window.__v5TownDebug();const f=d.villagers.filter(v=>v.state==='campfire');const dist=f.map(v=>Math.abs(v.x-d.campfireX));return {campfireX:d.campfireX,fire:f.length,warming:f.filter(v=>v.warming).length,nearest:dist.length?Math.min(...dist):-1,blocking:dist.filter(x=>x<8).length,total:d.villagers.length};})()`);
-    check('v5.6 营地中心油桶营火旁存在紧贴火焰、正对火焰伸手取暖的烤火小人且无人挡住火苗',
-      fireSnap.fire >= 1 && warmOk && fireSnap.blocking === 0 && fireSnap.nearest <= 26, JSON.stringify(fireSnap));
-    await shot(cdp, '03-campfire-and-truck.png', SHOTS_V56);
-
-    // 6) 手机端 390×844 清晰度与零溢出
-    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
-    await cdp.eval(`__WASTELAND__.panTo(330);__WASTELAND__.refresh()`);
-    await sleep(900);
-    const mob = await cdp.eval(`(()=>{
+    const fireExpr = `(()=>{
+      const d=window.__v5TownDebug();
+      const F=d.fireBox;
+      const overlapping=d.villagers.filter(v=>{
+        const vx0=v.x-8, vx1=v.x+8, vy0=v.footY-v.renderHeight, vy1=v.footY;
+        return vx1>=F.x && vx0<=F.x+F.w && vy1>=F.y && vy0<=F.y+F.h;
+      }).map(v=>({id:v.id,role:v.role,state:v.state,x:+v.x.toFixed(1),footY:+v.footY.toFixed(1)}));
+      const warm=d.villagers.filter(v=>v.state==='campfire'&&v.warming).map(v=>({
+        id:v.id, role:v.role, name:v.name, x:+v.x.toFixed(1),
+        distPx:Math.round(Math.abs(v.x-d.campfireX)*d.zoom),
+        facing:v.dir>0?'right':'left',
+        towardFire:(v.x<d.campfireX)===(v.dir>0),
+      }));
+      return { fireBox:F, overlapping, warm, campfireX:d.campfireX, zoom:d.zoom, total:d.villagers.length };
+    })()`;
+    const warmOk = await waitFor(`(()=>{const r=${fireExpr};return r.overlapping.length===0&&r.warm.some(w=>w.distPx<=24&&w.towardFire);})()`, 20000);
+    const fireSnap = await cdp.eval(fireExpr);
+    check('v5.6 屏幕空间：≥1 名小人紧贴火焰（≤24px）、面向火焰伸手取暖，且无任何小人绘制包围盒压住油桶营火',
+      fireSnap.overlapping.length === 0 && warmOk && fireSnap.warm.some(w => w.distPx <= 24 && w.towardFire),
+      JSON.stringify(fireSnap));
+    const firePixels = await cdp.eval(`(()=>{
       const d=window.__v5TownDebug();
       const c=document.querySelector('#town-canvas');
-      const r=c.getBoundingClientRect();
+      const ctx=c.getContext('2d');
+      const z=d.zoom*(c.width/c.getBoundingClientRect().width);
+      const F=d.fireBox;
+      const x0=Math.max(0,Math.round((F.x-d.offset)*z)), y0=Math.round(F.y*z);
+      const w=Math.max(1,Math.round(F.w*z)), h=Math.max(1,Math.round(F.h*z));
+      const data=ctx.getImageData(x0,y0,w,h).data;
+      let flame=0;
+      for(let i=0;i<data.length;i+=4){const r=data[i],g=data[i+1],b=data[i+2]; if(r>150&&g>55&&b<120&&r-b>60) flame++;}
+      return { flame, total:data.length/4, ratio:+(flame/(data.length/4)).toFixed(3) };
+    })()`);
+    check('v5.6 像素级：营火包围盒内暖橙/明黄火苗像素清晰可见（未被小人覆盖）',
+      firePixels.flame >= 12, JSON.stringify(firePixels));
+    await shot(cdp, '03-campfire-and-truck.png', SHOTS_V56);
+
+    // 6) 手机端 390×844：清晰度、零溢出、视口内所有小人完整入镜且画面含营火与取暖小人
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await sleep(450); // 等 ResizeObserver 生效后再平移，否则 panTo 会按旧视口被钳位
+    await cdp.eval(`__WASTELAND__.panTo(369);__WASTELAND__.refresh()`);
+    await sleep(900);
+    const mobExpr = `(()=>{
+      const d=window.__v5TownDebug();
+      const c=document.querySelector('#town-canvas');
+      const dpr=c.width/c.getBoundingClientRect().width;
+      const half=8*d.zoom;
+      let truncated=0, inView=0;
+      const cut=[];
+      for(const v of d.villagers){
+        const cx=(v.x-d.offset)*d.zoom;
+        const x0=cx-half, x1=cx+half;
+        if(x1<=0||x0>=d.width) continue;
+        inView++;
+        if(x0<0||x1>d.width){ truncated++; cut.push({id:v.id,role:v.role,x0:+x0.toFixed(1),x1:+x1.toFixed(1)}); }
+      }
+      const fireX=(d.campfireX-d.offset)*d.zoom;
+      const warm=d.villagers.filter(v=>v.state==='campfire'&&v.warming).map(v=>{
+        const cx=(v.x-d.offset)*d.zoom;
+        return { id:v.id, role:v.role, name:v.name, sx:+cx.toFixed(1), sy:+((v.footY-12)*d.zoom).toFixed(1), fullyIn:cx-half>=0&&cx+half<=d.width };
+      });
+      const warmInView=warm.filter(w=>w.fullyIn);
       return {
         overflow:document.documentElement.scrollWidth-innerWidth,
-        zoom:d.zoom,
-        screenPx:Math.round(d.villagers[0].renderHeight*d.zoom*2),
-        inView:d.villagers.filter(v=>v.x>=d.offset&&v.x<=d.offset+d.width/d.zoom).length,
+        zoom:d.zoom, width:d.width, offset:+d.offset.toFixed(1),
+        screenPx:Math.round(d.villagers[0].renderHeight*d.zoom*dpr),
+        inView, truncated, cut,
+        fireInView:fireX>12&&fireX<d.width-12,
+        warm, warmInView,
       };
-    })()`);
+    })()`;
+    let mob = await cdp.eval(mobExpr), mobOk = false, mobTip = { visible: false, text: '' };
+    for (let attempt = 0; attempt < 6 && !mobOk; attempt++) {
+      const ready = await waitFor(`(()=>{const r=${mobExpr};return r.truncated===0&&r.fireInView&&r.warmInView.length>=1;})()`, 12000);
+      mob = await cdp.eval(mobExpr);
+      if (!ready) continue;
+      const snap = mob;
+      // 取绘制顺序最靠后（y 最大、画在最上层）的取暖小人，避免指针被上层行人截走
+      const target = snap.warmInView[snap.warmInView.length - 1];
+      const pt = await cdp.eval(`(()=>{const r=document.querySelector('#town-canvas').getBoundingClientRect();const t=${JSON.stringify(target)};return {x:r.x+t.sx,y:r.y+t.sy};})()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...pt });
+      await sleep(140);
+      await shot(cdp, '04-mobile-villagers.png', SHOTS_V56, { keepHover: true });
+      const after = await cdp.eval(mobExpr);
+      mob = after;
+      mobTip = await cdp.eval(`(()=>{
+        const t=document.getElementById('villager-tip');
+        const text=(t?.textContent||'').trim();
+        const d=window.__v5TownDebug();
+        const name=text.split('·')[0].trim();
+        const v=d.villagers.find(x=>x.name===name);
+        const half=8*d.zoom;
+        const cx=v?(v.x-d.offset)*d.zoom:null;
+        return {
+          visible:!!(t&&!t.hidden),
+          text,
+          name,
+          tipVillagerInView: !!v && cx-half>=0 && cx+half<=d.width,
+          tipVillager: v ? {id:v.id,role:v.role,state:v.state,cx:+cx.toFixed(1)} : null,
+        };
+      })()`);
+      mobOk = after.truncated === 0 && after.fireInView && after.warmInView.length >= 1 && mobTip.visible && mobTip.tipVillagerInView;
+      if (!mobOk) await sleep(700);
+    }
     check('v5.6 手机 390×844 小人清晰可辨（屏幕高度 ≥40px）且零横向溢出',
-      mob.overflow === 0 && mob.screenPx >= 40 && mob.inView >= 1, JSON.stringify(mob));
-    await shot(cdp, '04-mobile-villagers.png', SHOTS_V56);
+      mob.overflow === 0 && mob.screenPx >= 40 && mob.inView >= 1, JSON.stringify({ overflow: mob.overflow, screenPx: mob.screenPx, inView: mob.inView, zoom: mob.zoom }));
+    check('v5.6 手机 390×844 视口内所有小人完整入镜（truncated=0）、画面含油桶营火与取暖小人且名牌指向的小人就在画面内',
+      mobOk && mob.truncated === 0 && mob.fireInView && mob.warmInView.length >= 1 && mobTip.visible && mobTip.tipVillagerInView,
+      JSON.stringify({ truncated: mob.truncated, cut: mob.cut, offset: mob.offset, fireInView: mob.fireInView, warmInView: mob.warmInView, tip: mobTip }));
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     await cdp.eval(`__WASTELAND__.panTo(0);__WASTELAND__.refresh()`);
     await sleep(500);

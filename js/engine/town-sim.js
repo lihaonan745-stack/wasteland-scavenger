@@ -66,17 +66,17 @@ export const VILLAGER_BUBBLE_LIFE = 1.5;
 export const VILLAGER_BUBBLE_MAX = 2; // 同屏微图标气泡硬上限
 
 // 集装箱营房前油桶营火（静态层绘制于 x=526..534, y=BUILDING_BASE_Y-8..+1），小人围站在其下方地面走廊。
-// v5.6 返修：站位全部收拢到火焰两侧（|x-530| >= 8），保证至少 1 名烤火小人紧贴火焰正对取暖且绝不挡住火苗。
+// v5.6 返修：站位全部落在火焰两侧 |x-530| ∈ [13,20]，保证烤火小人紧贴火焰、正对火口，且绘制包围盒与火焰零重叠。
 export const CAMPFIRE_X = 530;
 export const CAMPFIRE_SPOTS = [
-  { x: 518, y: 157 },
-  { x: 542, y: 157 },
+  { x: 516, y: 157 },
+  { x: 544, y: 157 },
   { x: 512, y: 160 },
   { x: 548, y: 160 },
-  { x: 521, y: 163 },
-  { x: 539, y: 163 },
-  { x: 506, y: 163 },
-  { x: 554, y: 163 },
+  { x: 517, y: 163 },
+  { x: 543, y: 163 },
+  { x: 510, y: 166 },
+  { x: 550, y: 166 },
 ];
 const fireSpot = (i) => CAMPFIRE_SPOTS[i % CAMPFIRE_SPOTS.length];
 
@@ -107,6 +107,9 @@ export function describeVillager(v) {
   else action = role === 'idle' ? '闲逛中' : '前往工位';
   return `${v.name || '幸存者'} · ${VILLAGER_ROLE_LABEL[role] || '幸存者'} · ${action}`;
 }
+
+// v5.6 返修：烤火时约 2/3 时间双手前伸取暖（提高「紧贴火焰伸手取暖」在任意时刻可见的概率）
+export const isVillagerWarming = (v) => !!v && v.state === 'campfire' && Math.floor((v.animT || 0) * 0.7) % 3 !== 2;
 
 export function triggerVillagerWave(sim, id, greet = '') {
   const v = (sim?.villagers || []).find(x => x.id === id);
