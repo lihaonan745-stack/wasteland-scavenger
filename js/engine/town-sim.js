@@ -65,17 +65,18 @@ export const VILLAGER_WAVE_DURATION = 0.8;
 export const VILLAGER_BUBBLE_LIFE = 1.5;
 export const VILLAGER_BUBBLE_MAX = 2; // 同屏微图标气泡硬上限
 
-// 集装箱营房前油桶营火（静态层绘制于 x=526..534, y=BUILDING_BASE_Y-8..+1），小人围站在其下方地面走廊
+// 集装箱营房前油桶营火（静态层绘制于 x=526..534, y=BUILDING_BASE_Y-8..+1），小人围站在其下方地面走廊。
+// v5.6 返修：站位全部收拢到火焰两侧（|x-530| >= 8），保证至少 1 名烤火小人紧贴火焰正对取暖且绝不挡住火苗。
 export const CAMPFIRE_X = 530;
 export const CAMPFIRE_SPOTS = [
-  { x: 511, y: 159 },
-  { x: 521, y: 165 },
-  { x: 540, y: 161 },
-  { x: 550, y: 166 },
-  { x: 504, y: 166 },
-  { x: 558, y: 160 },
-  { x: 530, y: 168 },
-  { x: 494, y: 162 },
+  { x: 518, y: 157 },
+  { x: 542, y: 157 },
+  { x: 512, y: 160 },
+  { x: 548, y: 160 },
+  { x: 521, y: 163 },
+  { x: 539, y: 163 },
+  { x: 506, y: 163 },
+  { x: 554, y: 163 },
 ];
 const fireSpot = (i) => CAMPFIRE_SPOTS[i % CAMPFIRE_SPOTS.length];
 

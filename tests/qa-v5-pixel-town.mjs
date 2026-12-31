@@ -872,44 +872,108 @@ async function main() {
     // 3) 空闲小人可触发 campfire 烤火态
     check('v5.6 空闲/休整小人走到油桶营火旁进入 campfire 烤火态', idleCampfire === true, `states=${[...seenStates].join(',')}`);
 
+    // 3b) 像素级精灵自证：休整小人背包色块与技术员青蓝发光零件箱（对 renderVillagerSprite 输出做色板断言）
+    const spriteAudit = await cdp.eval(`(async()=>{
+      const mod = await import('/js/ui/town-canvas.js');
+      const scan = (o, colors) => {
+        const c = document.createElement('canvas');
+        c.width = 64; c.height = 44;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, 64, 44);
+        mod.renderVillagerSprite(ctx, 1, 32, 38, o);
+        const d = ctx.getImageData(0, 0, 64, 44).data;
+        let n = 0, x0 = 99, x1 = -1, y0 = 99, y1 = -1;
+        for (let i = 0; i < d.length; i += 4) {
+          const key = '#' + [d[i], d[i+1], d[i+2]].map(v => v.toString(16).padStart(2, '0')).join('');
+          if (!colors.includes(key)) continue;
+          n++;
+          const p = i / 4, x = p % 64, y = (p - x) / 64;
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+        return { n, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+      };
+      const PACK = ['#8f6a3c', '#b98f58'];
+      const BOX = ['#6fe0e0', '#8ff5f0', '#1d3139'];
+      const WRENCH = ['#99a1a8', '#b9c1c9'];
+      return {
+        packRight: scan({ role: 'idle', dir: 1, state: 'walk', moving: false, phase: 0, animT: 0 }, PACK),
+        packLeft: scan({ role: 'idle', dir: -1, state: 'walk', moving: false, phase: 0, animT: 0 }, PACK),
+        boxRight: scan({ role: 'tech', dir: 1, state: 'carry', carry: 'parts', moving: true, phase: 0, animT: 0 }, BOX),
+        boxLeft: scan({ role: 'tech', dir: -1, state: 'carry', carry: 'parts', moving: true, phase: 2, animT: 0 }, BOX),
+        wrench: scan({ role: 'tech', dir: 1, state: 'work', animT: 0 }, WRENCH),
+      };
+    })()`);
+    check('v5.6 休整小人精灵含 ≥4px 宽的皮革棕背包像素块（朝右/朝左两个朝向均清晰可见）',
+      spriteAudit.packRight.n >= 20 && spriteAudit.packRight.w >= 4 && spriteAudit.packLeft.n >= 20 && spriteAudit.packLeft.w >= 4,
+      JSON.stringify(spriteAudit));
+    check('v5.6 技术员搬运态精灵含 ≥6x5px 青蓝发光零件箱像素块且干活态保留小扳手',
+      spriteAudit.boxRight.w >= 6 && spriteAudit.boxRight.h >= 5 && spriteAudit.boxLeft.w >= 6 && spriteAudit.boxLeft.h >= 5 && spriteAudit.wrench.n >= 4,
+      JSON.stringify({ boxRight: spriteAudit.boxRight, boxLeft: spriteAudit.boxLeft, wrench: spriteAudit.wrench }));
+
+    // 截图前确保画面里确实有一名正在捧着零件箱的技术员
+    const waitFor = async (expr, ms = 16000) => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms) {
+        if (await cdp.eval(expr)) return true;
+        await sleep(220);
+      }
+      return false;
+    };
+    const techCarrying = await waitFor(`(()=>{const d=window.__v5TownDebug();return d.villagers.some(v=>v.role==='tech'&&v.state==='carry'&&v.carry==='parts'&&v.x>d.offset+8&&v.x<d.offset+d.width/d.zoom-8);})()`);
     await shot(cdp, '01-desktop-villagers-overview.png', SHOTS_V56);
 
     // 4) 点击小人触发 wave 挥手并弹出含姓名+职业+当前动作的名牌
+    // 优先挑站定不动的小人（work/campfire）并在点击后校验命中对象，避免小人走动导致点中邻人
     const v56Before = await cdp.eval(`window.__v5TownDebug()`);
-    const top = v56Before.villagers.reduce((a, b) => (b.footY > a.footY ? b : a));
-    const clickPt = await cdp.eval(`(()=>{const d=__WASTELAND__.getTown(),r=document.querySelector('#town-canvas').getBoundingClientRect();const v=${JSON.stringify(top)};return {x:r.x+(v.x-d.offset)*d.zoom,y:r.y+(v.footY-12)*d.zoom};})()`);
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...clickPt });
-    await sleep(120);
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...clickPt, button: 'left', clickCount: 1 });
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...clickPt, button: 'left', clickCount: 1 });
-    await sleep(220);
-    const afterClick = await cdp.eval(`(()=>{
-      const d=window.__v5TownDebug();
-      const t=document.getElementById('villager-tip');
-      const waved=d.villagers.filter(v=>v.state==='wave');
-      return {
-        waveCount:d.waveCount,
-        waved:waved.map(v=>({id:v.id,name:v.name,role:v.role,state:v.state})),
-        tipVisible:!!(t&&!t.hidden),
-        tipText:(t?.textContent||'').trim(),
-        bubbleOpen:!document.getElementById('building-bubble').hidden,
-      };
-    })()`);
+    let afterClick = null;
+    for (let attempt = 0; attempt < 5 && !afterClick; attempt++) {
+      const snap = await cdp.eval(`window.__v5TownDebug()`);
+      const pool = snap.villagers.filter(v => v.state === 'work' || v.state === 'campfire');
+      const cand = (pool.length ? pool : snap.villagers).reduce((a, b) => (b.footY > a.footY ? b : a));
+      const clickPt = await cdp.eval(`(()=>{const d=__WASTELAND__.getTown(),r=document.querySelector('#town-canvas').getBoundingClientRect();const v=${JSON.stringify(cand)};return {x:r.x+(v.x-d.offset)*d.zoom,y:r.y+(v.footY-12)*d.zoom};})()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...clickPt });
+      await sleep(60);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...clickPt, button: 'left', clickCount: 1 });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...clickPt, button: 'left', clickCount: 1 });
+      await sleep(200);
+      const res = await cdp.eval(`(()=>{
+        const d=window.__v5TownDebug();
+        const t=document.getElementById('villager-tip');
+        const waved=d.villagers.filter(v=>v.state==='wave');
+        return {
+          waveCount:d.waveCount,
+          target:${JSON.stringify(cand.id)},
+          waved:waved.map(v=>({id:v.id,name:v.name,role:v.role,state:v.state})),
+          tipVisible:!!(t&&!t.hidden),
+          tipText:(t?.textContent||'').trim(),
+          bubbleOpen:!document.getElementById('building-bubble').hidden,
+        };
+      })()`);
+      if (res.waved.length === 1 && res.waved[0].id === res.target) afterClick = res;
+      else await sleep(900);
+    }
     const ROLE_CN = { farmer: '农夫', water: '取水员', scavenger: '拾荒工', tech: '技术员', idle: '休整' };
-    const tipOk = afterClick.tipVisible
+    const tipOk = !!afterClick
+      && afterClick.tipVisible
       && afterClick.waved.length === 1
       && afterClick.tipText.includes(afterClick.waved[0].name)
       && afterClick.tipText.includes(ROLE_CN[afterClick.waved[0].role]);
     check('v5.6 点击小人立刻触发 wave 挥手并弹出「姓名 · 职业 · 当前动作」暗色小名牌',
-      afterClick.waveCount === v56Before.waveCount + 1 && tipOk && afterClick.bubbleOpen === false,
+      tipOk && afterClick.waveCount >= v56Before.waveCount + 1 && afterClick.bubbleOpen === false,
       JSON.stringify(afterClick));
     await shot(cdp, '02-villager-closeup-click.png', SHOTS_V56);
 
     // 5) 油桶营火烤火 + 公路带车灯小货车
     await cdp.eval(`__WASTELAND__.panTo(330)`);
-    await sleep(1500);
-    const fireSnap = await cdp.eval(`(()=>{const d=window.__v5TownDebug();return {campfireX:d.campfireX,fire:d.villagers.filter(v=>v.state==='campfire').length,total:d.villagers.length};})()`);
-    check('v5.6 营地中心油桶营火旁存在烤火小人', fireSnap.fire >= 1, JSON.stringify(fireSnap));
+    await sleep(600);
+    const warmOk = await waitFor(`(()=>{const d=window.__v5TownDebug();return d.villagers.some(v=>v.state==='campfire'&&v.warming&&Math.abs(v.x-d.campfireX)>=8&&Math.abs(v.x-d.campfireX)<=26&&v.x>d.offset+8&&v.x<d.offset+d.width/d.zoom-8);})()`, 16000);
+    const fireSnap = await cdp.eval(`(()=>{const d=window.__v5TownDebug();const f=d.villagers.filter(v=>v.state==='campfire');const dist=f.map(v=>Math.abs(v.x-d.campfireX));return {campfireX:d.campfireX,fire:f.length,warming:f.filter(v=>v.warming).length,nearest:dist.length?Math.min(...dist):-1,blocking:dist.filter(x=>x<8).length,total:d.villagers.length};})()`);
+    check('v5.6 营地中心油桶营火旁存在紧贴火焰、正对火焰伸手取暖的烤火小人且无人挡住火苗',
+      fireSnap.fire >= 1 && warmOk && fireSnap.blocking === 0 && fireSnap.nearest <= 26, JSON.stringify(fireSnap));
     await shot(cdp, '03-campfire-and-truck.png', SHOTS_V56);
 
     // 6) 手机端 390×844 清晰度与零溢出

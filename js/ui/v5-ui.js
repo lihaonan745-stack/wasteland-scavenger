@@ -704,7 +704,8 @@ export function endVillagerPin() {
 function syncVillagerTip() {
   if (!ctx) return;
   const el = villagerTipEl();
-  const info = villagerHoverInfo || villagerPinInfo;
+  // 点击钉住的小人优先（保证名牌与招呼语指向刚被点击的那位），其次才是悬停
+  const info = villagerPinInfo || villagerHoverInfo;
   if (!info) {
     el.hidden = true;
     villagerTipKey = '';

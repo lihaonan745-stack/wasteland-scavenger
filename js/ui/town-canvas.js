@@ -1242,7 +1242,7 @@ const VLOOK = {
     line: '#1f1a14', skin: '#c7a283', hair: '#352c25',
     top: '#6b5a41', top2: '#86714f',            // 深卡其
     jacket: '#3f4d60', jacket2: '#56677d',      // 旧牛仔夹克
-    pack: '#4a4034', pack2: '#5f5344',
+    pack: '#8f6a3c', pack2: '#b98f58',          // 皮革棕背包（与牛仔夹克明显区分）
     pants: '#2f2d2b', boot: '#1b1917',
   },
 };
@@ -1297,6 +1297,7 @@ function villager(P, ctx, s, cx, footY, o) {
   const waveProg = o.state === 'wave' ? Math.max(0, Math.min(1, 1 - (o.waveT || 0) / 0.8)) : 0;
   const hop = o.state === 'wave' ? Math.round(Math.sin(Math.PI * waveProg) * 3) : 0;
   const workBeat = Math.floor((o.animT || 0) * 1.6) % 2;
+  const warming = o.warming !== undefined ? !!o.warming : (Math.floor((o.animT || 0) * 0.8) % 2 === 0);
 
   // 干活动作：农夫弯腰照料、拾荒工俯身焊割、技术员半蹲检修
   let uy = 0;
@@ -1361,12 +1362,10 @@ function villager(P, ctx, s, cx, footY, o) {
     R(4 + ux, 4 + ub, 5, 2, look.goggles);   // 护目镜
     R(7 + ux, 12 + ub, 2, 2, look.badge);
   } else {
-    R(0 + ux, 8 + ub, 2, 7, look.pack);      // 背包（在身后）
-    R(0 + ux, 9 + ub, 1, 3, look.pack2);
-    R(3 + ux, 8 + ub, 2, 9, look.jacket);    // 旧牛仔夹克敞开
-    R(8 + ux, 8 + ub, 2, 9, look.jacket);
+    R(3 + ux, 8 + ub, 2, 9, look.jacket);    // 旧牛仔夹克（后片被背包压住，前片 3px 保持可辨）
+    R(7 + ux, 8 + ub, 3, 9, look.jacket);
     R(3 + ux, 8 + ub, 7, 2, look.jacket2);
-    R(5 + ux, 10 + ub, 3, 7, look.top);
+    R(5 + ux, 10 + ub, 2, 7, look.top);
   }
 
   /* 手臂（依状态切换；画在职业细节之后，避免被围裙/披肩盖住） */
@@ -1378,9 +1377,8 @@ function villager(P, ctx, s, cx, footY, o) {
     part(9 + wig, 2 + ub, 2, 8, look.top2);   // 举手挥手
     R(9 + wig, 1 + ub, 2, 2, look.skin);
   } else if (o.state === 'campfire') {
-    const warm = Math.floor((o.animT || 0) * 0.7) % 3 === 0;
-    if (warm) {
-      part(8, 10 + ub, 4, 2, look.top2);      // 偶尔双手前伸取暖
+    if (warming) {
+      part(8, 10 + ub, 4, 2, look.top2);      // 双手前伸取暖
       R(12, 10 + ub, 1, 2, look.skin);
     } else {
       part(1, 9 + ub, 2, 7, look.top2);
@@ -1410,6 +1408,14 @@ function villager(P, ctx, s, cx, footY, o) {
     part(10, 9 + ub - sw, 2, 7, look.top2);
   }
 
+  /* v5.6 返修：休整小人背包改为手臂之后绘制并加宽到 5px，正面/侧面朝向都有明确 1px 描边轮廓 */
+  if (o.role === 'idle') {
+    part(0, 7 + ub, 5, 9, look.pack);        // 皮革棕背包主体（5px 宽）
+    R(1, 8 + ub, 3, 2, look.pack2);          // 顶盖
+    R(1, 11 + ub, 3, 1, look.pack2);         // 横向绑带
+    R(2, 12 + ub, 1, 1, '#e0c08a');          // 金属扣
+  }
+
   /* 具象搬运物资 */
   if (o.state === 'carry' && o.carry) {
     if (o.carry === 'veg') {                 // 嫩绿蔬菜筐
@@ -1437,14 +1443,22 @@ function villager(P, ctx, s, cx, footY, o) {
       R(10, 4 + ub, 5, 2, '#8b9199');
       R(15, 6 + ub, 2, 2, '#8c5338');
       R(10, 8 + ub, 1, 3, '#3a3f45');
-    } else if (o.carry === 'parts') {        // 带青蓝微光的精密零件/数据箱
-      R(10, 10 + ub, 7, 5, '#2f4a55');
-      R(11, 11 + ub, 5, 2, '#6fe0e0');
-      R(11, 14 + ub, 5, 1, '#1d3139');
+    } else if (o.carry === 'parts') {        // 带青蓝微光的精密零件/数据箱（8x6 箱体 + 青蓝高光描边 + 发光芯）
+      R(9, 8 + ub, 10, 8, 'rgba(111, 224, 224, 0.22)');   // 外圈微光晕
+      R(10, 9 + ub, 8, 6, '#6fe0e0');                      // 青蓝发光描边
+      R(11, 10 + ub, 6, 4, '#1d3139');                     // 箱体暗面
+      R(12, 11 + ub, 4, 2, '#8ff5f0');                     // 发光芯
+      R(12, 10 + ub, 1, 1, '#eaffff');                     // 高光点
+      R(11, 13 + ub, 6, 1, '#3d8f96');                     // 底部数据条
     } else {
       R(10, 10 + ub, 7, 5, '#7a5d3d');
       R(11, 11 + ub, 5, 1, '#c49645');
     }
+  }
+
+  /* v5.6 返修：烤火小人朝火一侧叠一层暖光，让营火暖光映身明确可辨 */
+  if (o.state === 'campfire') {
+    R(7, 1 + ub, 5, 16, 'rgba(245, 160, 70, 0.24)');
   }
 
   return { w: VILLAGER_W + (o.role === 'idle' ? 1 : 0), h: VILLAGER_H };
@@ -2116,6 +2130,20 @@ function draw(s, api) {
   }
   // 营房前油桶营火
   flame(P, 527, BUILDING_BASE_Y - 8, 6, 8 + Math.round(Math.sin(t * 9) * 2));
+  // v5.6 返修：营火地面暖光光晕（画在角色之下，让烤火圈地面有一圈明确可辨的暖色）
+  {
+    const gx = Math.round((CAMPFIRE_X - s.offset) * z);
+    const gy = Math.round(160 * z);
+    const gr = Math.round(48 * z);
+    const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
+    g.addColorStop(0, 'rgba(255, 176, 76, 0.36)');
+    g.addColorStop(0.55, 'rgba(236, 128, 48, 0.17)');
+    g.addColorStop(1, 'rgba(220, 110, 40, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, gr, Math.round(gr * 0.42), 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // 科研站旋转雷达（仅 Tier 2+）
   if (uAll.research?.state === 'built' && uAll.research.visualTier >= 2) {
@@ -2142,6 +2170,8 @@ function draw(s, api) {
   for (const o of vs) {
     for (const dx of VSEP_X) {
       const tx = o.v.x + dx;
+      // v5.6 返修：烤火小人的错位落点绝不落在火焰正前方，保证火苗始终可见
+      if (o.v.state === 'campfire' && Math.abs(tx - CAMPFIRE_X) < 9) continue;
       if (!placed.some(p => Math.abs(p.x - tx) < 13 && Math.abs(p.y - o.y) < 9)) {
         o.x = tx;
         break;
@@ -2346,9 +2376,10 @@ function draw(s, api) {
       const role = normalizeRole(v.role);
       const st = (v.waveT || 0) > 0 ? 'wave' : v.state;
       const carry = v.state === 'carry' ? (v.carry || 'crate') : null;
+      const warming = st === 'campfire' && Math.floor((v.animT || 0) * 0.8) % 2 === 0;
       const dims = villager(P, ctx, s, a.o.x, a.o.y, {
         role, dir: v.dir, state: st, carry, cart: v.cart,
-        moving: v.moving, phase: v.phase, animT: v.animT, waveT: v.waveT,
+        moving: v.moving, phase: v.phase, animT: v.animT, waveT: v.waveT, warming,
       });
       villagerDebug.push({
         id: v.id,
@@ -2362,6 +2393,7 @@ function draw(s, api) {
         carry,
         cart: !!v.cart,
         dir: v.dir,
+        warming,
         greet: v.greet || '',
         text: describeVillager(v),
       });
