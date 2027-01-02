@@ -23,6 +23,8 @@ import {
   setFocusEnemyIndex, getFocusEnemyIndex, getFocusTargetIndex, getCampDefenses,
 } from './combat.js';
 import { tickEvents, flushAutoEvents } from './events.js';
+import { tickCompanions } from './companions.js';
+import { tickEncounters } from './encounters.js';
 
 export function tickBuffs(state, dt) {
   if (!state.buffs || state.buffs.length === 0) return;
@@ -59,9 +61,11 @@ export function tick(state, dt) {
   if (!(dt > 0) || !Number.isFinite(dt)) return;
   syncSquad(state);
   tickBuffs(state, dt);
+  tickCompanions(state, dt, getRates(state).prod.scrap || 0);
   tickEconomy(state, dt);
   tickEvents(state, dt);
   stepCombat(state, dt);
+  tickEncounters(state, dt);
   checkAchievements(state);
   state.runStats.playSec += dt;
   state.stats.totalPlaySec += dt;
@@ -256,7 +260,16 @@ export function buyArkCore(state, key) {
 }
 
 export {
-  CLASSES, getMods, getPhase, getRates, addResource, grantKillLoot, nextRandom,
-  tapZombie, claimAirdrop, tickAirdrop, spawnAirdrop, getAirdropView,
+  getMods, getPhase, getRates, addResource,
+} from './economy.js';
+export { CLASSES } from '../config/gear.js';
+export { nextRandom } from './state.js';
+export {
+  grantKillLoot, tapZombie, claimAirdrop, tickAirdrop, spawnAirdrop, getAirdropView,
   setFocusEnemyIndex, getFocusEnemyIndex, getFocusTargetIndex, getCampDefenses,
-};
+} from './combat.js';
+export {
+  getUnlockedCompanions, petCompanion, getCompanionBuffMult, getPatrolDroneDpsMult,
+} from './companions.js';
+export { getRareBonuses, getRareRosterView, rollRareRecruit, unlockRareSurvivorForTest } from './rare-roster.js';
+export { spawnEncounterForTest, buyCaravanOffer, salvageWreck, getEncounterView, tickEncounters } from './encounters.js';

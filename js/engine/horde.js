@@ -7,6 +7,8 @@ import { getMods, addResource } from './economy.js';
 import { pushLog, nextRandom } from './state.js';
 import { pushStageEvent, getCampDefenses } from './stage.js';
 import { generateItem } from './loot.js';
+import { getPatrolDroneDpsMult } from './companions.js';
+import { getRareBonuses } from './rare-roster.js';
 
 export const HORDE_CHARGE_SEC = 180;      // 在线战斗自动充能满约 180s
 export const HORDE_DURATION = 30;         // 守城时长 30s
@@ -76,7 +78,7 @@ function squadAtkOf(state, mods) {
     }
     atk += a * mods.squadAtkMult;
   }
-  return Math.max(1, atk);
+  return Math.max(1, atk * getPatrolDroneDpsMult(state));
 }
 
 function flareMultOf(rt) {
@@ -282,13 +284,14 @@ export function tickHorde(state, dt) {
 
   // 3) 丧尸推进 / 冲击防线
   const lineX = 0.42;
+  const damageTakenMult = getRareBonuses(state).damageTakenMult;
   for (const z of rt.zombies) {
     if (z.x > lineX) {
       z.x = Math.max(lineX, z.x - z.speed * dt);
       z.attacking = false;
     } else {
       z.attacking = true;
-      rt.defense = Math.max(0, rt.defense - z.dps * dt);
+      rt.defense = Math.max(0, rt.defense - z.dps * dt * damageTakenMult);
     }
   }
   if (rt.defense <= 0) {
@@ -376,6 +379,8 @@ export function getHordeView(state) {
     flareLeft: rt.flareLeft,
     flareDuration: FLARE_DURATION,
     flareMult: flareMultOf(rt),
+    supportDpsMult: getPatrolDroneDpsMult(state),
+    damageTakenMult: getRareBonuses(state).damageTakenMult,
     victories: rt.victories,
     defeats: rt.defeats,
     lastResult: rt.lastResult,

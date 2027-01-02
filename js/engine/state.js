@@ -5,6 +5,10 @@ import { GOALS, advanceOldSaveGoals } from '../config/goals.js';
 import { WONDER_IDS, WONDER_MAP, CAMP_MODE_IDS } from '../config/wonders.js';
 import { computePhase } from '../config/buildings.js';
 import { TECH_MAP } from '../config/tech.js';
+import { createCompanionState } from '../config/companions.js';
+import { createRareRosterState, RARE_SURVIVOR_IDS } from '../config/rare-survivors.js';
+import { normalizeCompanions } from './companions.js';
+import { normalizeRareRoster } from './rare-roster.js';
 
 export const GAME_VERSION = 3;
 export const ALL_TABS = ['camp', 'squad', 'gear', 'tech', 'prestige'];
@@ -61,6 +65,10 @@ function defaultState(now) {
     techs: [],
     boostCd: { greenhouse: 0, well: 0 },
     buffs: [],
+    // v6.1：伴侣 / 稀有图鉴 / 公路奇遇（旧档缺省自动补齐）
+    companions: createCompanionState(),
+    rareRoster: createRareRosterState(),
+    encounter: { nextSpawnIn: 540, active: null, completedCount: 0, lastResult: null },
     events: { inbox: [], timer: 75, seq: 1, history: [] },
     settings: {
       sound: true,
@@ -161,6 +169,11 @@ export function createRunState(prev, now = Date.now()) {
   fresh.techs = [...new Set((prev.techs || []).filter(id => TECH_MAP[id] && TECH_MAP[id].permanentAcrossRuns))];
   if (!fresh.meta.frontierBonus || typeof fresh.meta.frontierBonus !== 'object') fresh.meta.frontierBonus = { 4: false, 5: false, 6: false };
   fresh.goals = JSON.parse(JSON.stringify(prev.goals || fresh.goals));
+  // v6.1 跨迁徙：互动总次数、稀有发现与保底计数永久保留；临时状态全部重置。
+  fresh.companions = createCompanionState();
+  fresh.companions.totalPets = Math.floor(num(prev.companions?.totalPets, 0, 0, Number.MAX_SAFE_INTEGER));
+  fresh.rareRoster = normalizeRareRoster(prev.rareRoster);
+  fresh.encounter = { nextSpawnIn: 540, active: null, completedCount: 0, lastResult: null };
   fresh.unlockedTabs = ALL_TABS.filter(t => t === 'camp' || t === 'squad' || (prev.unlockedTabs || []).includes(t));
   fresh.runStartedAt = now;
   fresh.stats.maxTechsInRun = 0;
@@ -232,6 +245,14 @@ function int(v, fallback = 0, min = 0, max = Number.MAX_SAFE_INTEGER) {
   return Math.min(max, Math.max(min, Math.floor(n)));
 }
 
+// v6.1 事件载荷清洗：容错档中的 NaN / Infinity 不得进入奇遇视图。
+function cleanEventData(v, depth = 0) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  if (depth > 5 || v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.slice(0, 20).map(x => cleanEventData(x, depth + 1));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleanEventData(x, depth + 1)]));
+}
+
 // 规范化 / 迁移：补齐缺失字段、清理 NaN / Infinity / 负数，保证旧存档可读
 export function normalizeState(raw, now = Date.now()) {
   const base = defaultState(now);
@@ -286,6 +307,39 @@ export function normalizeState(raw, now = Date.now()) {
     ? raw.buffs.filter(b => b && typeof b.stat === 'string' && Number.isFinite(b.mult) && Number.isFinite(b.sec) && b.sec > 0)
       .slice(0, 20).map(b => ({ stat: b.stat, mult: num(b.mult, 1, 0, 100), sec: num(b.sec, 0, 0, 86400) }))
     : [];
+
+  // v6.1 老档迁移：三类字段缺失时补完整默认，已有进度严格保留。
+  s.companions = normalizeCompanions(raw.companions);
+  s.rareRoster = normalizeRareRoster(raw.rareRoster);
+  const re61 = raw.encounter && typeof raw.encounter === 'object' ? raw.encounter : {};
+  s.encounter.nextSpawnIn = num(re61.nextSpawnIn, 540, 0, 720);
+  s.encounter.completedCount = int(re61.completedCount, 0, 0, Number.MAX_SAFE_INTEGER);
+  s.encounter.lastResult = re61.lastResult && typeof re61.lastResult === 'object' ? cleanEventData(re61.lastResult) : null;
+  const ea = re61.active;
+  if (ea && typeof ea === 'object' && ['caravan', 'wreck'].includes(ea.type) && Number.isFinite(Number(ea.remaining))) {
+    const active = {
+      id: typeof ea.id === 'string' ? ea.id.slice(0, 120) : 'enc_migrated',
+      type: ea.type, remaining: num(ea.remaining, 0, 0, 60), duration: 60,
+      used: !!ea.used, spawnedAt: num(ea.spawnedAt, 0, 0),
+    };
+    if (ea.type === 'caravan') {
+      active.offers = Array.isArray(ea.offers) ? ea.offers.filter(o => o && typeof o.id === 'string').slice(0, 3).map(o => {
+        const cost = {}, rewards = {};
+        for (const [k, v] of Object.entries(o.cost || {})) if (k in s.resources && Number.isFinite(Number(v)) && Number(v) > 0) cost[k] = num(v, 0, 0, 1e12);
+        for (const [k, v] of Object.entries(o.rewards || {})) {
+          if (k === 'equipment' && v && typeof v === 'object') rewards[k] = { quality: int(v.quality, 2, 0, 4), tier: int(v.tier, 1, 1, 4) };
+          else if (k in s.resources && Number.isFinite(Number(v)) && Number(v) >= 0) rewards[k] = num(v, 0, 0, 1e12);
+        }
+        return { id: o.id, title: String(o.title || '公路报价').slice(0, 80), desc: String(o.desc || '').slice(0, 160), cost, rewards, rewardKind: o.rewardKind === 'equipment' ? 'equipment' : 'resources' };
+      }) : [];
+    } else {
+      const w = ea.wreckReward && typeof ea.wreckReward === 'object' ? ea.wreckReward : {};
+      active.wreckReward = w.kind === 'equipment'
+        ? { kind: 'equipment', quality: int(w.quality, 2, 0, 4), tier: int(w.tier, 1, 1, 4) }
+        : { kind: 'resources', scrap: int(w.scrap, 10, 0, 1000), parts: int(w.parts, 1, 0, 250) };
+    }
+    s.encounter.active = active;
+  }
 
   const re = raw.events || {};
   s.events.inbox = Array.isArray(re.inbox)

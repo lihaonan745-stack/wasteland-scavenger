@@ -36,6 +36,19 @@ import { TALENTS, PRESTIGE_REQ } from '../js/config/prestige.js';
 import { QUALITIES, chipEnhanceCost, getItemStats, itemScore, CLASSES, SLOTS, dismantleYield } from '../js/config/gear.js';
 import { ZONES } from '../js/config/zones.js';
 import { ACHIEVEMENTS } from '../js/config/achievements.js';
+// v6.1 追加测试专用导入（原有 48 项保持不变）。
+import { recruitSurvivor } from '../js/engine/economy.js';
+import {
+  getUnlockedCompanions, petCompanion, getCompanionBuffMult, tickCompanions,
+} from '../js/engine/companions.js';
+import {
+  getRareBonuses, getRareRosterView, rollRareRecruit, unlockRareSurvivorForTest,
+} from '../js/engine/rare-roster.js';
+import {
+  spawnEncounterForTest, buyCaravanOffer, salvageWreck, tickEncounters, getEncounterView,
+} from '../js/engine/encounters.js';
+import { startHorde, tickHorde, getHordeView, forceSetHordeForTest } from '../js/engine/horde.js';
+import { RARE_SURVIVOR_IDS } from '../js/config/rare-survivors.js';
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -1276,6 +1289,383 @@ test('模拟 2 小时离线+在线混合运行：全程零 NaN / Infinity / 负�
     assertFiniteState(s, `第 ${cycle} 轮购物后`);
   }
   assert.ok(s.runStats.kills > 100);
+});
+
+// =========================================================================
+section('10. v6.1 伴侣 / 稀有图鉴 / 公路奇遇（Stage 1）');
+// =========================================================================
+test('v4/v5/v6.0 老档迁移：三类字段默认完整、已有进度不丢、可立即运行', () => {
+  for (const version of [3, 4, 5, 6]) {
+    const s = normalizeState({
+      version, resources: { scrap: 1234, food: 456 }, survivors: 7,
+      buildings: { scrapyard: 4 }, techs: ['auto_farm'],
+      rareRoster: version === 3 ? undefined : { discovered: ['gasmask_vet'], pity: 3 },
+    }, 1700000000000);
+    assert.deepEqual(s.companions, {
+      buffUntil: 0, cooldowns: { rust_dog: 0, scrap_crawler: 0, patrol_drone: 0 },
+      crawlerTimer: 0, lastCrawlerLoot: null, totalPets: 0,
+    });
+    assert.deepEqual(s.encounter, { nextSpawnIn: 540, active: null, completedCount: 0, lastResult: null });
+    if (version === 3) assert.deepEqual(s.rareRoster, { discovered: [], pity: 0, lastUnlocked: null });
+    else assert.deepEqual(s.rareRoster.discovered, ['gasmask_vet']);
+    assert.equal(s.resources.scrap, 1234);
+    assert.equal(s.resources.food, 456);
+    assert.equal(s.survivors, 7);
+    advanceState(s, 1);
+    assertFiniteState(s, `v${version} 迁移`);
+  }
+});
+
+test('v6.1 容错：新字段 NaN / 负数 / 重复图鉴 / 非法奇遇均被清洗', () => {
+  const s = normalizeState({
+    companions: { buffUntil: NaN, totalPets: -9, crawlerTimer: Infinity, cooldowns: { rust_dog: -2 }, lastCrawlerLoot: { amount: NaN, at: Infinity } },
+    rareRoster: { discovered: ['gasmask_vet', 'gasmask_vet', 'fake'], pity: 999, lastUnlocked: { id: 'fake', at: NaN } },
+    encounter: { nextSpawnIn: -1, completedCount: NaN, active: { type: 'bad', remaining: NaN }, lastResult: { amount: Infinity } },
+  }, 1700000000000);
+  assert.equal(s.companions.buffUntil, 0);
+  assert.equal(s.companions.totalPets, 0);
+  assert.equal(s.companions.cooldowns.rust_dog, 0);
+  assert.equal(s.companions.lastCrawlerLoot, null);
+  assert.deepEqual(s.rareRoster.discovered, ['gasmask_vet']);
+  assert.equal(s.rareRoster.pity, 11);
+  assert.equal(s.rareRoster.lastUnlocked, null);
+  assert.equal(s.encounter.nextSpawnIn, 0);
+  assert.equal(s.encounter.active, null);
+  assert.equal(s.encounter.lastResult.amount, 0);
+  allFinite(s, 'v6.1 容错');
+});
+
+test('三阶伴侣按营地时代 1/2/3 解锁，未解锁与冷却中安全拦截', () => {
+  const s = fresh(6101);
+  assert.deepEqual(getUnlockedCompanions(s).companions.map(c => c.id), ['rust_dog']);
+  assert.equal(petCompanion(s, 'scrap_crawler').ok, false);
+  assert.equal(petCompanion(s, 'patrol_drone').ok, false);
+  s.buildings.scrapyard = 4;
+  assert.deepEqual(getUnlockedCompanions(s).companions.map(c => c.id), ['rust_dog', 'scrap_crawler']);
+  s.buildings.wind = 2; s.buildings.partsFactory = 2;
+  assert.deepEqual(getUnlockedCompanions(s).companions.map(c => c.id), ['rust_dog', 'scrap_crawler', 'patrol_drone']);
+  assert.equal(petCompanion(s, 'missing').ok, false);
+  const first = petCompanion(s, 'rust_dog');
+  assert.deepEqual(first, { ok: true, id: 'rust_dog', buffSec: 30, cooldownSec: 180 });
+  assert.equal(petCompanion(s, 'rust_dog').ok, false);
+  advanceState(s, 179);
+  assert.equal(petCompanion(s, 'rust_dog').ok, false);
+  advanceState(s, 1);
+  assert.equal(petCompanion(s, 'rust_dog').ok, true);
+  assert.equal(s.companions.totalPets, 2);
+});
+
+test('伴侣鼓舞仅基础 scrap/food/water +10%，刷新不叠加且 30 秒到期', () => {
+  const s = fresh(6102);
+  s.prestigeCount = 1;
+  const before = getRates(s);
+  assert.equal(getCompanionBuffMult(s), 1);
+  petCompanion(s, 'rust_dog');
+  const during = getRates(s);
+  for (const k of ['food', 'water', 'scrap']) approx(during.prod[k], before.prod[k] * 1.10, 1e-9, `${k} +10%`);
+  for (const k of ['power', 'parts', 'data', 'chips']) approx(during.prod[k], before.prod[k], 1e-9, `${k} 不受鼓舞`);
+  advanceState(s, 20);
+  petCompanion(s, 'scrap_crawler'); // 未解锁，不会刷新
+  approx(getCompanionBuffMult(s), 1.10);
+  s.buildings.scrapyard = 4;
+  const phase2BaseMult = getMods(s).resMult.scrap / 1.10;
+  petCompanion(s, 'scrap_crawler');
+  approx(getCompanionBuffMult(s), 1.10);
+  approx(getMods(s).resMult.scrap, phase2BaseMult * 1.10, 1e-9, '刷新仍仅 +10%');
+  advanceState(s, 29.5);
+  approx(getCompanionBuffMult(s), 1.10);
+  advanceState(s, 0.5);
+  approx(getCompanionBuffMult(s), 1);
+});
+
+test('履带机每 300 秒带回实时废料，15/2500 双封顶且记录时间戳', () => {
+  const low = fresh(6103);
+  low.buildings.scrapyard = 4;
+  low.jobs = { farmer: 0, water: 0, scavenger: 0, technician: 0 };
+  low.resources.food = 0; low.resources.water = 0; low.prestigeCount = 1;
+  tickCompanions(low, 299.9, 0.01);
+  assert.equal(low.companions.lastCrawlerLoot, null);
+  const lowBefore = low.resources.scrap;
+  const lo = tickCompanions(low, 0.1, 0.01).loot;
+  assert.equal(lo.amount, 15);
+  assert.equal(low.resources.scrap, lowBefore + 15);
+  assert.deepEqual(low.companions.lastCrawlerLoot, { amount: 15, at: 0 });
+  const high = fresh(6104);
+  high.buildings.scrapyard = 4;
+  tickCompanions(high, 300, 1e9);
+  assert.equal(high.companions.lastCrawlerLoot.amount, 2500);
+  assert.equal(high.companions.crawlerTimer, 0);
+  const mid = fresh(6105);
+  mid.buildings.scrapyard = 4;
+  mid.resources.scrap = 100;
+  tickCompanions(mid, 300, 12.34);
+  assert.equal(mid.resources.scrap, 100 + Math.floor(12.34 * 20));
+  tickCompanions(mid, 300, NaN);
+  assert.equal(mid.companions.lastCrawlerLoot.amount, 15);
+});
+
+test('巡逻无人机血月有效 DPS +5%，未解锁时旧血月零漂移', () => {
+  const make = () => {
+    const s = fresh(6106);
+    forceSetHordeForTest(s, { active: true, timeLeft: 30, elapsed: 0, defense: 100, defenseMax: 100, zombies: [], spawnTimer: 99, burstMask: 3 });
+    return s;
+  };
+  const off = make();
+  assert.equal(getHordeView(off).supportDpsMult, 1);
+  tickHorde(off, 0.01);
+  const lockedAtk = getHordeView(off).zombies.length; // 无刷怪，只验证倍率字段
+  assert.equal(lockedAtk, 0);
+  const on = make();
+  on.buildings.scrapyard = 4; on.buildings.wind = 2; on.buildings.partsFactory = 2;
+  assert.equal(getHordeView(on).supportDpsMult, 1.05);
+  // 同一批目标、同一秒：无人机的实际伤害池严格为基础 1.05 倍。
+  const damageFor = (s) => {
+    const z = { id: 999, kind: 'armored', hp: 1e9, maxHp: 1e9, x: 0.8, lane: 0, speed: 0, dps: 0, attacking: false };
+    forceSetHordeForTest(s, { zombies: [z], spawnTimer: 99, elapsed: 1, timeLeft: 29 });
+    const hp0 = z.hp;
+    tickHorde(s, 1);
+    return hp0 - z.hp;
+  };
+  const d0 = damageFor(make());
+  const d1 = damageFor(on);
+  approx(d1 / (1 + 0.18 * 2), d0 * 1.05, 1e-6, '扣除双级炮坦后，血月有效 DPS +5%');
+});
+
+test('稀有招募第 12 抽硬保底、8% 独立随机、核心 RNG 不被扰动', () => {
+  const forced = fresh(6107);
+  forced.rareRoster.pity = 11;
+  const rng0 = forced.rngState;
+  const r = rollRareRecruit(forced);
+  assert.equal(r.ok, true);
+  assert.equal(forced.rareRoster.pity, 0);
+  assert.equal(forced.rareRoster.discovered.length, 1);
+  assert.equal(forced.rngState, rng0);
+  // 找一个 pity=0 时独立随机 <8% 的核心种子，验证 8% 分支与未命中分支。
+  let lucky = null;
+  for (let seed = 1; seed < 1000; seed++) {
+    const s = fresh(seed);
+    const roll = rollRareRecruit(s);
+    if (roll.ok) { lucky = s; break; }
+    assert.equal(s.rareRoster.pity, 1);
+  }
+  assert.ok(lucky, '应找到 8% 确定性样本');
+  assert.equal(lucky.rareRoster.discovered.length, 1);
+  assert.equal(lucky.rareRoster.pity, 0);
+});
+
+test('六位稀有全部集齐不重复，pity 停止累计，招募函数确实挂钩判定', () => {
+  const s = fresh(6108);
+  for (const id of RARE_SURVIVOR_IDS) assert.equal(unlockRareSurvivorForTest(s, id).ok, true);
+  assert.equal(new Set(s.rareRoster.discovered).size, 6);
+  assert.equal(getRareRosterView(s).complete, true);
+  assert.equal(rollRareRecruit(s).ok, false);
+  assert.equal(s.rareRoster.pity, 0);
+  const t = fresh(6109);
+  for (let i = 0; i < 24; i++) {
+    t.survivors = 4; t.resources.food = 1e9;
+    const r = recruitSurvivor(t);
+    assert.equal(r.ok, true);
+    assert.ok(r.rare && typeof r.rare.ok === 'boolean');
+  }
+  assert.ok(t.rareRoster.discovered.length >= 1);
+  assert.ok(t.rareRoster.pity <= 11);
+});
+
+test('稀有六项光环精确值、默认零漂移、重复发现不叠加', () => {
+  const s = fresh(6110);
+  const baseMods = getMods(s);
+  assert.equal(baseMods.rareBonuses.squadAtkMult, 1);
+  assert.equal(baseMods.rareBonuses.scrapMult, 1);
+  const baseRates = getRates(s);
+  const baseAtk = getMemberStats(s, s.squad.members[0]).atk;
+  for (const id of RARE_SURVIVOR_IDS) unlockRareSurvivorForTest(s, id);
+  const b = getRareBonuses(s);
+  assert.equal(b.squadAtkMult, 1.06);
+  assert.equal(b.scrapMult, 1.08);
+  assert.equal(b.foodMult, 1.08);
+  assert.equal(b.waterMult, 1.08);
+  assert.equal(b.dataMult, 1.10);
+  assert.equal(b.defenseMult, 1.10);
+  approx(b.damageTakenMult, 1 / 1.10);
+  assert.equal(unlockRareSurvivorForTest(s, 'gasmask_vet').ok, false);
+  assert.equal(getRareBonuses(s).squadAtkMult, 1.06);
+  const mods = getMods(s);
+  approx(mods.resMult.scrap, baseMods.resMult.scrap * 1.08, 1e-9);
+  approx(mods.resMult.food, baseMods.resMult.food * 1.08, 1e-9);
+  approx(mods.resMult.water, baseMods.resMult.water * 1.08, 1e-9);
+  approx(getRates(s).prod.scrap, baseRates.prod.scrap * 1.08, 1e-9);
+  approx(getRates(s).prod.food, baseRates.prod.food * 1.08, 1e-9);
+  approx(getRates(s).prod.water, baseRates.prod.water * 1.08, 1e-9);
+  approx(getMemberStats(s, s.squad.members[0]).atk, baseAtk * 1.06, 1e-9);
+  const dataState = fresh(6111);
+  dataState.buildings.scrapyard = 4; dataState.buildings.wind = 2; dataState.buildings.partsFactory = 2;
+  dataState.buildings.research = 1; dataState.jobs.technician = 1;
+  give(dataState, { power: 10000, food: 10000, water: 10000 });
+  const data0 = getRates(dataState).prod.data;
+  assert.ok(data0 > 0);
+  unlockRareSurvivorForTest(dataState, 'signal_operator');
+  approx(getRates(dataState).prod.data, data0 * 1.10, 1e-9);
+});
+
+test('战地军医光环：医官治疗 +10%、血月防线承伤降低 10%', () => {
+  const healState = fresh(6112);
+  grantTechs(healState, ['squad_expand_2']);
+  syncSquad(healState);
+  healState.squad.members[0].cls = 'ranger'; healState.squad.members[1].cls = 'medic';
+  ensureHp(healState, true);
+  const heal0 = getMemberStats(healState, healState.squad.members[1]).heal;
+  unlockRareSurvivorForTest(healState, 'field_medic');
+  approx(getMemberStats(healState, healState.squad.members[1]).heal, heal0 * 1.10, 0.01, '治疗按现有显示精度四舍五入');
+  const make = () => {
+    const s = fresh(6113);
+    forceSetHordeForTest(s, { active: true, timeLeft: 30, elapsed: 0, defense: 100, defenseMax: 100, zombies: [{ id: 1, kind: 'walker', hp: 1e9, maxHp: 1e9, x: 0.42, lane: 0, speed: 0, dps: 10, attacking: true }], spawnTimer: 99, burstMask: 3 });
+    return s;
+  };
+  const a = make(), b = make();
+  unlockRareSurvivorForTest(b, 'field_medic');
+  tickHorde(a, 1); tickHorde(b, 1);
+  approx(Math.abs(getHordeView(a).defense - getHordeView(b).defense), 10 - 10 / 1.10, 1e-6);
+});
+
+test('大迁徙保留 totalPets / discovered / pity，清空临时伴侣与奇遇状态', () => {
+  const p = makePrestigeReady(6114);
+  p.companions.totalPets = 17; p.companions.buffUntil = 999; p.companions.cooldowns.rust_dog = 88; p.companions.crawlerTimer = 200;
+  p.rareRoster = { discovered: ['gasmask_vet', 'well_engineer'], pity: 7, lastUnlocked: { id: 'well_engineer', at: 12 } };
+  p.encounter = { nextSpawnIn: 12, active: { type: 'wreck' }, completedCount: 5, lastResult: { kind: 'tip' } };
+  const res = prestige(p, 1800000000000);
+  assert.equal(res.ok, true);
+  const n = res.state;
+  assert.equal(n.companions.totalPets, 17);
+  assert.equal(n.companions.buffUntil, 0);
+  assert.deepEqual(n.companions.cooldowns, { rust_dog: 0, scrap_crawler: 0, patrol_drone: 0 });
+  assert.equal(n.companions.crawlerTimer, 0);
+  assert.deepEqual(n.rareRoster.discovered, ['gasmask_vet', 'well_engineer']);
+  assert.equal(n.rareRoster.pity, 7);
+  assert.deepEqual(n.encounter, { nextSpawnIn: 540, active: null, completedCount: 0, lastResult: null });
+});
+
+test('公路奇遇首次 540 秒刷新，60% / 40% 分流，停留 60 秒', () => {
+  const s = fresh(6115);
+  tickEncounters(s, 539.9);
+  assert.equal(s.encounter.active, null);
+  const r = tickEncounters(s, 0.1);
+  assert.equal(r.ok, true);
+  assert.ok(['caravan', 'wreck'].includes(r.active.type));
+  assert.equal(r.active.remaining, 60);
+  assert.equal(r.active.duration, 60);
+  const type = r.active.type;
+  const after = getEncounterView(s);
+  assert.equal(after.active.type, type);
+  assert.equal(after.active.offers?.length || 0, type === 'caravan' ? 2 : 0);
+});
+
+test('血月期间无奇遇时冻结刷新，已有奇遇仍平稳结束且发小费', () => {
+  const s = fresh(6116);
+  startHorde(s);
+  s.encounter.nextSpawnIn = 0;
+  tickEncounters(s, 1);
+  assert.equal(s.encounter.active, null);
+  assert.equal(s.encounter.nextSpawnIn, 0);
+  spawnEncounterForTest(s, 'wreck');
+  tickEncounters(s, 59);
+  assert.ok(s.encounter.active);
+  assert.equal(getHordeView(s).active, true);
+  const tip = tickEncounters(s, 1);
+  assert.equal(tip.kind, 'tip');
+  assert.equal(s.encounter.active, null);
+  assert.ok(s.encounter.nextSpawnIn >= 480 && s.encounter.nextSpawnIn <= 720);
+});
+
+test('商车按时代生成 2~3 笔报价、每趟限购一笔、扣减到账精确且不可重复', () => {
+  const s = fresh(6117);
+  s.buildings.scrapyard = 4;
+  give(s, { food: 10000, water: 10000, scrap: 100, parts: 0, chips: 0 });
+  const spawned = spawnEncounterForTest(s, 'caravan');
+  assert.equal(spawned.ok, true);
+  const active = spawned.active;
+  assert.equal(active.offers.length, 3);
+  const offer = active.offers.find(o => o.id === 'caravan_food');
+  const before = { ...s.resources };
+  const r = buyCaravanOffer(s, offer.id);
+  assert.equal(r.ok, true);
+  assert.equal(s.resources.food, before.food - offer.cost.food);
+  assert.equal(s.resources.parts, before.parts + offer.rewards.parts);
+  assert.equal(s.encounter.active, null);
+  assert.equal(s.encounter.lastResult.kind, 'trade');
+  assert.equal(buyCaravanOffer(s, offer.id).ok, false);
+  const s2 = fresh(6118);
+  give(s2, { food: 1, water: 10000 });
+  spawnEncounterForTest(s2, 'caravan');
+  const insufficient = buyCaravanOffer(s2, 'caravan_food');
+  assert.equal(insufficient.ok, false);
+  assert.ok(s2.encounter.active, '失败不能吞掉奇遇');
+});
+
+test('商车装备奖励来自真实 generateItem，报价成本与奖励均无负值', () => {
+  const s = fresh(6119);
+  give(s, { water: 10000 });
+  const { active } = spawnEncounterForTest(s, 'caravan');
+  for (const offer of active.offers) {
+    for (const v of Object.values(offer.cost)) assert.ok(Number.isFinite(v) && v > 0);
+    for (const [k, v] of Object.entries(offer.rewards)) if (k !== 'equipment') assert.ok(Number.isFinite(v) && v >= 0);
+  }
+  const r = buyCaravanOffer(s, 'caravan_water');
+  assert.equal(r.ok, true);
+  assert.ok(r.item && ['weapon', 'armor', 'trinket', 'chip'].includes(r.item.slot));
+  assert.ok(r.item.quality >= 2 && r.item.stats && Number.isFinite(r.item.stats.atk));
+  assert.ok(s.inventory.some(it => it.id === r.item.id), '真实装备已入包');
+});
+
+test('残骸拆解按预生成奖励精确到账，真实装备分支可用且只能拆一次', () => {
+  const resource = fresh(6120);
+  const spawned = spawnEncounterForTest(resource, 'wreck');
+  spawned.active.wreckReward = { kind: 'resources', scrap: 321, parts: 17 };
+  const before = { ...resource.resources };
+  const r = salvageWreck(resource);
+  assert.equal(r.ok, true);
+  assert.equal(resource.resources.scrap, before.scrap + 321);
+  assert.equal(resource.resources.parts, before.parts + 17);
+  assert.equal(resource.encounter.active, null);
+  assert.equal(salvageWreck(resource).ok, false);
+  const gear = fresh(61201);
+  const gs = spawnEncounterForTest(gear, 'wreck');
+  gs.active.wreckReward = { kind: 'equipment', quality: 3, tier: 2 };
+  const gr = salvageWreck(gear);
+  assert.equal(gr.ok, true);
+  assert.ok(gr.item && gr.item.quality === 3 && gr.item.tier === 2);
+  assert.ok(gear.inventory.some(it => it.id === gr.item.id));
+});
+
+test('60 秒超时自动发封顶过路小费，零惩罚、零报错、下一轮倒计时重置', () => {
+  for (const [seed, expectedCap] of [[6121, null], [6122, 1000]]) {
+    const s = fresh(seed);
+    s.buildings.scrapyard = 4;
+    if (expectedCap) { s.meta.talents.prodMaster = 10; s.meta.dustEarned = 1e6; s.buildings.scrapyard = 1000; }
+    spawnEncounterForTest(s, 'wreck');
+    const expected = Math.min(1000, Math.max(10, Math.floor(getRates(s).prod.scrap * 15)));
+    if (expectedCap) assert.equal(expected, 1000);
+    const before = s.resources.scrap;
+    const result = tickEncounters(s, 60);
+    assert.equal(result.kind, 'tip');
+    assert.equal(result.amount, expected);
+    assert.equal(s.resources.scrap, before + expected);
+    assert.equal(s.encounter.active, null);
+    assert.ok(s.encounter.nextSpawnIn >= 480 && s.encounter.nextSpawnIn <= 720);
+    assert.equal(s.encounter.lastResult.kind, 'tip');
+    assertFiniteState(s, '奇遇超时');
+  }
+});
+
+test('奇遇生成不推进核心 RNG，正常推进与旧存档事件载荷保持有限', () => {
+  const s = fresh(6123);
+  const rng = s.rngState;
+  spawnEncounterForTest(s, 'caravan');
+  assert.equal(s.rngState, rng);
+  advanceState(s, 60);
+  assertFiniteState(s, '奇遇推进');
+  const loaded = normalizeState(JSON.parse(JSON.stringify(s)), 1700000000000);
+  allFinite(loaded, '奇遇读档');
+  assert.equal(loaded.encounter.active, null);
 });
 
 // =========================================================================

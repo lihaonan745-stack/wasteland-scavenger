@@ -16,6 +16,8 @@ import {
 } from '../config/wonders.js';
 import { JOBS, MAX_SURVIVORS, getMaxSurvivors, pushLog } from './state.js';
 import { pushStageEvent } from './stage.js';
+import { getCompanionBuffMult } from './companions.js';
+import { getRareBonuses, rollRareRecruit } from './rare-roster.js';
 
 export const FOOD_PER_SURVIVOR = 0.016;
 export const WATER_PER_SURVIVOR = 0.016;
@@ -173,6 +175,8 @@ export function getMods(state) {
   const coreEcoMult = 1 + ARK_CORE_STEP * coreEcoLv;
   const coreCombatMult = 1 + ARK_CORE_STEP * coreCombatLv;
   const wonders = getWonderBonuses(state);
+  const rare = getRareBonuses(state);
+  const companionBuff = getCompanionBuffMult(state);
   const campDef = CAMP_MODES[state.campMode] || CAMP_MODES.normal;
   const campMode = campDef.id;
   const campProdMult = campDef.prod;
@@ -183,12 +187,12 @@ export function getMods(state) {
   const veteranMult = 1 + 0.15 * (T.veterans || 0);
 
   const resMult = {
-    food: (1 + prodTech.food) * wonders.foodMult,
-    water: (1 + prodTech.water) * wonders.waterMult,
-    scrap: (1 + prodTech.scrap) * wonders.scrapMult,
+    food: (1 + prodTech.food) * wonders.foodMult * rare.foodMult * companionBuff,
+    water: (1 + prodTech.water) * wonders.waterMult * rare.waterMult * companionBuff,
+    scrap: (1 + prodTech.scrap) * wonders.scrapMult * rare.scrapMult * companionBuff,
     power: (1 + prodTech.power) * (1 + gear.power) * wonders.powerMult,
     parts: (1 + prodTech.parts) * wonders.partsMult,
-    data: (1 + prodTech.data) * wonders.dataMult,
+    data: (1 + prodTech.data) * wonders.dataMult * rare.dataMult,
     chips: 1,
     dust: 1,
   };
@@ -204,7 +208,7 @@ export function getMods(state) {
   return {
     arkLv, tacticalLv, dustBonus, achCount, enhancePowerMult, gear, buff,
     coreEcoLv, coreCombatLv, coreEcoMult, coreCombatMult,
-    wonders, campMode, campProdMult, campConsumeMult,
+    wonders, rareBonuses: rare, companionBuff, campMode, campProdMult, campConsumeMult,
     prodAll, squadAll, veteranMult,
     resMult, bldMult, jobMult, consumeMult,
     discardMult: 1 - Math.min(0.6, 0.06 * (T.discount || 0)),
@@ -217,10 +221,10 @@ export function getMods(state) {
     radioAI: techs.includes('radio_ai'),
     dismantleYieldMult: 1 + (hasAutoDismantle ? 0.5 : 0),
     enhanceCostMult: 1 - 0.15 * (hasMasterwork ? 1 : 0),
-    squadAtkMult: (1 + squadAtkTech) * squadAll * veteranMult * wonders.squadAtkMult * coreCombatMult,
+    squadAtkMult: (1 + squadAtkTech) * squadAll * veteranMult * wonders.squadAtkMult * coreCombatMult * rare.squadAtkMult,
     squadHpMult: (1 + squadHpTech) * squadAll * veteranMult * coreCombatMult,
     squadCritAdd: squadCritTech + buff.crit,
-    healMult: 1 + healTech,
+    healMult: (1 + healTech) * rare.healMult,
     restMult: Math.max(0.3, (1 + restTech) * buff.rest),
     lootQtyMult: (1 + 0.15 * (T.haul || 0)) * buff.loot,
     dropChanceMult: buff.drop * wonders.dropChanceMult,
@@ -630,8 +634,12 @@ export function recruitSurvivor(state) {
   if ((state.resources.food || 0) + 1e-9 < cost) return { ok: false, reason: `食物不足（需要 ${cost}）`, cost };
   state.resources.food = Math.max(0, (state.resources.food || 0) - cost);
   state.survivors += 1;
+  const rare = rollRareRecruit(state); // 每次成功招募 +1，独立 RNG，不扰动核心序列
+  if (rare.ok) {
+    pushLog(state, `✨ 稀有幸存者「${rare.def.name}」加入图鉴：${rare.def.desc}`, 'gold');
+  }
   pushLog(state, `📻 广播招募：1 名幸存者加入营地（人口 ${state.survivors}，消耗食物 ${cost}）`, 'good');
-  return { ok: true, cost, survivors: state.survivors, max: maxPop };
+  return { ok: true, cost, survivors: state.survivors, max: maxPop, rare };
 }
 
 export function setCampMode(state, mode) {

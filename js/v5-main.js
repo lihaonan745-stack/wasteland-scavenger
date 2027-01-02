@@ -18,6 +18,9 @@ import { initV5UI, renderPlaque, openDrawer, closeDrawer, openBuildingBubble, cl
 import { getGoalView, canClaimGoal, GOAL_STATUS } from './ui/goal-state.js';
 import { initModals, showOfflineReport, showInbox, showSettings, showGuide, closeModal } from './ui/modals.js';
 import { initAudio, setSoundEnabled, resumeAudio, suspendAudio, sfx } from './ui/audio.js';
+import { getUnlockedCompanions, petCompanion, getCompanionBuffMult, getPatrolDroneDpsMult } from './engine/companions.js';
+import { getRareBonuses, getRareRosterView, unlockRareSurvivorForTest } from './engine/rare-roster.js';
+import { getEncounterView, buyCaravanOffer, salvageWreck, spawnEncounterForTest } from './engine/encounters.js';
 
 let state, storage, town, loadResult, booted = false, audioUnlocked = false, hiddenAt = 0, lastFrame = performance.now(), lastSaveAt = Date.now(), lastUiAt = 0, lastBossKey = '', lastAirdrop = false;
 let toastHost;
@@ -220,7 +223,19 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); saveNow(); suspendAudio(); } else { resumeAudio(); lastFrame = nowPerf(); const away = hiddenAt ? (Date.now() - hiddenAt) / 1000 : 0; hiddenAt = 0; if (away > 5) { const rep = settleOffline(away); saveNow(); refresh(); if (rep) showOfflineReport(rep, saveNow); } } });
   window.addEventListener('beforeunload', saveNow); window.addEventListener('pagehide', saveNow); window.addEventListener('blur', saveNow);
   window.__WASTELAND__ = {
-    version: '6.0.0', storageKey: SAVE_KEY, getState: () => state, saveNow, refresh, action,
+    version: '6.1.0', storageKey: SAVE_KEY, getState: () => state, saveNow, refresh, action,
+    // v6.1 Stage 1：Stage 2 前端可直接消费的只读视图与确定性操作钩子。
+    getUnlockedCompanions: () => getUnlockedCompanions(state),
+    petCompanion: id => petCompanion(state, id),
+    getCompanionBuffMult: () => getCompanionBuffMult(state),
+    getPatrolDroneDpsMult: () => getPatrolDroneDpsMult(state),
+    getRareBonuses: () => getRareBonuses(state),
+    getRareRoster: () => getRareRosterView(state),
+    unlockRareSurvivorForTest: id => unlockRareSurvivorForTest(state, id),
+    getEncounter: () => getEncounterView(state),
+    buyCaravanOffer: offerId => buyCaravanOffer(state, offerId),
+    salvageWreck: () => salvageWreck(state),
+    spawnEncounterForTest: type => spawnEncounterForTest(state, type),
     openDrawer, closeDrawer, getOpenDrawer, setMode, setTransparent, setLabelsVisible, getLabelsVisible, selectBuilding: openBuildingBubble, closeBuildingBubble: closeBubble,
     setZoom: v => { setZoomScale(v); return getZoomScale(); }, getZoom: () => getZoomScale(),
     setWatch: v => { setWatchMode(v); return getWatchMode(); }, getWatch: () => getWatchMode(),
