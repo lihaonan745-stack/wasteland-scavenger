@@ -35,6 +35,9 @@ import {
   getLootDebug,
   LOOT_BEAMS,
   LOOT_CRATE_MAX,
+  LOOT_AUTO_CARRY_DELAY,
+  setLootAutoCarryDelayForTest as setSimLootDelay,
+  getLootAutoCarryDelay,
   WAREHOUSE_DROP_X,
   WAREHOUSE_DROP_Y,
 } from '../engine/town-sim.js';
@@ -1931,7 +1934,7 @@ function createWeatherState() {
   try { const v = localStorage.getItem(WEATHER_STORAGE_KEY); if (WEATHER_MODE_ORDER.includes(v)) saved = v; } catch { /* 隐私模式下忽略 */ }
   let reduced = false;
   try { reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true; } catch { reduced = false; }
-  const w = { mode: saved, kind: 'clear', nextAt: 0, particles: [], reduced, seed: 0x5eed1234, lastKind: 'clear', forcedKind: null };
+  const w = { mode: saved, kind: 'clear', nextAt: 0, particles: [], reduced, seed: 0x5eed1234, lastKind: 'clear', forcedKind: null, seededKind: null };
   // 默认从晴霾起步：首次自动轮换发生在 15–25 分钟之后，绝不一进页面就下雨
   w.nextAt = WEATHER_ROTATE_MIN + weatherRand(w) * (WEATHER_ROTATE_MAX - WEATHER_ROTATE_MIN);
   return w;
@@ -1978,9 +1981,10 @@ function makeWeatherParticle(w, kind, W, H, initial) {
 }
 
 function tickWeather(w, kind, dt, W, H) {
-  if (kind === 'clear' || !W || !H) { w.particles = []; return; }
-  if (w.kind !== kind || w.particles.length !== (WEATHER_CAP[kind] || 0)) {
-    w.kind = kind;
+  w.kind = kind;
+  if (kind === 'clear' || !W || !H) { w.particles = []; w.seededKind = null; return; }
+  if (w.seededKind !== kind || w.particles.length !== (WEATHER_CAP[kind] || 0)) {
+    w.seededKind = kind;
     seedWeatherParticles(w, kind, W, H);
   }
   const list = w.particles;
@@ -2163,6 +2167,17 @@ export function clearLootCratesForTest() {
   api.state.lootTexts = [];
   return n;
 }
+/** QA 确定性钩子：临时缩短自动扛箱延迟（传 null 还原为真实的 11 秒）。 */
+export function setLootAutoCarryDelayForTest(sec) { return setSimLootDelay(sec); }
+export function getLootAutoCarryDelayForTest() { return getLootAutoCarryDelay(); }
+/** QA 确定性钩子：把指定箱子「提前落地」sec 秒，用于在不等待真实 11 秒的前提下触发自动扛箱。 */
+export function ageLootCrateForTest(id, sec) {
+  const c = api?.state?.sim?.lootCrates?.find(x => x.id === id);
+  if (!c) return null;
+  c.bornAt -= Number(sec) || 0;
+  return c.id;
+}
+export { LOOT_AUTO_CARRY_DELAY };
 
 let api = null;
 export function initTownCanvas(canvas, ctxObj) {
@@ -2397,6 +2412,7 @@ export function initTownCanvas(canvas, ctxObj) {
     panBy(dx) { state.targetOffset += dx; clampOffset(state); },
     getDebug() { return getTownDebug(state); },
     getSim() { return getTownSimDebug(state.sim); },
+    getLoot() { return getLootDebug(state.sim); },
     select(id) { api.onSelect(id); },
     destroy() { cancelAnimationFrame(state.raf); },
   };

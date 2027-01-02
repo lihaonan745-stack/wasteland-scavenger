@@ -2056,6 +2056,382 @@ async function main() {
       cdp.errors.length === 0 && v58Labels.overlaps.length === 0 && v58Labels.count >= 10,
       JSON.stringify({ errors: cdp.errors, count: v58Labels.count, overlaps: v58Labels.overlaps }));
 
+    // ═══════════════ v6.0 防线光柱军需箱 / 自动昼夜 / 废土天气 / 5 处 HUD 微调 · 实机验收 ═══════════════
+    const SHOTS_V60 = path.join(ROOT, 'docs', 'v6.0-living-wasteland');
+    fs.mkdirSync(SHOTS_V60, { recursive: true });
+    const econExpr = `(()=>{const s=__WASTELAND__.getState();return {inv:s.inventory.map(i=>i.id),invLen:s.inventory.length,res:Object.fromEntries(Object.entries(s.resources).map(([k,v])=>[k,Math.round(v*1000)/1000])),itemsFound:s.runStats.itemsFound,itemSeq:s.itemSeq};})()`;
+    const v60Setup = `(()=>{const a=__WASTELAND__,s=a.getState();
+      a.closeDrawer();a.closeBuildingBubble();a.setLabelsVisible(true,true);a.setZoom(1);a.setWatch(false);
+      a.setAutoClock(false);a.setMode('day');a.setWeatherMode('auto');a.setWeatherKindForTest(null);
+      a.advanceHorde(60);a.setLootAutoCarryDelayForTest(null);a.clearLootCratesForTest();
+      Object.assign(s.buildings,{greenhouse:5,well:4,scrapyard:5,wind:3,partsFactory:3,research:2,tactical:2,ark:2});
+      s.wonders={water_tower:2,fusion_grid:1,orbital_beacon:1};
+      s.survivors=12;s.jobs={farmer:5,water:3,scavenger:2,technician:2};
+      s.squad.members=[
+        {id:'m1',name:'林烬',cls:'ranger',gear:{}},
+        {id:'m2',name:'老K',cls:'tank',gear:{}},
+        {id:'m3',name:'阿禾',cls:'medic',gear:{}},
+        {id:'m4',name:'小满',cls:'scavenger',gear:{}},
+      ];
+      for(const m of s.squad.members){s.combat.hp[m.id]=99999;}
+      a.panDefense();a.refresh();})()`;
+
+    // 1) 静态 HTML 零误导假占位 + 版本标题
+    const staticHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    check('v6.0 静态 HTML 零误导假占位（目标 --/18 / 第 -- 天 / --/-- / --）且标题升级为 v6.0',
+      /id="day-line">--</.test(staticHtml)
+      && /id="goal-badge"[^>]*>--\/18</.test(staticHtml)
+      && /id="plaque-pop">--\/--</.test(staticHtml)
+      && /id="plaque-scrap">--</.test(staticHtml)
+      && /id="plaque-food">--</.test(staticHtml)
+      && /id="plaque-water">--</.test(staticHtml)
+      && /id="plaque-power">--</.test(staticHtml)
+      && /id="horde-time">--</.test(staticHtml)
+      && /id="horde-defense">--</.test(staticHtml)
+      && !/目标 1\/1/.test(staticHtml)
+      && !/>4\/10</.test(staticHtml)
+      && !/>45</.test(staticHtml)
+      && !/>60</.test(staticHtml)
+      && /<title>废土拾荒 v6\.0 · 末世避难所<\/title>/.test(staticHtml),
+      'index.html');
+
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(450);
+    await cdp.eval(v60Setup);
+    // 确定性演练阶段先停掉战斗，避免引擎真实掉落干扰计数与经济快照
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();s.combat.mode='rest';s.combat.timer=9999;s.combat.enemies=[];a.setSimPausedForTest(true);})()`);
+    await sleep(900);
+
+    // 2) 光柱配色与高度严格对应稀有度
+    await cdp.eval(`(()=>{const a=__WASTELAND__;a.clearLootCratesForTest();a.setLootAutoCarryDelayForTest(99999);
+      for(const q of [0,1,2,3,4]) a.spawnLootCrateForTest({quality:q,label:'QA 演练 · 品质 '+q});})()`);
+    await sleep(200);
+    const beamDbg = await cdp.eval(`window.__v5TownDebug().loot`);
+    check('v6.0 光柱配色与高度严格对应稀有度（普通柔绿低柱 / 精良冷蓝中柱 / 稀有紫中高柱 / 史诗传说金光高柱 + 顶部微粒）',
+      beamDbg.ground === 5
+      && beamDbg.crates.map(c => c.beamColor).join(',') === '#4ade80,#38bdf8,#c084fc,#f59e0b,#f59e0b'
+      && beamDbg.crates[0].beamHeight < beamDbg.crates[1].beamHeight
+      && beamDbg.crates[1].beamHeight < beamDbg.crates[2].beamHeight
+      && beamDbg.crates[2].beamHeight < beamDbg.crates[3].beamHeight
+      && beamDbg.crates[3].beamHeight <= beamDbg.crates[4].beamHeight
+      && beamDbg.crates[0].beamSparks === false && beamDbg.crates[1].beamSparks === false
+      && beamDbg.crates[3].beamSparks === true && beamDbg.crates[4].beamSparks === true,
+      JSON.stringify(beamDbg.crates.map(c => ({ q: c.quality, color: c.beamColor, h: c.beamHeight }))));
+
+    // 3) 同屏上限 6 + 静默合并回仓守恒
+    const econBefore = await cdp.eval(econExpr);
+    await cdp.eval(`(()=>{const a=__WASTELAND__;a.clearLootCratesForTest();for(let i=0;i<9;i++)a.spawnLootCrateForTest({quality:i%5});})()`);
+    const capDbg = await cdp.eval(`window.__v5TownDebug().loot`);
+    const econAfter = await cdp.eval(econExpr);
+    check('v6.0 同屏地面军需箱硬上限 6：超出部分把最早 1 个静默合并回仓，合并前后物品与资源总量 100% 守恒',
+      capDbg.ground === 6 && capDbg.stats.merged === 3 && capDbg.maxCrates === 6
+      && JSON.stringify(econBefore) === JSON.stringify(econAfter),
+      JSON.stringify({ ground: capDbg.ground, merged: capDbg.stats.merged, same: JSON.stringify(econBefore) === JSON.stringify(econAfter) }));
+
+    // 4) 悬停手型光标 + 点击开箱飘字 + 开箱前后经济快照零变化
+    await cdp.eval(`(()=>{const a=__WASTELAND__;a.clearLootCratesForTest();a.setLootAutoCarryDelayForTest(99999);
+      window.__v60crate = a.spawnLootCrateForTest({quality:4,label:'★ 传说 · QA 演练军需箱'});})()`);
+    await sleep(250);
+    const econC0 = await cdp.eval(econExpr);
+    const cratePt = await cdp.eval(`(()=>{const d=__WASTELAND__.getTown(),r=document.querySelector('#town-canvas').getBoundingClientRect(),c=window.__v60crate;return {x:r.x+(c.x-d.offset)*d.zoom,y:r.y+(c.footY-6)*d.zoom};})()`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...cratePt });
+    await sleep(160);
+    const hoverInfo = await cdp.eval(`({cursor:document.querySelector('#town-canvas').style.cursor,hover:window.__v5TownDebug().loot.hoverCrateId,id:window.__v60crate.id})`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...cratePt, button: 'left', clickCount: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...cratePt, button: 'left', clickCount: 1 });
+    await sleep(200);
+    const openDbg = await cdp.eval(`window.__v5TownDebug().loot`);
+    const econC1 = await cdp.eval(econExpr);
+    check('v6.0 悬停军需箱出现手型光标与高亮；点击立刻开箱并在箱子上方弹出 1 行品质飘字，开箱前后物品 / 资源快照零变化',
+      hoverInfo.cursor === 'pointer' && hoverInfo.hover === hoverInfo.id
+      && openDbg.ground === 0 && openDbg.stats.opened === 1
+      && openDbg.texts.length === 1 && openDbg.texts[0].text.includes('传说')
+      && JSON.stringify(econC0) === JSON.stringify(econC1),
+      JSON.stringify({ hoverInfo, texts: openDbg.texts, same: JSON.stringify(econC0) === JSON.stringify(econC1) }));
+
+    // 5) 重复触发只结算一次（不许双开）
+    const dbl = await cdp.eval(`(()=>{const a=__WASTELAND__;a.clearLootCratesForTest();
+      const c=a.spawnLootCrateForTest({quality:2,label:'稀有 · QA 演练军需箱'});
+      const s0=a.getLoot().stats;
+      const r1=a.openLootCrateForTest(c.id);
+      const r2=a.openLootCrateForTest(c.id);
+      const s1=a.getLoot().stats;
+      return {r1:!!r1,r2:!!r2,opened:s1.opened-s0.opened,blocked:s1.doubleOpenBlocked-s0.doubleOpenBlocked,ground:a.getLoot().ground,texts:window.__v5TownDebug().loot.texts.length};})()`);
+    check('v6.0 同一个军需箱被重复触发（快速点两次 / 点击与自动扛回同时）只结算一次：计数只 +1 且第二次被拦截',
+      dbl.r1 === true && dbl.r2 === false && dbl.opened === 1 && dbl.blocked === 1 && dbl.ground === 0,
+      JSON.stringify(dbl));
+
+    // 6) 超时自动派出补给搬运者扛箱回仓
+    await cdp.eval(`(()=>{const a=__WASTELAND__;a.clearLootCratesForTest();a.setLootAutoCarryDelayForTest(null);
+      window.__v60auto = a.spawnLootCrateForTest({quality:3,label:'★ 史诗 · QA 演练军需箱'});
+      a.ageLootCrateForTest(window.__v60auto.id, 30);})()`);
+    const econA0 = await cdp.eval(econExpr);
+    const delivered = await waitFor(`(()=>window.__v5TownDebug().loot.stats.delivered>=1)()`, 70000);
+    const econA1 = await cdp.eval(econExpr);
+    const autoDbg = await cdp.eval(`window.__v5TownDebug().loot`);
+    check('v6.0 箱子落地超时（真实延迟 10–12 秒）后自动派出补给搬运者，沿路面扛箱走回物资仓库并触发入库闪光；全程物品 / 资源快照零变化',
+      delivered === true && autoDbg.stats.autoCarried >= 1 && autoDbg.ground === 0 && autoDbg.carried === 0
+      && autoDbg.autoCarryDelay >= 10 && autoDbg.autoCarryDelay <= 12
+      && JSON.stringify(econA0) === JSON.stringify(econA1),
+      JSON.stringify({ delivered, stats: autoDbg.stats, delay: autoDbg.autoCarryDelay, same: JSON.stringify(econA0) === JSON.stringify(econA1) }));
+
+    // 7) 极简观赏模式下可直接点击地面光柱箱开箱
+    await cdp.eval(`(()=>{const a=__WASTELAND__;a.clearLootCratesForTest();a.setLootAutoCarryDelayForTest(99999);
+      window.__v60w = a.spawnLootCrateForTest({quality:1,label:'精良 · QA 演练军需箱'});a.setWatch(true);})()`);
+    await sleep(550);
+    const wPt = await cdp.eval(`(()=>{const d=__WASTELAND__.getTown(),r=document.querySelector('#town-canvas').getBoundingClientRect(),c=window.__v60w;return {x:r.x+(c.x-d.offset)*d.zoom,y:r.y+(c.footY-6)*d.zoom};})()`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...wPt });
+    await sleep(140);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...wPt, button: 'left', clickCount: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...wPt, button: 'left', clickCount: 1 });
+    await sleep(220);
+    const wDbg = await cdp.eval(`({watch:document.body.classList.contains('watch-mode'),loot:window.__v5TownDebug().loot})`);
+    await cdp.eval(`__WASTELAND__.setWatch(false)`);
+    check('v6.0 极简观赏模式下可直接点击地面光柱箱开箱（零 HUD 也照样能点）',
+      wDbg.watch === true && wDbg.loot.ground === 0 && wDbg.loot.texts.length >= 1,
+      JSON.stringify({ ground: wDbg.loot.ground, texts: wDbg.loot.texts }));
+
+    // 8) 昼夜「自动」按小时切换并持久化
+    const clock = await cdp.eval(`(()=>{const a=__WASTELAND__;a.setAutoClock(true);const out=[];
+      for(const h of [10,18,22,5]){a.setAutoClockHourForTest(h);out.push({h,mode:document.body.dataset.mode});}
+      return {out,state:a.getAutoClock(),ls:localStorage.getItem('wasteland_v6_auto_clock'),btn:document.getElementById('btn-auto-clock').getAttribute('aria-label')};})()`);
+    check('v6.0 昼夜「自动」按钮按本机小时正确切换（10 点=白昼 / 18 点=黄昏 / 22 点=黑夜）并持久化到 localStorage',
+      clock.out.map(o => o.mode).join(',') === 'day,dusk,dark,dark'
+      && clock.state.auto === true && clock.ls === '1'
+      && clock.btn === '自动昼夜：跟随现实时间切换白昼 / 黄昏 / 黑夜',
+      JSON.stringify(clock));
+
+    // 9) 点击任意手动档切回手动模式
+    const manual = await cdp.eval(`(()=>{const a=__WASTELAND__;a.setAutoClockHourForTest(null);
+      document.querySelector('[data-mode="dusk"]').click();
+      const r={mode:document.body.dataset.mode,auto:a.getAutoClock().auto,ls:localStorage.getItem('wasteland_v6_auto_clock')};
+      a.setMode('day');return r;})()`);
+    check('v6.0 点击任意手动档立即切回手动模式（自动偏好同步写回 localStorage=0）',
+      manual.mode === 'dusk' && manual.auto === false && manual.ls === '0', JSON.stringify(manual));
+
+    // 10) 废土天气 4 档绘制 + 粒子上限 + alpha 上限 + 关闭生效
+    await cdp.eval(`__WASTELAND__.advanceHorde(60)`);
+    const wx = await cdp.eval(`(async()=>{
+      const a=__WASTELAND__;const out=[];
+      for(const k of ['clear','dust','rain','embers']){
+        a.setWeatherMode('auto');a.setWeatherKindForTest(k);
+        await new Promise(r=>setTimeout(r,340));
+        const d=a.getWeather();out.push({k,kind:d.kind,particles:d.particles,cap:d.cap,alphaMax:d.alphaMax,maxAlpha:d.maxAlpha});
+      }
+      a.setWeatherKindForTest(null);a.setWeatherMode('off');
+      await new Promise(r=>setTimeout(r,340));
+      const off=a.getWeather();
+      a.setWeatherMode('auto');
+      return {out,off};
+    })()`);
+    check('v6.0 废土天气 4 档（晴霾 / 尘埃 / 细雨 / 余烬）正常绘制，粒子数受硬上限约束、alpha 恒 <= 0.28，关闭后归零',
+      wx.out.map(o => o.kind).join(',') === 'clear,dust,rain,embers'
+      && wx.out[0].particles === 0
+      && wx.out[1].particles > 0 && wx.out[1].particles <= 26
+      && wx.out[2].particles > 0 && wx.out[2].particles <= 46
+      && wx.out[3].particles > 0 && wx.out[3].particles <= 30
+      && wx.out.every(o => o.alphaMax <= 0.28 && o.maxAlpha === 0.28)
+      && wx.off.kind === 'clear' && wx.off.particles === 0,
+      JSON.stringify(wx));
+
+    // 11) 天气按钮循环与无障碍文案
+    const wbtn = await cdp.eval(`(()=>{const b=document.getElementById('btn-weather');const out=[];
+      for(let i=0;i<4;i++){b.click();out.push({mode:b.dataset.weather,title:b.title,aria:b.getAttribute('aria-label')});}
+      return out;})()`);
+    check('v6.0 天气按钮循环「自动 / 细雨 / 尘埃 / 关闭」，每档都有清晰中文 title 与 aria-label',
+      wbtn.map(o => o.mode).join(',') === 'rain,dust,off,auto'
+      && wbtn.every(o => o.title.includes('废土天气') && o.aria === o.title && o.title.includes('点击')),
+      JSON.stringify(wbtn));
+
+    // 12) 防线 T1·N层 文案与悬停区域名
+    const dsb = await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();s.progress.maxFloorByZone[0]=10;
+      a.action('selectZone',{zone:0});a.action('selectFloor',{floor:2});
+      const el=document.getElementById('dsb-stage');
+      const normal={text:el.textContent,title:el.title,aria:el.getAttribute('aria-label')};
+      a.chargeHorde(200);a.action('startHorde');
+      const moon={text:el.textContent,active:a.getHorde().active};
+      a.advanceHorde(60);
+      return {normal,moon};})()`);
+    check('v6.0 防线快捷栏胶囊改为「防线 T1·N层」（血月时「血月 T1·N层」），悬停 title / aria-label 含真实中文区域名与层数',
+      dsb.normal.text === '防线 T1·2层'
+      && dsb.normal.title === '当前防线战区：T1 荒废便利店 · 第 2 层'
+      && dsb.normal.aria === dsb.normal.title
+      && dsb.moon.active === true && dsb.moon.text === '血月 T1·2层',
+      JSON.stringify(dsb));
+
+    // 13) 技能名替换 + 全界面零「大招」残留 + 与 heroics.js 真实机制一致
+    const skillScan = await cdp.eval(`(async()=>{
+      const hits=[];const scan=(label,txt)=>{const m=String(txt||'').match(/.{0,14}大招.{0,14}/g);if(m)hits.push(label+':'+m.join('|'));};
+      scan('body',document.body.innerText);
+      for(const sel of ['#btn-workforce','#btn-goals','#btn-build','#btn-combat','#btn-tech']){
+        document.querySelector(sel).click();await new Promise(r=>setTimeout(r,260));
+        scan(sel,document.querySelector('.drawer-body')?.innerText||'');
+        document.querySelector('.drawer-close')?.click();await new Promise(r=>setTimeout(r,130));
+      }
+      __WASTELAND__.openDrawer('combat');await new Promise(r=>setTimeout(r,220));
+      [...document.querySelectorAll('.drawer-tabs button')].find(b=>b.textContent.includes('小队与装备'))?.click();
+      await new Promise(r=>setTimeout(r,260));
+      scan('squad',document.querySelector('.drawer-body')?.innerText||'');
+      const squadBtn=[...document.querySelectorAll('.drawer-body .member-card .btn')].map(b=>b.textContent.trim());
+      __WASTELAND__.closeDrawer();await new Promise(r=>setTimeout(r,130));
+      __WASTELAND__.action('openGuide');await new Promise(r=>setTimeout(r,260));
+      scan('guide',document.querySelector('#modal-root dialog')?.innerText||'');
+      document.querySelector('#modal-root .modal-close')?.click();
+      await new Promise(r=>setTimeout(r,160));
+      const ult=document.getElementById('dsb-ult');
+      return {hits,squadBtn,ultLabel:ult.querySelector('.dsb-lbl').textContent,ultTitle:ult.title,heroics:__WASTELAND__.getHeroics().ultimates};
+    })()`);
+    check('v6.0 「大招」全面替换为具象末世技能名「怒气爆发」，全界面零「大招」残留，且与 heroics.js 真实机制一致',
+      skillScan.hits.length === 0 && skillScan.ultLabel === '怒气爆发'
+      && ['震地重盾', '穿甲连狙', '战地强心剂', '集束手雷'].every(n => skillScan.ultTitle.includes(n))
+      && Object.values(skillScan.heroics).map(u => u.name).sort().join(',') === ['战地强心剂', '穿甲连狙', '震地重盾', '集束手雷'].sort().join(',')
+      && skillScan.squadBtn.includes('释放怒气爆发') && skillScan.squadBtn.every(t => !t.includes('大招')),
+      JSON.stringify(skillScan));
+
+    // 14) 资源栏 5 项 + 1× 缩放按钮完整 title / aria-label
+    const a11y = await cdp.eval(`(()=>{
+      const q=s=>document.querySelector('#resource-plaque '+s);
+      const items=[['.pop','人口'],['.res-scrap','废料'],['.res-food','食物'],['.res-water','净水'],['.res-power','电力']].map(([sel,name])=>{
+        const el=q(sel);return {name,title:el?.title||'',aria:el?.getAttribute('aria-label')||''};
+      });
+      const z=document.getElementById('btn-zoom');
+      return {items,zoom:{title:z.title,aria:z.getAttribute('aria-label'),text:z.textContent}};
+    })()`);
+    check('v6.0 资源栏 5 项与 1× 缩放按钮均有完整中文 title / aria-label，且明确「画面缩放」不是游戏倍速',
+      a11y.items.every(i => i.title.length >= 4 && i.aria === i.title && i.title.includes(i.name))
+      && a11y.items[0].title.includes('幸存者总数 / 营房上限')
+      && a11y.zoom.title.includes('画面缩放') && a11y.zoom.aria === a11y.zoom.title && !/倍速/.test(a11y.zoom.title),
+      JSON.stringify(a11y));
+
+    // 15) 闲置人力 0 弱化灰显 / > 0 高亮提醒（真实计算样式对比）
+    const idle = await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();
+      s.survivors=12;s.jobs={farmer:5,water:3,scavenger:2,technician:2};a.refresh();
+      const b0=document.getElementById('idle-badge');
+      const zero={text:b0.textContent,tone:b0.dataset.tone,color:getComputedStyle(b0).color,bg:getComputedStyle(b0).backgroundColor,btn:document.getElementById('btn-workforce').dataset.idle};
+      s.jobs={farmer:4,water:2,scavenger:2,technician:2};a.refresh();
+      const b1=document.getElementById('idle-badge');
+      const alert={text:b1.textContent,tone:b1.dataset.tone,color:getComputedStyle(b1).color,bg:getComputedStyle(b1).backgroundColor,btn:document.getElementById('btn-workforce').dataset.idle};
+      s.jobs={farmer:5,water:3,scavenger:2,technician:2};a.refresh();
+      return {zero,alert};})()`);
+    check('v6.0 闲置人力 = 0 进入低存在感灰显态，> 0 立刻切换高亮提醒态（真实计算样式对比）',
+      idle.zero.text === '0' && idle.zero.tone === 'idle-zero' && idle.zero.btn === 'zero'
+      && idle.alert.text === '2' && idle.alert.tone === 'idle-alert' && idle.alert.btn === 'alert'
+      && idle.zero.color !== idle.alert.color && idle.zero.bg !== idle.alert.bg,
+      JSON.stringify(idle));
+
+    // 16) 三档视口下扩容后的 .mode-capsule 与抽屉 / × 零交集
+    const clearV60 = { m1280: await clearAt(1280, 720, 1, false, FOUR), m1440: await clearAt(1440, 900, 1, false, FOUR), m390: await clearAt(390, 844, 2, true, FOUR) };
+    const capTitle = await cdp.eval(`(()=>{const c=document.querySelector('.mode-capsule').getBoundingClientRect();const t=document.querySelector('.town-title').getBoundingClientRect();return {overlap:c.left<t.right&&c.right>t.left&&c.top<t.bottom&&c.bottom>t.top,capLeft:Math.round(c.left),titleRight:Math.round(t.right),capWidth:Math.round(c.width),buttons:document.querySelectorAll('.mode-capsule > button').length};})()`);
+    check('v6.0 1280×720 / 1440×900 / 390×844：扩容后的 .mode-capsule 仍与抽屉外框及关闭 × 屏幕空间零交集（净间距 ≥8px），抽屉底边不遮底边营地，顶栏自身不与标题相撞',
+      clearOk(clearV60.m1280) && clearOk(clearV60.m1440) && clearOk(clearV60.m390) && capTitle.overlap === false && capTitle.buttons === 10,
+      JSON.stringify({ m1280: clearV60.m1280.map(r => r.minGap), m1440: clearV60.m1440.map(r => r.minGap), m390: clearV60.m390.map(r => r.minGap), capTitle }));
+
+    // ── 4 张实机验收截图 ──
+    await cdp.eval(`__WASTELAND__.setSimPausedForTest(false)`);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(500);
+    await cdp.eval(v60Setup);
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();
+      s.progress.maxFloorByZone[0]=10;a.action('selectZone',{zone:0});a.action('selectFloor',{floor:2});
+      s.combat.mode='fight';
+      s.combat.enemies=[
+        {id:'v60_walk',name:'行尸',hp:20000,maxHp:30000,atk:2,boss:false},
+        {id:'v60_fat',name:'腐烂胖尸',hp:32000,maxHp:40000,atk:3,boss:false},
+        {id:'v60_run',name:'疯咬丧尸',hp:18000,maxHp:25000,atk:2,boss:false},
+        {id:'v60_boss',name:'巨力暴走尸',hp:40000,maxHp:50000,atk:4,boss:true},
+      ];
+      a.setHeroRage(undefined,100);a.panDefense();a.refresh();})()`);
+    await sleep(1600);
+    // 真实引擎掉落 → 真实光柱箱（品质与物品名 100% 来自引擎，零编造）
+    const realDrops = await cdp.eval(`(()=>{const a=__WASTELAND__;a.clearLootCratesForTest();const out=[];
+      for(const q of [0,1,2,3,4]) out.push(a.grantRealDropForTest(q));
+      return out;})()`);
+    await sleep(350);
+    const crateIds = await cdp.eval(`window.__v5TownDebug().loot.crates.map(c=>c.id)`);
+    await cdp.eval(`__WASTELAND__.ageLootCrateForTest(${JSON.stringify(crateIds[crateIds.length - 1])}, 30)`);
+    const carrying = await waitFor(`(()=>window.__v5TownDebug().loot.carrierList.some(k=>k.state==='toWarehouse'))()`, 22000);
+    const openId = await cdp.eval(`(()=>{const d=window.__v5TownDebug().loot;const c=d.crates.find(x=>x.state==='ground');return c?c.id:null;})()`);
+    if (openId) {
+      const openPt = await cdp.eval(`(()=>{const d=__WASTELAND__.getTown(),r=document.querySelector('#town-canvas').getBoundingClientRect(),c=window.__v5TownDebug().loot.crates.find(x=>x.id===${JSON.stringify(openId)});return {x:r.x+(c.x-d.offset)*d.zoom,y:r.y+(c.footY-6)*d.zoom};})()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...openPt });
+      await sleep(120);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...openPt, button: 'left', clickCount: 1 });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...openPt, button: 'left', clickCount: 1 });
+      await sleep(120);
+    }
+    const shot01 = await cdp.eval(`({loot:window.__v5TownDebug().loot,idle:document.getElementById('idle-badge').textContent,idleTone:document.getElementById('idle-badge').dataset.tone,stage:document.getElementById('dsb-stage').textContent,ult:document.querySelector('#dsb-ult .dsb-lbl').textContent,carrying:${JSON.stringify(carrying)}})`);
+    await shot(cdp, '01-loot-beams-carry.png', SHOTS_V60);
+    check('v6.0 截图 01 取景：多品质光柱箱 + 补给搬运者扛箱 + 点击开箱飘字同屏，底部可见闲置人力 0 灰显 / 防线 T1·N层 / 具象技能名',
+      shot01.carrying === true && shot01.loot.ground >= 2 && shot01.loot.texts.length >= 1
+      && shot01.idle === '0' && shot01.idleTone === 'idle-zero'
+      && /^防线 T1·\d+层$/.test(shot01.stage) && shot01.ult === '怒气爆发'
+      && realDrops.length === 5 && realDrops.some(d => d.kept) && realDrops.some(d => d.dismantled),
+      JSON.stringify({ carrying: shot01.carrying, ground: shot01.loot.ground, texts: shot01.loot.texts, stage: shot01.stage, ult: shot01.ult, drops: realDrops.map(d => ({ q: d.quality, kept: d.kept })) }));
+
+    // 02：自动昼夜深夜 + 废土细雨，探照灯 / 篝火点亮，雨丝不糊字，铭牌零重叠
+    await cdp.eval(`(()=>{const a=__WASTELAND__;a.clearLootCratesForTest();a.setWeatherMode('rain');a.setWeatherKindForTest(null);
+      a.setAutoClock(true);a.setAutoClockHourForTest(22);a.panDefense();a.refresh();})()`);
+    await sleep(1700);
+    const shot02 = await cdp.eval(`({mode:document.body.dataset.mode,clock:__WASTELAND__.getAutoClock(),w:__WASTELAND__.getWeather(),sl:window.__v5TownDebug().searchlight,labels:${auditLabelsExpr}})`);
+    await shot(cdp, '02-weather-rain-auto-night.png', SHOTS_V60);
+    check('v6.0 截图 02 取景：自动昼夜切到深夜 + 废土细雨，通电探照灯点亮，雨丝 alpha <= 0.28 不糊字且建筑铭牌 0 重叠',
+      shot02.mode === 'dark' && shot02.clock.auto === true && shot02.w.kind === 'rain' && shot02.w.alphaMax <= 0.28
+      && shot02.sl.powered === true && shot02.labels.overlaps.length === 0 && shot02.labels.count >= 5,
+      JSON.stringify({ mode: shot02.mode, kind: shot02.w.kind, alphaMax: shot02.w.alphaMax, powered: shot02.sl.powered, labels: shot02.labels.count, overlaps: shot02.labels.overlaps }));
+
+    // 03：血月余烬 + 防线战斗 + 光柱箱 + 冷却同步可读
+    await cdp.eval(`(()=>{const a=__WASTELAND__;a.setAutoClock(false);a.setAutoClockHourForTest(null);a.setMode('day');
+      a.setWeatherMode('auto');a.setWeatherKindForTest(null);a.chargeHorde(200);a.action('startHorde');a.panDefense();a.refresh();})()`);
+    await sleep(1500);
+    await cdp.eval(`(()=>{const a=__WASTELAND__;a.action('useMolotov');a.action('useFlare');})()`);
+    await sleep(500);
+    await cdp.eval(`(()=>{const a=__WASTELAND__;a.clearLootCratesForTest();for(const q of [2,3,4])a.grantRealDropForTest(q);})()`);
+    await sleep(600);
+    const shot03 = await cdp.eval(`({horde:__WASTELAND__.getHorde().active,w:__WASTELAND__.getWeather(),loot:window.__v5TownDebug().loot,
+      molotov:document.getElementById('dsb-molotov-cd').textContent,flare:document.getElementById('dsb-flare-cd').textContent,
+      stage:document.getElementById('dsb-stage').textContent})`);
+    await shot(cdp, '03-weather-dust-bloodmoon-embers.png', SHOTS_V60);
+    check('v6.0 截图 03 取景：血月期间天气自动切为余烬，右侧防线战斗中光柱箱同屏，燃烧瓶 / 照明弹冷却秒数清晰可读',
+      shot03.horde === true && shot03.w.kind === 'embers' && shot03.loot.ground >= 2
+      && /\d+s/.test(shot03.molotov) && /\d+s/.test(shot03.flare) && /^血月 T1·\d+层$/.test(shot03.stage),
+      JSON.stringify({ kind: shot03.w.kind, ground: shot03.loot.ground, molotov: shot03.molotov, flare: shot03.flare, stage: shot03.stage }));
+
+    // 04：1280×720 抽屉打开、× 与扩容顶栏无撞、闲置人力 > 0 高亮态
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    await sleep(550);
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();a.advanceHorde(60);a.clearLootCratesForTest();
+      a.setWeatherMode('auto');a.setWeatherKindForTest('clear');a.setMode('day');
+      s.survivors=12;s.jobs={farmer:4,water:2,scavenger:2,technician:2};a.panTo(0);a.refresh();})()`);
+    await sleep(700);
+    await cdp.eval(`__WASTELAND__.openDrawer('goals')`);
+    await sleep(550);
+    const shot04 = await cdp.eval(`(()=>{const r=${drawerClearExpr};const b=document.getElementById('idle-badge');return {clear:r,idle:b.textContent,tone:b.dataset.tone};})()`);
+    await shot(cdp, '04-drawer-clear-idle-highlight-1280.png', SHOTS_V60);
+    check('v6.0 截图 04 取景：1280×720 抽屉打开且 × 与扩容顶栏净距清爽无撞，同时展示闲置人力 > 0 高亮提醒态',
+      shot04.clear.open === 'goals' && shot04.clear.intersects === false && shot04.clear.minGap >= 8
+      && shot04.clear.clearOfStrip === true && shot04.idle === '2' && shot04.tone === 'idle-alert',
+      JSON.stringify({ minGap: shot04.clear.minGap, idle: shot04.idle, tone: shot04.tone }));
+    await cdp.eval(`__WASTELAND__.closeDrawer()`);
+
+    // 17) prefers-reduced-motion 降级为静止晴霾
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
+    await sleep(1900);
+    const rm = await cdp.eval(`(()=>{const a=__WASTELAND__;if(!a)return {boot:false};
+      document.querySelector('#modal-root .modal-close')?.click();
+      a.setWeatherMode('rain');
+      return {boot:true,w:a.getWeather()};})()`);
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    check('v6.0 prefers-reduced-motion: reduce 时天气自动降为静止晴霾（零粒子、零位移）',
+      rm.boot === true && rm.w.reduced === true && rm.w.kind === 'clear' && rm.w.particles === 0,
+      JSON.stringify(rm.w));
+
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(400);
+    const v60Labels = await cdp.eval(auditLabelsExpr);
+    check('v6.0 收尾：全程 0 console.error / pageerror / 404 且建筑铭牌 0 重叠',
+      cdp.errors.length === 0 && v60Labels.overlaps.length === 0, JSON.stringify({ errors: cdp.errors, overlaps: v60Labels.overlaps }));
+
     check('全程零 JS 错误 / console.error / 404', cdp.errors.length === 0, cdp.errors.join(' | '));
     console.log(`\n════════════════════════════════════════\n  v5.8 实机验收：${count} 通过 / 0 失败\n  截图：${SHOTS_V56}\n  v5.7 截图：${SHOTS_V57}\n  v5.8 截图：${SHOTS_V58}\n════════════════════════════════════════`);
   } finally {

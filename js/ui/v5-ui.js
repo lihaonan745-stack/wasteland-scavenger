@@ -11,7 +11,7 @@ import { quoteBuilding, quoteWonder, idleSurvivors, getRates, getRecruitCost, ge
 import { getGoalView, GOAL_STATUS } from './goal-state.js';
 import { checkPrestige, calcDustGain, getTechTreeState, getArkCoreStateList, getTalentStateList } from '../engine/game.js';
 import { canChooseEvent } from '../engine/events.js';
-import { BUILDING_SITES, BUILDING_LABEL_ANCHORS, addTownUpgrade, setTownSelection, getBuildingFacadeRects } from './town-canvas.js';
+import { BUILDING_SITES, BUILDING_LABEL_ANCHORS, addTownUpgrade, setTownSelection, getBuildingFacadeRects, cycleWeatherMode, getWeatherDebug, WEATHER_MODE_LABEL } from './town-canvas.js';
 import { getBuildingUnlockState } from './unlock-state.js';
 import { itemName } from '../engine/loot.js';
 
@@ -76,6 +76,10 @@ const ICONS = {
   transparent: ['............', '.##.##.##.#.', '.##.##.##.#.', '............', '.##.##.##.#.', '.##.##.##.#.', '............', '.##.##.##.#.', '.##.##.##.#.', '............', '............', '............'],
   label: ['............', '............', '.##########.', '#wwwwwwwwww#', '#w######www#', '#wwwwwwwwww#', '#w####wwwww#', '#wwwwwwwwww#', '.##########.', '............', '............', '............'],
   eye: ['............', '..########..', '.#wwwwwwww#.', '#www####www#', '#ww#yy##www#', '#ww#yy##www#', '#www####www#', '.#wwwwwwww#.', '..########..', '............', '............', '............'],
+  // v6.0 自动昼夜：像素时钟（深色钟面 + 亮白指针）
+  clock: ['...######...', '..#kkkkkk#..', '.#kkkwkkkk#.', '#kkkkwkkkkk#', '#kkkkwkkkkk#', '#kkkkwwwwwk#', '#kkkkkkkkkk#', '#kkkkkkkkkk#', '.#kkkkkkkk#.', '..#kkkkkk#..', '...######...', '............'],
+  // v6.0 废土天气：像素云 + 斜落雨点
+  weather: ['............', '....####....', '...#qqqq#...', '..#qqqqqq##.', '.#qqqqqqqqq#', '#qqqqqqqqqq#', '#qqqqqqqqqq#', '.##########.', '............', '..b..b..b...', '.b..b..b....', '............'],
 };
 function iconSvg(rows, px = 2) {
   const n = rows[0].length; let out = '';
@@ -243,6 +247,61 @@ const ZOOM_STORAGE_KEY = 'wasteland_v5_zoom_scale';
 const WATCH_STORAGE_KEY = 'wasteland_v5_watch_mode';
 let zoomScale = 1;
 let watchMode = false;
+
+/* ───────── v6.0 昼夜第 4 档「自动同步现实时间」 ─────────
+   映射规则：本机 06:00–16:59 → day、17:00–19:59 → dusk、20:00–05:59 → night（night 即既有 dark 纯暗桌面档）。
+   偏好持久化到 localStorage；点击任意手动档立即切回手动模式；每 60 秒自动校对一次当前小时。 */
+const AUTO_CLOCK_KEY = 'wasteland_v6_auto_clock';
+export const AUTO_CLOCK_TITLE = '自动昼夜：跟随现实时间切换白昼 / 黄昏 / 黑夜';
+let autoClock = false;
+let autoClockHourOverride = null;
+export const modeForHour = h => (h >= 6 && h <= 16 ? 'day' : (h >= 17 && h <= 19 ? 'dusk' : 'dark'));
+const currentHour = () => (Number.isInteger(autoClockHourOverride) ? autoClockHourOverride : new Date().getHours());
+function applyAutoClock() {
+  if (!autoClock) return;
+  const mode = modeForHour(currentHour());
+  if (document.body.dataset.mode !== mode) setMode(mode);
+}
+export function setAutoClock(v, persist = true) {
+  autoClock = !!v;
+  document.body.dataset.autoClock = String(autoClock);
+  const b = document.getElementById('btn-auto-clock');
+  if (b) {
+    b.dataset.auto = String(autoClock);
+    b.setAttribute('aria-pressed', String(autoClock));
+    b.title = AUTO_CLOCK_TITLE;
+    b.setAttribute('aria-label', AUTO_CLOCK_TITLE);
+    b.classList.toggle('on', autoClock);
+  }
+  if (persist) { try { localStorage.setItem(AUTO_CLOCK_KEY, autoClock ? '1' : '0'); } catch { /* 忽略 */ } }
+  if (autoClock) applyAutoClock();
+  return autoClock;
+}
+/** QA 确定性钩子：覆盖「当前小时」并立即套用自动昼夜（传 null 恢复真实本机时间）。 */
+export function setAutoClockHourForTest(hour) {
+  autoClockHourOverride = (hour === null || hour === undefined || hour === '') ? null : Math.max(0, Math.min(23, Math.floor(Number(hour) || 0)));
+  applyAutoClock();
+  return getAutoClockState();
+}
+export function getAutoClockState() {
+  return {
+    auto: autoClock,
+    hour: currentHour(),
+    override: autoClockHourOverride,
+    mode: document.body.dataset.mode,
+    expected: modeForHour(currentHour()),
+    title: AUTO_CLOCK_TITLE,
+  };
+}
+function syncWeatherButton() {
+  const b = document.getElementById('btn-weather');
+  if (!b) return;
+  const d = getWeatherDebug();
+  const label = WEATHER_MODE_LABEL[d.mode] || WEATHER_MODE_LABEL.auto;
+  if (b.dataset.weather !== d.mode) b.dataset.weather = d.mode;
+  if (b.title !== label) { b.title = label; b.setAttribute('aria-label', label); }
+  b.setAttribute('aria-pressed', String(d.mode !== 'off'));
+}
 const labelNodes = new Map();
 let lastLabelTextKey = '';
 let lastFacadeKey = '';
@@ -284,12 +343,19 @@ export function initV5UI(context) {
   try { z = Number(localStorage.getItem(ZOOM_STORAGE_KEY)) === 1.5 ? 1.5 : 1; w = localStorage.getItem(WATCH_STORAGE_KEY) === '1'; } catch {}
   setZoomScale(z, false);
   setWatchMode(w, false);
+  let auto = false;
+  try { auto = localStorage.getItem(AUTO_CLOCK_KEY) === '1'; } catch { auto = false; }
+  setAutoClock(auto, false);
+  setInterval(applyAutoClock, 60000);
+  syncWeatherButton();
   syncBuildingLabels();
 }
 function bind() {
   document.querySelectorAll('[data-drawer]').forEach(b => b.addEventListener('click', () => openDrawer(b.dataset.drawer)));
   document.querySelectorAll('[data-pan]').forEach(b => b.addEventListener('click', () => ctx.pan(b.dataset.pan)));
-  document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { setAutoClock(false); setMode(b.dataset.mode); }));
+  document.getElementById('btn-auto-clock')?.addEventListener('click', () => setAutoClock(!autoClock));
+  document.getElementById('btn-weather')?.addEventListener('click', () => { cycleWeatherMode(); syncWeatherButton(); });
   document.getElementById('btn-transparent').addEventListener('click', () => setTransparent(document.body.dataset.transparent !== 'true'));
   document.getElementById('btn-labels')?.addEventListener('click', () => setLabelsVisible(!labelsEnabled, true));
   document.getElementById('btn-zoom')?.addEventListener('click', () => setZoomScale(zoomScale === 1.5 ? 1 : 1.5));
@@ -559,7 +625,7 @@ function renderCombat(root) {
     root.append(h('div', { class: 'grid' }, s.squad.members.map(m => {
       const c = CLASSES[m.cls];
       return h('article', { class: 'card member-card' }, h('h3', {}, `${c.icon} ${m.name}`, h('span', { class: 'hint', text: c.name })), h('p', { text: `怒气 ${Math.floor(hero?.rage?.[m.id] || 0)}/100` }),
-        h('div', { class: 'actions' }, btn('释放大招', 'triggerUltimate', { target: s.squad.members.indexOf(m) })),
+        h('div', { class: 'actions' }, btn('释放怒气爆发', 'triggerUltimate', { target: s.squad.members.indexOf(m) })),
         ...SLOTS.map(slot => {
           const it = m.gear[slot];
           return h('div', { class: 'gear-line' }, h('span', { class: 'gear-slot', text: SLOT_NAME_CN[slot] || slot }), h('span', { text: it ? `${itemName(it)} +${it.enh}` : '未装备' }));
@@ -679,7 +745,13 @@ function reconcileJobs(s) {
 export function renderPlaque() {
   const s = ctx.getState(), set = (id, text) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
   reconcileJobs(s);
-  set('day-line', String(Math.floor(s.runStats.playSec / 300) + 1)); set('plaque-pop', `${s.survivors}/${getMaxSurvivors(s)}`); set('idle-badge', String(idleSurvivors(s)));
+  set('day-line', String(Math.floor(s.runStats.playSec / 300) + 1)); set('plaque-pop', `${s.survivors}/${getMaxSurvivors(s)}`);
+  // v6.0 闲置人力：0 人低存在感灰显，> 0 立刻高亮提醒
+  const idle = idleSurvivors(s);
+  set('idle-badge', String(idle));
+  const idleBadge = document.getElementById('idle-badge');
+  if (idleBadge) idleBadge.dataset.tone = idle > 0 ? 'idle-alert' : 'idle-zero';
+  document.getElementById('btn-workforce')?.setAttribute('data-idle', idle > 0 ? 'alert' : 'zero');
   for (const k of ['scrap', 'food', 'water', 'power']) {
     const el = document.getElementById(`plaque-${k}`);
     if (el) { el.textContent = fmt(s.resources[k] || 0); el.title = `${NAMES[k]} ${fmtExact(s.resources[k] || 0)}`; }
@@ -695,6 +767,24 @@ export function renderPlaque() {
   const powerEl = document.querySelector('#resource-plaque .res-power');
   if (powerEl) { powerEl.dataset.zero = String(powerZero); powerEl.title = powerZero ? '电力为 0 · 建造风能电站后开始供电' : `电力 ${fmtExact(s.resources.power || 0)}`; }
   if (!powerZero) { const tip = document.getElementById('power-tip'); if (tip && !tip.hidden) tip.hidden = true; }
+  // v6.0 资源栏 5 项补完整悬停与无障碍说明（人口 / 废料 / 食物 / 净水 / 电力）
+  {
+    const popEl = document.querySelector('#resource-plaque .pop');
+    if (popEl) {
+      const t = `人口 ${s.survivors}/${getMaxSurvivors(s)}（幸存者总数 / 营房上限）`;
+      popEl.title = t;
+      popEl.setAttribute('aria-label', t);
+    }
+    for (const k of ['scrap', 'food', 'water', 'power']) {
+      const span = document.querySelector(`#resource-plaque .res-${k}`);
+      if (!span) continue;
+      const val = s.resources[k] || 0;
+      const t = k === 'power' && val < 0.5 ? '电力 0（建造聚变矩阵后供电）' : `${NAMES[k]} ${fmt(val)}`;
+      span.title = t;
+      span.setAttribute('aria-label', t);
+    }
+  }
+  syncWeatherButton();
   const hv = ctx.getHorde(); document.body.classList.toggle('horde-active', !!hv?.active);
   // v5.8：血月进行中左侧只保留一条最清晰醒目的状态条（moon-pill），原 horde-banner 重复倒计时永久合并隐藏
   const banner = document.getElementById('horde-banner'); if (banner) banner.hidden = true;
@@ -751,7 +841,15 @@ export function setZoomScale(v, persist = true) {
   zoomScale = v === 1.5 ? 1.5 : 1;
   document.body.dataset.zoom = String(zoomScale);
   const b = document.getElementById('btn-zoom');
-  if (b) { b.textContent = zoomScale === 1.5 ? '1.5×' : '1×'; b.setAttribute('aria-pressed', String(zoomScale === 1.5)); b.dataset.zoom = String(zoomScale); }
+  if (b) {
+    b.textContent = zoomScale === 1.5 ? '1.5×' : '1×';
+    b.setAttribute('aria-pressed', String(zoomScale === 1.5));
+    b.dataset.zoom = String(zoomScale);
+    // v6.0：明确「画面缩放」而非游戏倍速
+    const tip = zoomScale === 1.5 ? '画面缩放：当前 1.5× 近景（点击切换 1× 全景）' : '画面缩放：当前 1× 全景（点击切换 1.5× 近景）';
+    b.title = tip;
+    b.setAttribute('aria-label', tip);
+  }
   if (persist) { try { localStorage.setItem(ZOOM_STORAGE_KEY, String(zoomScale)); } catch {} }
   syncDrawerSafeTop();
   ctx?.refreshCanvas?.();
@@ -1305,7 +1403,12 @@ export function syncDefenseSkillBar() {
   if (stageEl) {
     const z = (s.progress?.zone || 0) + 1;
     const f = s.progress?.floor || 1;
-    stageEl.textContent = hv?.active ? `血月 T${z}·${f}层` : `T${z}·${f}层`;
+    const zoneName = ZONES[z - 1]?.name || '未知战区';
+    stageEl.textContent = hv?.active ? `血月 T${z}·${f}层` : `防线 T${z}·${f}层`;
+    // v6.0：悬停直接展示完整中文区域名与层数
+    const tip = `当前防线战区：T${z} ${zoneName} · 第 ${f} 层`;
+    stageEl.title = tip;
+    stageEl.setAttribute('aria-label', tip);
   }
 
   const updateBtn = (btnId, cdId, cdLeft, cdMax, activeLeft, isReady) => {

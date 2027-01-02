@@ -13,8 +13,8 @@ import { GOALS } from './config/goals.js';
 import { BUILDING_MAP, PHASE2_SCRAPYARD_LEVEL } from './config/buildings.js';
 import { RESOURCES } from './config/resources.js';
 import { createTownSim, getTownSimDebug, getLootDebug } from './engine/town-sim.js';
-import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, triggerTownUltFx, setTownDefenseFocus, BUILDING_SITES, pushLootCrate, spawnLootCrateForTest, openLootCrateForTest, clearLootCratesForTest } from './ui/town-canvas.js';
-import { initV5UI, renderPlaque, openDrawer, closeDrawer, openBuildingBubble, closeBubble, getOpenDrawer, setMode, setTransparent, positionBubble, syncBuildingLabels, syncDefenseSkillBar, setHoveredBuilding, setLabelsVisible, getLabelsVisible, setHoveredVillager, clickVillager, anchorVillager, endVillagerPin, setZoomScale, getZoomScale, setWatchMode, getWatchMode } from './ui/v5-ui.js';
+import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, triggerTownUltFx, setTownDefenseFocus, BUILDING_SITES, pushLootCrate, spawnLootCrateForTest, openLootCrateForTest, clearLootCratesForTest, setLootAutoCarryDelayForTest, getLootAutoCarryDelayForTest, ageLootCrateForTest, getWeatherDebug, setWeatherMode, cycleWeatherMode, setWeatherKindForTest } from './ui/town-canvas.js';
+import { initV5UI, renderPlaque, openDrawer, closeDrawer, openBuildingBubble, closeBubble, getOpenDrawer, setMode, setTransparent, positionBubble, syncBuildingLabels, syncDefenseSkillBar, setHoveredBuilding, setLabelsVisible, getLabelsVisible, setHoveredVillager, clickVillager, anchorVillager, endVillagerPin, setZoomScale, getZoomScale, setWatchMode, getWatchMode, setAutoClock, setAutoClockHourForTest, getAutoClockState } from './ui/v5-ui.js';
 import { getGoalView, canClaimGoal, GOAL_STATUS } from './ui/goal-state.js';
 import { initModals, showOfflineReport, showInbox, showSettings, showGuide, closeModal } from './ui/modals.js';
 import { initAudio, setSoundEnabled, resumeAudio, suspendAudio, sfx } from './ui/audio.js';
@@ -64,6 +64,7 @@ function syncLootCrates() {
   }
   const delta = found - lootWatch.lastFound;
   lootWatch.lastFound = found;
+  // 存档被整体替换（测试 seedState / 读档）时 delta 会异常巨大：只重新对齐，不生成箱子
   if (!(delta > 0) || delta > 40) return;
   for (let i = 0; i < delta; i++) {
     const it = fresh[i];
@@ -167,11 +168,13 @@ function action(name, payload = {}) {
 function itemScoreFor(it) { return (it.stats?.atk || 0) * 2 + (it.stats?.hp || 0) + (it.stats?.crit || 0) * 4 + (it.stats?.loot || 0); }
 function bestMemberFor(itemId) { const it = state.inventory.find(i => i.id === itemId); if (!it) return ''; return [...state.squad.members].sort((a, b) => (itemScoreFor(b.gear[it.slot] || { stats: {} })) - (itemScoreFor(a.gear[it.slot] || { stats: {} })))[0].id; }
 let autoBalanceIdleSec = 0;
+// QA 确定性钩子：冻结引擎主循环（经济 / 战斗 / 掉落全部停表），用于「开箱前后经济快照零变化」这类断言
+let simPausedForTest = false;
 function loop() {
   if (!booted || document.hidden) return;
   const now = nowPerf(); let dt = (now - lastFrame) / 1000; lastFrame = now; if (!(dt > 0)) dt = .25;
   if (dt > 60) { const rep = settleOffline(dt); if (rep) { saveNow(); showOfflineReport(rep, saveNow); } }
-  else if (dt > .02) {
+  else if (dt > .02 && !simPausedForTest) {
     const d = Math.min(dt, 5); tick(state, d); tickAirdrop(state, d); tickHorde(state, d); const ults = tickHeroics(state, d); for (const u of ults) if (u?.ok) { sfx(`ult_${u.cls}`); triggerTownUltFx(u.cls, u.name); }
     const av = getAirdropView(state); if (av?.active && !lastAirdrop) sfx('airdropAlarm'); lastAirdrop = !!av?.active;
     const bk = state.combat.mode === 'fight' && state.combat.boss ? `${state.progress.zone}:${state.progress.floor}` : ''; if (bk && bk !== lastBossKey) sfx('bossHorn'); lastBossKey = bk;
@@ -236,16 +239,29 @@ function boot() {
     setPopulation: n => { state.survivors = Math.max(1, Math.min(getMaxSurvivors(state), n | 0)); state.jobs = { farmer: 0, water: 0, scavenger: 0, technician: 0 }; state.jobs.farmer = Math.ceil(state.survivors / 2); refresh(); return state.survivors; },
     getClock: () => ({ playSec: state.runStats.playSec, saveKey: SAVE_KEY }),
     // v6.0 防线军需箱（只读自证 + QA 确定性演练钩子；演练钩子不改存档、不发放任何物品）
-    getLoot: () => getLootDebug(town.getSim()),
+    getLoot: () => town.getLoot(),
     spawnLootCrateForTest: info => spawnLootCrateForTest(info || {}),
     openLootCrateForTest: id => openLootCrateForTest(id),
     clearLootCratesForTest: () => clearLootCratesForTest(),
+    setLootAutoCarryDelayForTest: sec => setLootAutoCarryDelayForTest(sec),
+    getLootAutoCarryDelay: () => getLootAutoCarryDelayForTest(),
+    setSimPausedForTest: v => { simPausedForTest = !!v; return simPausedForTest; },
+    ageLootCrateForTest: (id, sec) => ageLootCrateForTest(id, sec),
     grantRealDropForTest: quality => {
       const it = generateItem(state, { quality: Math.max(0, Math.min(4, Math.floor(Number(quality) || 0))) });
       const r = grantItem(state, it);
       syncLootCrates();
       return { id: it.id, quality: it.quality, name: itemName(it), kept: !!r.kept, dismantled: !!r.dismantled };
     },
+    // v6.0 废土轻量天气
+    getWeather: () => getWeatherDebug(),
+    setWeatherMode: m => setWeatherMode(m),
+    cycleWeather: () => cycleWeatherMode(),
+    setWeatherKindForTest: k => setWeatherKindForTest(k),
+    // v6.0 昼夜第 4 档「自动同步现实时间」
+    setAutoClock: v => setAutoClock(v),
+    setAutoClockHourForTest: h => setAutoClockHourForTest(h),
+    getAutoClock: () => getAutoClockState(),
   };
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

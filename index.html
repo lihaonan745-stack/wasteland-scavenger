@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#141920">
-  <meta name="description" content="《废土拾荒》v5.8 桌面底边活体废土避难所">
-  <title>废土拾荒 v5.8 · 末世避难所</title>
+  <meta name="description" content="《废土拾荒》v6.0 桌面底边活体废土避难所">
+  <title>废土拾荒 v6.0 · 末世避难所</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23161b21'/%3E%3Cpath d='M16 6l8 18H8z' fill='none' stroke='%23e09f3e' stroke-width='2.4'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
 </head>
@@ -18,16 +18,18 @@
       <header class="town-title">
         <span class="title-mark" aria-hidden="true"></span>
         <h1>废土拾荒</h1>
-        <span class="title-sub">避难所 · 第 <b id="day-line">1</b> 天</span>
+        <span class="title-sub">避难所 · 第 <b id="day-line">--</b> 天</span>
       </header>
       <div class="mode-capsule" role="group" aria-label="画面模式">
         <button type="button" data-mode="day" class="on" title="废土暮色" aria-label="废土暮色"><span class="px-ic" data-icon="sun"></span></button>
         <button type="button" data-mode="dusk" title="铁锈黄昏" aria-label="铁锈黄昏"><span class="px-ic" data-icon="dusk"></span></button>
         <button type="button" data-mode="dark" title="纯暗桌面" aria-label="纯暗桌面"><span class="px-ic" data-icon="moon"></span></button>
+        <button type="button" id="btn-auto-clock" data-auto="false" title="自动昼夜：跟随现实时间切换白昼 / 黄昏 / 黑夜" aria-label="自动昼夜：跟随现实时间切换白昼 / 黄昏 / 黑夜" aria-pressed="false"><span class="px-ic" data-icon="clock"></span></button>
         <button type="button" data-mode="full" title="全屏展开" aria-label="全屏展开"><span class="px-ic" data-icon="full"></span></button>
+        <button type="button" id="btn-weather" data-weather="auto" title="废土天气：自动轮换（点击切换/关闭）" aria-label="废土天气：自动轮换（点击切换/关闭）" aria-pressed="true"><span class="px-ic" data-icon="weather"></span></button>
         <button type="button" id="btn-transparent" data-transparent="false" title="透明背景" aria-label="透明背景" aria-pressed="false"><span class="px-ic" data-icon="transparent"></span></button>
         <button type="button" id="btn-labels" data-labels="true" title="显示/隐藏建筑名牌" aria-label="显示/隐藏建筑名牌" aria-pressed="true"><span class="px-ic" data-icon="label"></span></button>
-        <button type="button" id="btn-zoom" class="capsule-text" data-zoom="1" title="营地画布缩放 1× / 1.5×" aria-label="营地画布缩放 1× 或 1.5×" aria-pressed="false">1×</button>
+        <button type="button" id="btn-zoom" class="capsule-text" data-zoom="1" title="画面缩放：当前 1× 全景（点击切换 1.5× 近景）" aria-label="画面缩放：当前 1× 全景（点击切换 1.5× 近景）" aria-pressed="false">1×</button>
         <button type="button" id="btn-watch" data-watch="false" title="极简观赏模式 (H)" aria-label="极简观赏模式 (H)" aria-pressed="false"><span class="px-ic" data-icon="eye"></span></button>
       </div>
       <div id="drawer-host" class="drawer-host" aria-live="polite"></div>
@@ -40,18 +42,18 @@
         <button type="button" data-pan="center">营地中心</button>
         <button type="button" data-pan="defense">右侧防线</button>
       </div>
-      <span id="horde-banner" class="horde-banner" hidden>血月尸潮 <b id="horde-time">30</b>s · 防线 <b id="horde-defense">100</b>%</span>
+      <span id="horde-banner" class="horde-banner" hidden>血月尸潮 <b id="horde-time">--</b>s · 防线 <b id="horde-defense">--</b>%</span>
       <span id="moon-pill" class="moon-pill" hidden title="血月倒计时"></span>
       <div id="defense-skill-bar" class="defense-skill-bar" role="toolbar" aria-label="防线快捷技能" hidden>
-        <span id="dsb-stage" class="dsb-stage">T1·1层</span>
+        <span id="dsb-stage" class="dsb-stage" title="当前防线战区">防线 T1·--层</span>
         <button type="button" id="dsb-molotov" class="dsb-btn" data-dskill="molotov" title="燃烧瓶（灼烧杀伤带）">
           <span class="dsb-ico" aria-hidden="true">🔥</span><span class="dsb-lbl">燃烧瓶</span><b class="dsb-cd" id="dsb-molotov-cd"></b>
         </button>
         <button type="button" id="dsb-flare" class="dsb-btn" data-dskill="flare" title="照明弹（全队伤害×2）">
           <span class="dsb-ico" aria-hidden="true">✨</span><span class="dsb-lbl">照明弹</span><b class="dsb-cd" id="dsb-flare-cd"></b>
         </button>
-        <button type="button" id="dsb-ult" class="dsb-btn is-ult" data-dskill="ult" title="释放小队怒气大招">
-          <span class="dsb-ico" aria-hidden="true">⚡</span><span class="dsb-lbl">大招</span><b class="dsb-cd" id="dsb-ult-cd"></b>
+        <button type="button" id="dsb-ult" class="dsb-btn is-ult" data-dskill="ult" title="怒气爆发：手动释放当前怒气最高队员的职业终结技（震地重盾 / 穿甲连狙 / 战地强心剂 / 集束手雷）">
+          <span class="dsb-ico" aria-hidden="true">⚡</span><span class="dsb-lbl">怒气爆发</span><b class="dsb-cd" id="dsb-ult-cd"></b>
         </button>
       </div>
       <canvas id="town-canvas" width="1344" height="264" aria-label="废土避难所横卷：拖拽或滚轮平移，点击建筑升级"></canvas>
@@ -60,15 +62,15 @@
       <div id="building-hover-tip" class="building-hover-tip" role="tooltip" hidden></div>
       <div class="bottom-ui">
         <div class="sign-group left-signs">
-          <button id="btn-workforce" class="hud-btn" type="button" data-drawer="workforce"><span class="sign-icon px-ic" data-icon="worker"></span><span>闲置人力</span><b id="idle-badge" class="sign-badge">0</b></button>
-          <button id="btn-goals" class="hud-btn" type="button" data-drawer="goals"><span class="sign-icon px-ic" data-icon="goal"></span><span>目标</span><b id="goal-badge" class="sign-badge">1/1</b></button>
+          <button id="btn-workforce" class="hud-btn" type="button" data-drawer="workforce"><span class="sign-icon px-ic" data-icon="worker"></span><span>闲置人力</span><b id="idle-badge" class="sign-badge" data-tone="idle-zero">--</b></button>
+          <button id="btn-goals" class="hud-btn" type="button" data-drawer="goals"><span class="sign-icon px-ic" data-icon="goal"></span><span>目标</span><b id="goal-badge" class="sign-badge">--/18</b></button>
         </div>
         <button id="resource-plaque" class="resource-plaque" type="button" aria-label="展开完整资源与补给">
-          <span class="pop"><span class="px-ic" data-icon="people"></span><b id="plaque-pop">4/10</b></span><i></i>
-          <span class="res-scrap"><span class="px-ic" data-icon="scrap"></span><b id="plaque-scrap">45</b></span>
-          <span class="res-food"><span class="px-ic" data-icon="wheat"></span><b id="plaque-food">60</b></span>
-          <span class="res-water"><span class="px-ic" data-icon="water"></span><b id="plaque-water">60</b></span>
-          <span class="res-power"><span class="px-ic" data-icon="power"></span><b id="plaque-power">0</b></span>
+          <span class="pop"><span class="px-ic" data-icon="people"></span><b id="plaque-pop">--/--</b></span><i></i>
+          <span class="res-scrap"><span class="px-ic" data-icon="scrap"></span><b id="plaque-scrap">--</b></span>
+          <span class="res-food"><span class="px-ic" data-icon="wheat"></span><b id="plaque-food">--</b></span>
+          <span class="res-water"><span class="px-ic" data-icon="water"></span><b id="plaque-water">--</b></span>
+          <span class="res-power"><span class="px-ic" data-icon="power"></span><b id="plaque-power">--</b></span>
         </button>
         <div class="sign-group right-signs">
           <button id="btn-combat" class="hud-btn" type="button" data-drawer="combat"><span class="sign-icon px-ic" data-icon="combat"></span><span>战况与血月</span></button>

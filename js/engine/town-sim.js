@@ -191,6 +191,13 @@ export const LOOT_CRATE_MAX = 6;          // 同屏地面军需箱硬上限
 export const LOOT_X_MIN = 1168;           // 防线交火公路左界
 export const LOOT_X_MAX = 1340;           // 防线交火公路右界
 export const LOOT_AUTO_CARRY_DELAY = 11;  // 落地约 10–12 秒后自动指派搬运者
+let lootAutoCarryDelay = LOOT_AUTO_CARRY_DELAY;
+/** QA 确定性钩子：临时缩短 / 还原自动扛箱延迟（正常游玩恒为 11 秒，落在 10–12 秒区间内）。 */
+export function setLootAutoCarryDelayForTest(sec) {
+  lootAutoCarryDelay = (sec === null || sec === undefined) ? LOOT_AUTO_CARRY_DELAY : Math.max(0, Number(sec) || 0);
+  return lootAutoCarryDelay;
+}
+export const getLootAutoCarryDelay = () => lootAutoCarryDelay;
 export const LOOT_CARRIER_SPEED = 26;     // 搬运者步速（逻辑像素/秒）
 export const LOOT_CARRIER_SPAWN_X = 1112; // 搬运者从沙袋掩体后方出发
 export const WAREHOUSE_DROP_X = 518;      // 物资仓库门口
@@ -298,7 +305,7 @@ export function tickLootCrates(sim, dt) {
 
   for (const crate of sim.lootCrates) {
     if (crate.state !== 'ground' || crate.carrierId) continue;
-    if (sim.time - crate.bornAt >= LOOT_AUTO_CARRY_DELAY) dispatchCarrier(sim, crate);
+    if (sim.time - crate.bornAt >= lootAutoCarryDelay) dispatchCarrier(sim, crate);
   }
 
   for (const k of sim.lootCarriers) {
@@ -342,10 +349,14 @@ export function getLootDebug(sim) {
     ground: crates.filter(c => c.state === 'ground').length,
     carried: crates.filter(c => c.state === 'carried').length,
     carriers: (sim?.lootCarriers || []).length,
+    autoCarryDelay: lootAutoCarryDelay,
+    maxCrates: LOOT_CRATE_MAX,
     stats: { ...(sim?.lootStats || {}) },
     crates: crates.map(c => ({
       id: c.id, x: c.x, footY: c.footY, quality: c.quality, state: c.state,
       label: c.label, age: +(sim.time - c.bornAt).toFixed(2), carrierId: c.carrierId,
+      beamColor: c.beam.color, beamHeight: c.beam.height, beamSparks: !!c.beam.sparks,
+      qualityName: c.beam.name,
     })),
     carrierList: (sim?.lootCarriers || []).map(k => ({ id: k.id, x: +k.x.toFixed(1), y: +k.y.toFixed(1), state: k.state, crateId: k.crateId })),
   };

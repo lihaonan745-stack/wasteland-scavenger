@@ -152,6 +152,7 @@ body.drawer-open .title-sub { visibility: hidden; }
   top: 16px;
   z-index: 3;
   display: flex;
+  flex-wrap: nowrap;
   padding: 3px;
   gap: 2px;
   background: var(--bg-panel);
@@ -188,6 +189,13 @@ body.drawer-open .title-sub { visibility: hidden; }
 }
 .mode-capsule button[data-zoom="1.5"] { background: rgba(224, 159, 62, 0.18); color: var(--amber); }
 .mode-capsule button[data-watch="true"] { background: rgba(224, 159, 62, 0.18); color: var(--amber); }
+/* v6.0 自动昼夜：开启时琥珀高亮；手动档位下保持克制灰显 */
+.mode-capsule button[data-auto="true"] { background: rgba(224, 159, 62, 0.18); color: var(--amber); }
+/* v6.0 废土天气：自动 / 细雨 / 尘埃 亮起，关闭时保持克制灰显 */
+.mode-capsule button[data-weather="auto"] { background: rgba(107, 163, 104, 0.2); color: #a5dba0; }
+.mode-capsule button[data-weather="rain"] { background: rgba(91, 143, 168, 0.24); color: #a6d8f0; }
+.mode-capsule button[data-weather="dust"] { background: rgba(196, 168, 108, 0.22); color: #e6cf9a; }
+.mode-capsule button[data-weather="off"] { color: rgba(154, 165, 178, 0.55); }
 .px-ic { display: inline-flex; align-items: center; justify-content: center; line-height: 0; flex: none; }
 .px-icon { display: block; width: 20px; height: 20px; }
 .mode-capsule .px-icon { width: 16px; height: 16px; }
@@ -1031,6 +1039,20 @@ body.watch-mode .drawer-host {
 .sign-badge[data-tone="progress"] { background: rgba(255, 255, 255, 0.07); color: var(--muted); }
 .sign-badge[data-tone="ready"] { background: rgba(224, 159, 62, 0.24); color: #ffe3a8; animation: ult-breathe 2.4s ease-in-out infinite; }
 .sign-badge[data-tone="done"] { background: rgba(107, 163, 104, 0.24); color: #a5dba0; }
+/* v6.0 闲置人力：0 人时低存在感灰显（不与旁边「目标 可领」抢焦点），> 0 时立刻高亮提醒 */
+.sign-badge[data-tone="idle-zero"] {
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(154, 165, 178, 0.62);
+  border: 1px solid transparent;
+}
+.hud-btn[data-idle="zero"] { color: var(--muted); border-color: var(--line); }
+.hud-btn[data-idle="zero"] .sign-icon { opacity: 0.55; }
+.sign-badge[data-tone="idle-alert"] {
+  background: rgba(224, 159, 62, 0.26);
+  color: #ffe3a8;
+  border: 1px solid rgba(224, 159, 62, 0.72);
+}
+.hud-btn[data-idle="alert"] { border-color: rgba(224, 159, 62, 0.72); }
 
 /* ── 天幕与主题切换 ── */
 body[data-mode="dusk"] .sky { background: linear-gradient(180deg, #1b1718 0%, #2d211d 45%, #442b21 72%, #1d1614 100%); }
@@ -1270,8 +1292,9 @@ body.horde-active .sky-haze { background: radial-gradient(70% 90% at 72% 100%, r
   .town-title { left: 12px; top: 14px; gap: 7px; }
   .town-title h1 { font-size: 15px; }
   .title-sub { font-size: 10px; }
-  .mode-capsule { right: 10px; top: 10px; }
-  .mode-capsule button { width: 27px; height: 26px; }
+  .mode-capsule { right: 10px; top: 10px; padding: 2px; gap: 1px; }
+  .mode-capsule button { width: 24px; height: 26px; }
+  .mode-capsule .capsule-text { min-width: 30px; padding: 0 5px; }
   .mode-capsule .px-icon { width: 14px; height: 14px; }
   .bottom-ui { padding: 0 8px 10px; gap: 5px; }
   .sign-group { gap: 4px; }
