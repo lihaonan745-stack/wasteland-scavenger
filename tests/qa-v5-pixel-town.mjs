@@ -2565,6 +2565,142 @@ async function main() {
       JSON.stringify({ minGap: shot04.clear.minGap, idle: shot04.idle, tone: shot04.tone, snap: snapV60 }));
     await cdp.eval(`__WASTELAND__.closeDrawer()`);
 
+    // ═══════════════ v6.1 三阶伴侣 / 稀有幸存者图鉴 / 公路商队与残骸奇遇 · 实机验收 ═══════════════
+    const SHOTS_V61 = path.join(ROOT, 'docs', 'v6.1-companions-caravan');
+    fs.mkdirSync(SHOTS_V61, { recursive: true });
+    const compExpr = `window.__v5TownDebug().companions`;
+    const compPointExpr = id => `(()=>{const d=__WASTELAND__.getTown(),r=document.querySelector('#town-canvas').getBoundingClientRect();
+      const c=(window.__v5TownDebug().companions||[]).find(x=>x.id===${JSON.stringify(id)});if(!c)return null;
+      return {x:r.x+((c.hitBox.x0+c.hitBox.x1)/2-d.offset)*d.zoom,y:r.y+((c.hitBox.y0+c.hitBox.y1)/2)*d.zoom,state:c.state};})()`;
+    // 屏幕空间：伴侣包围盒 vs 全部可见建筑铭牌 DOM 包围盒
+    const compLabelExpr = `(()=>{const cv=document.querySelector('#town-canvas').getBoundingClientRect();
+      const labels=[...document.querySelectorAll('.b-label')].filter(el=>!el.hidden&&el.offsetParent!==null).map(el=>{const r=el.getBoundingClientRect();return {id:el.dataset.buildingLabel,l:r.left,t:r.top,r:r.right,b:r.bottom};});
+      const comps=window.__v5TownDebug().companions||[];const hits=[];
+      for(const c of comps){const b=c.screenBox;const x0=cv.left+b.x0,x1=cv.left+b.x1,y0=cv.top+b.y0,y1=cv.top+b.y1;
+        for(const r of labels){if(x0<r.r&&x1>r.l&&y0<r.b&&y1>r.t)hits.push(c.id+'×'+r.id);}}
+      return {labels:labels.length,hits,comps};})()`;
+    const clickCompanion = async (id) => {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const pt = await cdp.eval(compPointExpr(id));
+        if (!pt) { await sleep(300); continue; }
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...pt });
+        await sleep(80);
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...pt, button: 'left', clickCount: 1 });
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...pt, button: 'left', clickCount: 1 });
+        await sleep(220);
+        return pt;
+      }
+      return null;
+    };
+
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(450);
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();
+      a.closeDrawer();a.closeBuildingBubble();a.setLabelsVisible(true,true);a.setZoom(1);a.setWatch(false);
+      a.setAutoClock(false);a.setMode('day');a.setWeatherMode('auto');a.setWeatherKindForTest(null);
+      a.advanceHorde(60);a.clearLootCratesForTest();a.setLootAutoCarryDelayForTest(null);
+      s.combat.mode='rest';s.combat.timer=9999;s.combat.enemies=[];
+      s.survivors=12;s.jobs={farmer:5,water:3,scavenger:2,technician:2};
+      s.squad.members=[{id:'m1',name:'林烬',cls:'ranger',gear:{}},{id:'m2',name:'老K',cls:'tank',gear:{}},{id:'m3',name:'阿禾',cls:'medic',gear:{}},{id:'m4',name:'小满',cls:'scavenger',gear:{}}];
+      for(const m of s.squad.members){s.combat.hp[m.id]=99999;}
+      a.panTo(0);a.refresh();})()`);
+    await sleep(500);
+
+    // 1) 三阶伴侣按营地时代显隐（引擎解锁视图是唯一来源）
+    const eraSet = async (b) => cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();s.buildings=${JSON.stringify(b)};a.refresh();return a.getUnlockedCompanions();})()`);
+    const era1 = await eraSet({});
+    await sleep(400);
+    const era1Comps = (await cdp.eval(compExpr)).map(c => c.id);
+    const era2 = await eraSet({ scrapyard: 5 });
+    await sleep(400);
+    const era2Comps = (await cdp.eval(compExpr)).map(c => c.id);
+    const era3 = await eraSet({ scrapyard: 5, research: 1 });
+    await sleep(400);
+    const era3Comps = (await cdp.eval(compExpr)).map(c => c.id);
+    check('v6.1 三阶伴侣严格按营地时代显隐：时代 1 仅铁锈看门犬、时代 2 加履带拾荒机、时代 3 再加战术巡逻无人机（与引擎解锁视图逐一对应）',
+      era1.phase === 1 && era1Comps.join(',') === 'rust_dog'
+      && era2.phase === 2 && era2Comps.join(',') === 'rust_dog,scrap_crawler'
+      && era3.phase === 3 && era3Comps.join(',') === 'rust_dog,scrap_crawler,patrol_drone'
+      && era3.companions.every(c => c.name && c.quote && c.canPet !== undefined),
+      JSON.stringify({ p1: era1Comps, p2: era2Comps, p3: era3Comps, names: era3.companions.map(c => c.name) }));
+
+    // 2) 多帧采样：地面伴侣脚底 100% 落在 [154,194] 路面可走区、全部带接地椭圆阴影、无人机机体在铭牌带之下且地面投影落在路面
+    let compOob = 0, compSamples = 0, shadowMissing = 0, droneBad = 0, labelHits = 0, labelCount = 0, droneSamples = 0;
+    for (let k = 0; k < 8; k++) {
+      const snap = await cdp.eval(compLabelExpr);
+      labelCount = Math.max(labelCount, snap.labels);
+      labelHits += snap.hits.length;
+      for (const c of snap.comps) {
+        compSamples++;
+        if (c.shadowPx.rx < 2 || c.shadowPx.ry < 1) shadowMissing++;
+        if (c.id === 'patrol_drone') {
+          droneSamples++;
+          if (!(c.topY > c.labelFloorWorld) || c.groundY < 154 || c.groundY > 194) droneBad++;
+        } else if (c.footY < 154 || c.footY > 194) compOob++;
+      }
+      await sleep(360);
+    }
+    check('v6.1 伴侣 0 浮空：地面伴侣脚底 100% 钳位在 [154,194] 路面可走区、全部带椭圆接地阴影；无人机机体位于建筑铭牌带之下且正下方路面有椭圆地面投影',
+      compSamples >= 24 && compOob === 0 && shadowMissing === 0 && droneSamples >= 8 && droneBad === 0,
+      JSON.stringify({ samples: compSamples, oob: compOob, shadowMissing, droneSamples, droneBad }));
+    check('v6.1 巡逻无人机屏幕空间包围盒与全部可见建筑铭牌 DOM 包围盒零交集（8 帧采样）',
+      labelHits === 0 && labelCount >= 8,
+      JSON.stringify({ labelCount, hits: labelHits }));
+
+    // 3) 点击看门犬：真实调用一次 petCompanion，飘字与状态胶囊文本 100% 等于引擎返回值
+    await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.companions.cooldowns={rust_dog:0,scrap_crawler:0,patrol_drone:0};s.companions.buffUntil=0;__WASTELAND__.refresh();})()`);
+    await sleep(250);
+    const petsBefore = await cdp.eval(`__WASTELAND__.getState().companions.totalPets`);
+    const dogPt = await clickCompanion('rust_dog');
+    const petSnap = await cdp.eval(`(()=>{const a=__WASTELAND__,v=a.getUnlockedCompanions(),d=window.__v5TownDebug();
+      const pill=document.getElementById('companion-buff-pill');
+      const def=v.companions.find(c=>c.id==='rust_dog');
+      return {view:v,pets:a.getState().companions.totalPets,mult:a.getCompanionBuffMult(),
+        texts:d.loot.texts.map(t=>t.text),boxes:d.loot.textBoxes,
+        pill:pill?{hidden:pill.hidden,text:pill.textContent}:null,def:{name:def.name,cooldownSec:def.cooldownSec},
+        dogState:(d.companions.find(c=>c.id==='rust_dog')||{}).state};})()`);
+    const wantPetRe = new RegExp(`^${petSnap.def.name}鼓舞 · 基础产出 \\+${Math.round((petSnap.mult - 1) * 100)}% \\((\\d+)s\\)$`);
+    const petTextHit = petSnap.texts.map(t => wantPetRe.exec(t)).find(Boolean);
+    const petSecOk = !!petTextHit && Math.abs(Number(petTextHit[1]) - petSnap.view.buffSec) <= 2;
+    const pillOk = petSnap.pill && petSnap.pill.hidden === false && new RegExp(`^伴侣鼓舞 \\+${Math.round((petSnap.mult - 1) * 100)}% · \\d+s$`).test(petSnap.pill.text);
+    check('v6.1 点击伴侣触发真实 petCompanion：鼓舞飘字与状态胶囊文本逐项等于引擎返回值（名称 / 倍率 / 秒数），buffSec > 0 且进入互动微动画',
+      !!dogPt && petSnap.pets === petsBefore + 1 && petSnap.view.buffSec > 0 && petSnap.mult > 1
+      && petSecOk && pillOk
+      && petSnap.boxes.length > 0 && petSnap.boxes.every(b => b.x0 >= 0 && b.x1 <= b.canvasW && b.y0 >= 0 && b.y1 <= b.canvasH),
+      JSON.stringify({ texts: petSnap.texts, pill: petSnap.pill, buffSec: petSnap.view.buffSec, dogState: petSnap.dogState }));
+
+    // 4) 冷却中再次点击：只出「休息中」飘字，绝不重复结算
+    const cdPt = await clickCompanion('rust_dog');
+    const cdSnap = await cdp.eval(`(()=>{const a=__WASTELAND__,v=a.getUnlockedCompanions(),d=window.__v5TownDebug();
+      const def=v.companions.find(c=>c.id==='rust_dog');
+      return {pets:a.getState().companions.totalPets,cooldownSec:def.cooldownSec,name:def.name,texts:d.loot.texts.map(t=>t.text)};})()`);
+    check('v6.1 冷却中再次点击同一伴侣：只出「名称休息中 (Xs)」飘字，totalPets 不变（同一互动绝不重复结算）',
+      !!cdPt && cdSnap.pets === petsBefore + 1 && cdSnap.cooldownSec > 0
+      && cdSnap.texts.some(t => t === `${cdSnap.name}休息中 (${Math.ceil(cdSnap.cooldownSec)}s)`),
+      JSON.stringify({ pets: cdSnap.pets, cooldownSec: cdSnap.cooldownSec, texts: cdSnap.texts }));
+
+    // 5) 极简观赏模式下点击伴侣同样生效
+    await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();a.setWatch(true);s.companions.cooldowns.rust_dog=0;a.refresh();})()`);
+    await sleep(450);
+    const watchPets = await cdp.eval(`__WASTELAND__.getState().companions.totalPets`);
+    const watchPt = await clickCompanion('rust_dog');
+    const watchSnap = await cdp.eval(`({pets:__WASTELAND__.getState().companions.totalPets,mode:document.body.classList.contains('watch-mode'),texts:window.__v5TownDebug().loot.texts.map(t=>t.text)})`);
+    await cdp.eval(`__WASTELAND__.setWatch(false)`);
+    await sleep(300);
+    check('v6.1 极简观赏模式下点击伴侣同样生效（真实 petCompanion 结算 + 飘字）',
+      !!watchPt && watchSnap.mode === true && watchSnap.pets === watchPets + 1 && watchSnap.texts.some(t => t.includes('鼓舞')),
+      JSON.stringify({ mode: watchSnap.mode, pets: watchSnap.pets, texts: watchSnap.texts }));
+
+    // 6) 履带拾荒机真实回收 → 飘字数值严格等于引擎 lastCrawlerLoot.amount
+    await cdp.eval(`(()=>{const s=__WASTELAND__.getState();s.companions.crawlerTimer=299.6;__WASTELAND__.setSimPausedForTest(false);})()`);
+    const crawlerOk = await waitFor(`(()=>{const s=__WASTELAND__.getState();return !!(s.companions.lastCrawlerLoot && window.__v5TownDebug().loot.texts.some(t=>String(t.text||'').includes('带回')));})()`, 9000);
+    const crawlerSnap = await cdp.eval(`(()=>{const a=__WASTELAND__,v=a.getUnlockedCompanions(),s=a.getState();
+      const def=v.companions.find(c=>c.id==='scrap_crawler');
+      return {loot:s.companions.lastCrawlerLoot,name:def.name,texts:window.__v5TownDebug().loot.texts.map(t=>t.text)};})()`);
+    check('v6.1 履带拾荒机定时回收：画布飘字「名称带回 +N 废料」的 N 严格等于引擎 lastCrawlerLoot.amount',
+      crawlerOk && crawlerSnap.loot && crawlerSnap.texts.includes(`${crawlerSnap.name}带回 +${crawlerSnap.loot.amount} 废料`),
+      JSON.stringify({ loot: crawlerSnap.loot, texts: crawlerSnap.texts }));
+
     // 17) prefers-reduced-motion 降级为静止晴霾
     await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });

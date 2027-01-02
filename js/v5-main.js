@@ -13,8 +13,8 @@ import { GOALS } from './config/goals.js';
 import { BUILDING_MAP, PHASE2_SCRAPYARD_LEVEL } from './config/buildings.js';
 import { RESOURCES } from './config/resources.js';
 import { createTownSim, getTownSimDebug, getLootDebug } from './engine/town-sim.js';
-import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, triggerTownUltFx, setTownDefenseFocus, BUILDING_SITES, pushLootCrate, spawnLootCrateForTest, openLootCrateForTest, clearLootCratesForTest, setLootAutoCarryDelayForTest, getLootAutoCarryDelayForTest, ageLootCrateForTest, placeLootCrateForTest, getWeatherDebug, setWeatherMode, cycleWeatherMode, setWeatherKindForTest } from './ui/town-canvas.js';
-import { initV5UI, renderPlaque, openDrawer, closeDrawer, openBuildingBubble, closeBubble, getOpenDrawer, setMode, setTransparent, positionBubble, syncBuildingLabels, syncDefenseSkillBar, setHoveredBuilding, setLabelsVisible, getLabelsVisible, setHoveredVillager, clickVillager, anchorVillager, endVillagerPin, setZoomScale, getZoomScale, setWatchMode, getWatchMode, setAutoClock, setAutoClockHourForTest, getAutoClockState } from './ui/v5-ui.js';
+import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, triggerTownUltFx, setTownDefenseFocus, BUILDING_SITES, pushLootCrate, spawnLootCrateForTest, openLootCrateForTest, clearLootCratesForTest, setLootAutoCarryDelayForTest, getLootAutoCarryDelayForTest, ageLootCrateForTest, placeLootCrateForTest, getWeatherDebug, setWeatherMode, cycleWeatherMode, setWeatherKindForTest, pushTownText, pushTownSparks, triggerCompanionJoyForTest } from './ui/town-canvas.js';
+import { initV5UI, renderPlaque, openDrawer, closeDrawer, openBuildingBubble, closeBubble, getOpenDrawer, setMode, setTransparent, positionBubble, syncBuildingLabels, syncDefenseSkillBar, setHoveredBuilding, setLabelsVisible, getLabelsVisible, setHoveredVillager, clickVillager, anchorVillager, endVillagerPin, setZoomScale, getZoomScale, setWatchMode, getWatchMode, setAutoClock, setAutoClockHourForTest, getAutoClockState, syncCompanionPill } from './ui/v5-ui.js';
 import { getGoalView, canClaimGoal, GOAL_STATUS } from './ui/goal-state.js';
 import { initModals, showOfflineReport, showInbox, showSettings, showGuide, closeModal } from './ui/modals.js';
 import { initAudio, setSoundEnabled, resumeAudio, suspendAudio, sfx } from './ui/audio.js';
@@ -37,7 +37,33 @@ function toast(msg, cls = '') { const el = document.createElement('div'); el.cla
 function saveNow() { if (!state || !storage) return false; try { state.lastTick = Date.now(); return saveGame(state, storage, Date.now()); } catch { return false; } }
 function settleOffline(sec) { if (!(sec > 1)) return null; return simulateOffline(state, Math.min(sec, 30 * 24 * 3600)); }
 function scheduleReminders() { const bridge = window.AndroidBridge; if (!bridge?.schedule || !state) return; try { const chk = checkPrestige(state); bridge.schedule(1, chk.eligible ? '☄️ 大迁徙就绪' : '', chk.eligible ? `方舟已备好火种，可获得 ${calcDustGain(state)} 枚辐尘核心` : '', chk.eligible ? 5 : 0); bridge.schedule(2, state.events.inbox.length ? '📻 无线电有新电报' : '', state.events.inbox.length ? `收件箱有 ${state.events.inbox.length} 条未读电报` : '', state.events.inbox.length ? 10 : 0); bridge.schedule(3, '🌙 离线补给站', `离线上限 ${getMods(state).offlineCapHours} 小时`, 3600); } catch { /* bridge 不影响游戏 */ } }
-function refresh() { syncLootCrates(); renderPlaque(); positionBubble(); }
+function refresh() { syncLootCrates(); syncCompanionFx(); renderPlaque(); positionBubble(); }
+
+/* ───────── v6.1 伴侣表现层：只读引擎视图 → 画布 / 状态胶囊 ─────────
+   互动、回收飘字都只调用一次对应引擎 API，UI 侧绝不自行加资源或物品。 */
+const companionWatch = { lootAt: null, ready: false };
+function companionScreenPos(id) {
+  const c = (town?.getSim?.()?.companions || []).find(x => x.id === id);
+  return c ? { x: c.x, y: c.footY } : null;
+}
+/** 启动时对齐一次「已发生的回收」，避免读档后为旧记录补飘字。 */
+function initCompanionWatch() {
+  companionWatch.lootAt = state?.companions?.lastCrawlerLoot?.at ?? null;
+  companionWatch.ready = true;
+}
+function syncCompanionFx() {
+  if (!state || !town || !companionWatch.ready) return;
+  const view = getUnlockedCompanions(state);
+  syncCompanionPill(view);
+  const loot = state.companions?.lastCrawlerLoot;
+  if (!loot) return;
+  if (loot.at === companionWatch.lootAt) return;
+  companionWatch.lootAt = loot.at;
+  const def = view.companions.find(c => c.id === 'scrap_crawler');
+  if (!def) return;
+  const pos = companionScreenPos('scrap_crawler');
+  pushTownText(`${def.name}带回 +${loot.amount} 废料`, { x: pos?.x ?? 0, y: (pos?.y ?? 180) - 24, color: '#f0c45c' });
+}
 
 /* ───────── v6.0 真实掉落 → 防线军需箱（零通胀 / 零假库存） ─────────
    只监听引擎已经真实发放的掉落：state.runStats.itemsFound 每 +1 代表引擎发放了 1 件装备，
@@ -164,6 +190,28 @@ function action(name, payload = {}) {
     case 'closeDrawer': closeDrawer(); r = { ok: true }; break;
     case 'panDefense': setTownDefenseFocus(); r = { ok: true }; break;
     case 'focusBuilding': { const b = BUILDING_SITES[payload.id]; if (b) town.panTo(b.x - 180); openBuildingBubble(payload.id); r = { ok: true }; break; }
+    case 'petCompanion': {
+      // 文案 100% 取自引擎视图：名称来自 getUnlockedCompanions，冷却秒数来自同一视图的 cooldownSec
+      const view = getUnlockedCompanions(state);
+      const def = view.companions.find(c => c.id === payload.id);
+      const cdBefore = def ? Math.ceil(def.cooldownSec || 0) : 0;
+      r = petCompanion(state, payload.id);
+      const pos = companionScreenPos(payload.id);
+      const tx = pos?.x ?? 0;
+      const ty = (pos?.y ?? 176) - 24;
+      if (r.ok) {
+        const pct = Math.round((getCompanionBuffMult(state) - 1) * 100);
+        pushTownText(`${def.name}鼓舞 · 基础产出 +${pct}% (${r.buffSec}s)`, { x: tx, y: ty, color: '#f0c45c' });
+        pushTownSparks(tx, (pos?.y ?? 176) - 10, '#f0c45c', 8);
+        triggerCompanionJoyForTest(payload.id);
+        sfx('good');
+      } else if (def) {
+        pushTownText(`${def.name}休息中 (${cdBefore}s)`, { x: tx, y: ty, color: '#c3ccd6' });
+      } else {
+        toast(r.reason, 'bad');
+      }
+      break;
+    }
     default: r = { ok: false, reason: '未知操作' };
   }
   refresh(); return r;
@@ -201,10 +249,15 @@ function boot() {
     getState: () => state, createSim: () => createTownSim(state), getHorde: () => getHordeView(state),
     getSimDebug: getTownSimDebug, onSelect: id => openBuildingBubble(id), onHover: id => setHoveredBuilding(id), onTransform: () => { syncBuildingLabels(); syncDefenseSkillBar(); positionBubble(); }, onTapZombie: () => action('tapZombie'), onClaimAirdrop: () => action('claimAirdrop'),
     onVillagerHover: info => setHoveredVillager(info), onVillagerClick: info => clickVillager(info), onVillagerAnchor: info => anchorVillager(info), onVillagerPinEnd: () => endVillagerPin(),
+    // v6.1 伴侣：画布只上报命中，宿主唯一一次调用 petCompanion
+    getCompanions: () => getUnlockedCompanions(state),
+    onCompanionClick: info => action('petCompanion', { id: info.id }),
+    onCompanionHover: () => {},
   });
   initV5UI({ getState: () => state, action, toast, getHorde: () => getHordeView(state), getHeroics: () => getHeroicsView(state), getMods: () => getMods(state), pan: where => town.panTo(where === 'defense' ? 1110 : where === 'farm' ? 0 : 330), canvasDebug: () => getTownDebug(), refreshCanvas: () => { positionBubble(); syncBuildingLabels(); } });
   initAudio(state.settings.sound);
   booted = true;
+  initCompanionWatch();
   const elapsed = loadResult.loaded && loadResult.savedLastTick ? Math.floor((Date.now() - loadResult.savedLastTick) / 1000) : 0;
   if (elapsed > 5) { if (elapsed >= 60) { const rep = settleOffline(elapsed); if (rep) setTimeout(() => showOfflineReport(rep, saveNow), 120); } else advanceState(state, Math.min(elapsed, 600)); }
   refresh(); if (loadResult.migrated) toast('检测到旧版存档，已保留全部进度', 'gold');

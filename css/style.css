@@ -306,8 +306,28 @@ body.horde-active .town-nav { visibility: hidden; }
 /* v5.8：血月进行中把防线百分比并入同一条状态条（伪元素不进 textContent） */
 .moon-pill[data-tone="active"]::after { content: attr(data-defense); }
 
-/* ── v5.7 电力为 0 轻提示 ── */
-.power-tip {
+/* ── v6.1 伴侣鼓舞极简状态胶囊：贴在营地公路下沿的地面区，不挡营地、不抢「目标」焦点 ── */
+.companion-buff-pill {
+  position: absolute;
+  z-index: 5;
+  left: 14px;
+  bottom: 62px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: #ffe3a8;
+  background: rgba(15, 19, 24, 0.9);
+  border: 1px solid rgba(224, 159, 62, 0.55);
+  border-radius: 5px;
+  pointer-events: none;
+  user-select: none;
+}
+.companion-buff-pill[hidden] { display: none; }
+body.watch-mode .companion-buff-pill { opacity: 0; }
+
+/* ── v5.7 电力为 0 轻提示 ── */.power-tip {
   position: absolute;
   z-index: 12;
   left: 50%;

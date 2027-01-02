@@ -42,6 +42,12 @@ import {
   getLootAutoCarryDelay,
   WAREHOUSE_DROP_X,
   WAREHOUSE_DROP_Y,
+  COMPANION_VISUAL_IDS,
+  COMPANION_BODY,
+  syncCompanions,
+  triggerCompanionJoy,
+  getCompanionDebug,
+  DRONE_SHADOW_Y,
 } from '../engine/town-sim.js';
 import { getBuildingUnlockState, getAllUnlockStates } from './unlock-state.js';
 
@@ -1596,6 +1602,147 @@ export function renderVillagerSprite(ctx, zoom, x, footY, o) {
   return villager(P, ctx, { zoom, dpr: 1, offset: 0 }, x, footY, o);
 }
 
+/* ───────── v6.1 三阶废土伴侣精灵（硬朗末世像素画风，绝不萌系粉嫩） ───────── */
+function drawDog(P, ctx, s, e, hovered = false) {
+  const by = Math.round(e.y);
+  const X0 = Math.round(e.x) - 11;
+  const Y0 = by - 13;
+  const d = e.dir < 0 ? -1 : 1;
+  const m = (x, w) => (d > 0 ? x : 22 - x - w);
+  const R = (x, y, w, h, c) => P(X0 + m(x, w), Y0 + y, w, h, c);
+  const rb = (x, y, w, h, c, o = LINE) => { R(x - 1, y - 1, w + 2, h + 2, o); R(x, y, w, h, c); };
+  const joy = e.joyT > 0;
+  const wag = joy ? (Math.floor(e.animT * 12) % 2) : 0;
+  const stride = e.moving ? (Math.floor(e.phase || 0) % 2) : 0;
+
+  drawShadow(ctx, e.x, by, 10.5, 2.6, s);
+  if (hovered) {
+    P(X0 - 1, Y0 - 2, 24, 1, '#fff6cc');
+    P(X0 - 1, by, 24, 1, '#fff6cc');
+    P(X0 - 1, Y0 - 2, 1, 16, '#fff6cc');
+    P(X0 + 22, Y0 - 2, 1, 16, '#fff6cc');
+  }
+
+  // 尾巴：静止时斜垂；互动成功时左右摇（脚底始终贴地，零浮空）
+  R(1 + wag, 4 - wag, 3, 2, '#3a312b');
+  R(0 + wag, 5 - wag, 2, 2, '#2e2622');
+  // 四条腿（交替迈步，脚掌严格落在 footY）
+  R(4, 9 + (stride ? 0 : 1), 2, 4 - (stride ? 0 : 1), '#3a312b');
+  R(7, 9 + (stride ? 1 : 0), 2, 4 - (stride ? 1 : 0), '#3a312b');
+  R(13, 9 + (stride ? 1 : 0), 2, 4 - (stride ? 1 : 0), '#3a312b');
+  R(15, 9 + (stride ? 0 : 1), 2, 4 - (stride ? 0 : 1), '#3a312b');
+  for (const fx of [4, 7, 13, 15]) R(fx, 12, 2, 1, '#1a1614');
+  // 躯干（深棕铁灰皮毛）
+  rb(4, 4, 12, 5, '#4a3f36');
+  R(5, 5, 10, 1, '#5d5146');
+  // 头 + 立耳 + 吻部
+  rb(14, 1, 7, 6, '#4a3f36');
+  R(19, 3, 3, 3, '#3a312b');
+  R(21, 3, 1, 1, '#141210');
+  R(17, 2, 1, 1, '#e0a03e');
+  R(15, 0, 2, 1, '#3a312b');
+  R(18, 0, 2, 1, '#3a312b');
+  // 锈红战术项圈 + 护胸
+  R(13, 4, 6, 2, '#8c3b26');
+  R(14, 4, 4, 1, '#b0492f');
+  R(12, 6, 4, 3, '#6b3a2a');
+  R(13, 7, 2, 1, '#8c3b26');
+}
+
+function drawCrawler(P, ctx, s, e, hovered = false) {
+  const by = Math.round(e.y);
+  const X0 = Math.round(e.x) - 13;
+  const Y0 = by - 15;
+  const d = e.dir < 0 ? -1 : 1;
+  const m = (x, w) => (d > 0 ? x : 26 - x - w);
+  const R = (x, y, w, h, c) => P(X0 + m(x, w), Y0 + y, w, h, c);
+  const rb = (x, y, w, h, c, o = LINE) => { R(x - 1, y - 1, w + 2, h + 2, o); R(x, y, w, h, c); };
+  const spin = e.moving ? Math.floor(e.animT * 6) % 4 : 0;
+  const lamp = (e.joyT > 0 ? Math.floor(e.animT * 9) : Math.floor(e.animT * 1.4)) % 2 === 0;
+
+  drawShadow(ctx, e.x, by, 13, 2.8, s);
+  if (hovered) {
+    P(X0 - 1, Y0 - 2, 28, 1, '#fff6cc');
+    P(X0 - 1, by, 28, 1, '#fff6cc');
+    P(X0 - 1, Y0 - 2, 1, 18, '#fff6cc');
+    P(X0 + 26, Y0 - 2, 1, 18, '#fff6cc');
+  }
+
+  // 履带（底部严格贴地）+ 4 帧轮辐
+  rb(1, 10, 24, 5, '#2a2e33');
+  R(2, 11, 22, 3, '#35393e');
+  for (const wx of [3, 10, 17]) {
+    R(wx, 11, 5, 3, '#1f2226');
+    if (spin === 0) R(wx + 2, 12, 1, 1, '#6f7780');
+    else if (spin === 1) R(wx + 3, 11, 1, 3, '#6f7780');
+    else if (spin === 2) R(wx + 2, 13, 1, 1, '#6f7780');
+    else R(wx + 1, 11, 1, 3, '#6f7780');
+  }
+  // 机身（橄榄灰 + 铁锈下沿 + 铆钉）
+  rb(3, 3, 18, 8, '#5a6048');
+  R(4, 4, 16, 2, '#727a5c');
+  R(4, 9, 16, 2, '#6b4733');
+  R(5, 6, 1, 1, '#2a2e33');
+  R(11, 6, 1, 1, '#2a2e33');
+  R(17, 6, 1, 1, '#2a2e33');
+  // 货斗
+  rb(4, 0, 10, 4, '#4a4f55');
+  R(5, 1, 8, 1, '#626970');
+  // 顶部微弱琥珀警示灯
+  R(17, 1, 3, 2, lamp ? '#ffb648' : '#7a5620');
+  // 前置小机械爪
+  R(21, 6, 3, 2, '#6f7780');
+  R(24, 5, 2, 1, '#99a1a8');
+  R(24, 8, 2, 1, '#99a1a8');
+}
+
+/**
+ * 战术巡逻无人机：暗钢四旋翼，机腹极淡冷白扫描锥，正下方路面单独绘制椭圆地面投影。
+ * topY 由渲染器按当前缩放计算，保证机体整体位于建筑铭牌带之下、路面之上。
+ */
+function drawDrone(P, ctx, s, e, topY, t, hovered = false) {
+  const X0 = Math.round(e.x) - 10;
+  const Y0 = Math.round(topY);
+  const z = s.zoom * s.dpr;
+  const gx = Math.round((e.x - s.offset) * z);
+  if (hovered) {
+    P(X0 - 1, Y0 - 1, 22, 1, '#fff6cc');
+    P(X0 - 1, Y0 + 8, 22, 1, '#fff6cc');
+    P(X0 - 1, Y0 - 1, 1, 10, '#fff6cc');
+    P(X0 + 20, Y0 - 1, 1, 10, '#fff6cc');
+  }
+  // 正下方路面的椭圆地面投影
+  ctx.fillStyle = 'rgba(7, 9, 12, 0.30)';
+  ctx.beginPath();
+  ctx.ellipse(gx, Math.round(DRONE_SHADOW_Y * z), Math.max(2, Math.round(8 * z)), Math.max(1, Math.round(2.2 * z)), 0, 0, Math.PI * 2);
+  ctx.fill();
+  // 机腹极淡冷白扫描锥（机腹 → 地面投影）
+  const y0 = Math.round((topY + 7) * z);
+  const y1 = Math.round(DRONE_SHADOW_Y * z);
+  const g = ctx.createLinearGradient(0, y0, 0, y1);
+  g.addColorStop(0, 'rgba(214, 240, 255, 0.13)');
+  g.addColorStop(1, 'rgba(214, 240, 255, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(gx - Math.round(2 * z), y0);
+  ctx.lineTo(gx + Math.round(2 * z), y0);
+  ctx.lineTo(gx + Math.round(9 * z), y1);
+  ctx.lineTo(gx - Math.round(9 * z), y1);
+  ctx.closePath();
+  ctx.fill();
+  // 旋翼（2 帧闪烁）
+  const spin = Math.floor(t * 22) % 2;
+  P(X0, Y0 + 1, 5, 1, spin ? '#9aa4ae' : '#6f7780');
+  P(X0 + 15, Y0 + 1, 5, 1, spin ? '#9aa4ae' : '#6f7780');
+  P(X0 + 2, Y0 + 2, 3, 1, '#2a2e33');
+  P(X0 + 15, Y0 + 2, 3, 1, '#2a2e33');
+  // 机身（暗钢）
+  P(X0 + 4, Y0 + 1, 12, 6, LINE);
+  P(X0 + 5, Y0 + 2, 10, 4, '#3a4048');
+  P(X0 + 6, Y0 + 3, 8, 1, '#4f5761');
+  P(X0 + 9, Y0 + 4, 2, 1, '#7fe6ff');
+}
+
 function truck(P, ctx, s, x, footY, dir, t, v) {
   const X = Math.round(x);
   const Y = Math.round(footY) - 13;
@@ -2232,6 +2379,44 @@ export function ageLootCrateForTest(id, sec) {
 }
 export { LOOT_AUTO_CARRY_DELAY };
 
+/* ───────── v6.1 通用飘字 / 火花入口（沿用军需箱那套「视口内夹取、绝不右缘截断」的绘制管线） ───────── */
+export function pushTownText(text, opts = {}) {
+  const s = api?.state;
+  if (!s || !text) return null;
+  if (s.lootTexts.length >= 6) s.lootTexts.shift();
+  const life = Number(opts.life) > 0 ? Number(opts.life) : 1.7;
+  const item = {
+    x: Number.isFinite(Number(opts.x)) ? Number(opts.x) : 0,
+    y: Number.isFinite(Number(opts.y)) ? Number(opts.y) : 150,
+    text: String(text),
+    color: opts.color || '#f0c45c',
+    life,
+    maxLife: life,
+  };
+  s.lootTexts.push(item);
+  return item;
+}
+export function pushTownSparks(x, y, color = '#f0c45c', n = 8) {
+  const s = api?.state;
+  if (!s) return 0;
+  for (let i = 0; i < n; i++) {
+    s.lootSparks.push({
+      x: x + (Math.random() - 0.5) * 10,
+      y: y - Math.random() * 6,
+      vx: (Math.random() - 0.5) * 50,
+      vy: -24 - Math.random() * 40,
+      life: 0.4 + Math.random() * 0.3,
+      color,
+    });
+  }
+  return n;
+}
+/** QA 确定性钩子：只播放伴侣互动微动画（不改任何数值）。 */
+export function triggerCompanionJoyForTest(id) {
+  if (!api?.state?.sim) return null;
+  return triggerCompanionJoy(api.state.sim, id);
+}
+
 let api = null;
 export function initTownCanvas(canvas, ctxObj) {
   const ctx = canvas.getContext('2d', { alpha: true });
@@ -2275,6 +2460,12 @@ export function initTownCanvas(canvas, ctxObj) {
     lootTexts: [],
     lootSparks: [],
     weather: createWeatherState(),
+    // v6.1 三阶废土伴侣（纯视觉）与巡逻无人机血月支援点射
+    lastCompanionDebug: [],
+    hoverCompanionId: null,
+    nextDroneShotAt: 0,
+    droneShots: 0,
+    reducedMotion: !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
   };
   api = { ...ctxObj, state };
   // 只读调试钩子（供自动化 QA 与截图验收精确断言）
@@ -2328,6 +2519,9 @@ export function initTownCanvas(canvas, ctxObj) {
       // v6.0 军需箱与天气自证数据（纯视觉，零数值引擎改动）
       loot: { ...getLootDebug(state.sim), maxCrates: LOOT_CRATE_MAX, hoverCrateId: state.hoverCrateId, texts: state.lootTexts.map(t => ({ text: t.text, color: t.color, life: +t.life.toFixed(2) })), textBoxes: (state.lastLootTextBoxes || []).map(b => ({ ...b })), rendered: (state.lastLootRendered || []).map(r => ({ ...r })) },
       weather: getWeatherDebug(),
+      // v6.1 三阶伴侣（屏幕空间包围盒 + 接地阴影自证数据，纯视觉）
+      companions: (state.lastCompanionDebug || []).map(c => ({ ...c })),
+      companionFx: { droneShots: state.droneShots || 0, hoverId: state.hoverCompanionId || null },
       fxCounts: {
         tracers: state.tracers.length,
         totalTracersSpawned: state.totalTracersSpawned,
@@ -2354,6 +2548,10 @@ export function initTownCanvas(canvas, ctxObj) {
     if (state.hoverVillagerId) {
       state.hoverVillagerId = null;
       api.onVillagerHover?.(null);
+    }
+    if (state.hoverCompanionId) {
+      state.hoverCompanionId = null;
+      api.onCompanionHover?.(null);
     }
   };
   new ResizeObserver(resize).observe(canvas);
@@ -2390,6 +2588,19 @@ export function initTownCanvas(canvas, ctxObj) {
         }
         return;
       }
+      // v6.1 伴侣悬停：手型光标 + 轻微高亮，不抢建筑悬停
+      const comp = findCompanionAt(p);
+      const compId = comp ? comp.id : null;
+      if (state.hoverCompanionId !== compId) {
+        state.hoverCompanionId = compId;
+        api.onCompanionHover?.(comp ? { ...comp } : null);
+      }
+      if (compId) {
+        canvas.style.cursor = 'pointer';
+        if (state.hovered) { state.hovered = null; api.onHover?.(null); }
+        return;
+      }
+      canvas.style.cursor = '';
       const hit = findBuildingAt(p);
       if (state.hovered !== hit) {
         state.hovered = hit;
@@ -2407,6 +2618,7 @@ export function initTownCanvas(canvas, ctxObj) {
   };
   const onLeave = () => {
     if (state.hoverCrateId) { state.hoverCrateId = null; canvas.style.cursor = ''; }
+    if (state.hoverCompanionId) { state.hoverCompanionId = null; canvas.style.cursor = ''; api.onCompanionHover?.(null); }
     if (state.hovered) {
       state.hovered = null;
       api.onHover?.(null);
@@ -2512,6 +2724,15 @@ function findCrateAt(p) {
   }
   return null;
 }
+// v6.1 伴侣命中：按渲染器上报的真实包围盒判定（地面伴侣含脚底下方 3px，无人机按机体包围盒）
+function findCompanionAt(p) {
+  const list = api?.state?.lastCompanionDebug || [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const b = list[i].hitBox;
+    if (b && p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1) return list[i];
+  }
+  return null;
+}
 function hitTest(e) {
   const s = api.state;
   const p = screenToWorld(s, e);
@@ -2530,6 +2751,9 @@ function hitTest(e) {
     api.onVillagerClick?.({ ...vv, greet, text: `${vv.name} · ${VILLAGER_ROLE_LABEL[vv.role] || '幸存者'} · 挥手回应` });
     return;
   }
+  // v6.1 伴侣点击：只把命中结果交给宿主，由宿主调用唯一一次 petCompanion
+  const comp = findCompanionAt(p);
+  if (comp) { api.onCompanionClick?.({ ...comp }); return; }
   const zs = (s.sim?.zombieActors || []).filter(a => a.state !== 'dying' && a.enterDelay <= 0);
   const z = zs.find(z => Math.hypot(z.x - p.x, z.y - 10 - p.y) < 19);
   if (z) { api.onTapZombie(); return; }
@@ -2682,6 +2906,17 @@ function draw(s, api) {
 
   /* 收集全部地面实体，严格按 footY 做 Painter's Algorithm 排序 */
   const actors = [];
+
+  // v6.1 伴侣：按引擎解锁视图同步显隐（只读视图，零数值改动）
+  syncCompanions(s.sim, api.getCompanions?.());
+  const companionActors = [];
+  for (const id of COMPANION_VISUAL_IDS) {
+    const e = s.sim.companions?.[id];
+    if (e && e.present) companionActors.push(e);
+  }
+  for (const e of companionActors) {
+    if (e.id !== 'patrol_drone') actors.push({ kind: 'companion', y: clampFootY(e.y), e });
+  }
 
   // 幸存者
   const placed = [];
@@ -2948,6 +3183,11 @@ function draw(s, api) {
       }
     } else if (a.kind === 'truck') {
       truck(P, ctx, s, a.tr.x, a.y, a.tr.dir, a.tr.animT, a.i);
+    } else if (a.kind === 'companion') {
+      const e = a.e;
+      const hovered = s.hoverCompanionId === e.id;
+      if (e.id === 'rust_dog') drawDog(P, ctx, s, e, hovered);
+      else drawCrawler(P, ctx, s, e, hovered);
     } else if (a.kind === 'crate') {
       const rb = drawLootCrate(P, ctx, s, a.c, s.hoverCrateId === a.c.id);
       if (rb) lootRendered.push(rb);
@@ -3026,6 +3266,73 @@ function draw(s, api) {
   s.lastZombiesDebug = zombiesDebug;
   s.lastVillagerDebug = villagerDebug;
   s.lastLootRendered = lootRendered;
+
+  /* v6.1 三阶伴侣：屏幕空间包围盒自证数据 + 巡逻无人机（机体位于建筑铭牌带之下、路面之上） */
+  {
+    // 建筑铭牌底边在屏幕空间的上界换算回世界坐标：铭牌排布统一受 maxLabelBottom = 152z − 24 约束
+    const labelFloorWorld = 152 - 24 / s.zoom;
+    const droneTop = Math.min(146, Math.max(134, labelFloorWorld + 3));
+    const compDebug = [];
+    const zc = s.zoom * s.dpr;
+    for (const e of companionActors) {
+      const body = COMPANION_BODY[e.id];
+      const drone = e.id === 'patrol_drone';
+      if (drone) e.altTop = droneTop;
+      const topY = drone ? droneTop : clampFootY(e.y) - body.h;
+      const footY = drone ? droneTop + body.h : clampFootY(e.y);
+      const hitBox = {
+        x0: e.x - body.w / 2 - 1,
+        x1: e.x + body.w / 2 + 1,
+        y0: topY - 2,
+        y1: drone ? footY + 2 : footY + 3,
+      };
+      compDebug.push({
+        id: e.id,
+        x: +e.x.toFixed(2),
+        footY: +footY.toFixed(2),
+        topY: +topY.toFixed(2),
+        groundY: drone ? DRONE_SHADOW_Y : +clampFootY(e.y).toFixed(2),
+        dir: e.dir,
+        moving: !!e.moving,
+        state: e.joyT > 0 ? 'joy' : (e.moving ? 'walk' : 'rest'),
+        renderW: body.w,
+        renderH: body.h,
+        hitBox,
+        // 画布 CSS 像素坐标系下的真实包围盒（QA 用它与 .b-label 的 DOM 包围盒做屏幕空间零交集判定）
+        screenBox: {
+          x0: +((hitBox.x0 - s.offset) * s.zoom).toFixed(2),
+          x1: +((hitBox.x1 - s.offset) * s.zoom).toFixed(2),
+          y0: +(hitBox.y0 * s.zoom).toFixed(2),
+          y1: +(hitBox.y1 * s.zoom).toFixed(2),
+        },
+        shadowPx: {
+          cx: Math.round((e.x - s.offset) * zc),
+          cy: Math.round((drone ? DRONE_SHADOW_Y : clampFootY(e.y)) * zc),
+          rx: Math.max(2, Math.round((drone ? 8 : (e.id === 'rust_dog' ? 10.5 : 13)) * zc)),
+          ry: Math.max(1, Math.round((drone ? 2.2 : (e.id === 'rust_dog' ? 2.6 : 2.8)) * zc)),
+        },
+        hovered: s.hoverCompanionId === e.id,
+        labelFloorWorld: +labelFloorWorld.toFixed(2),
+      });
+    }
+    s.lastCompanionDebug = compDebug;
+    // 无人机在全部地面角色之后绘制，保证机体不被任何地面角色遮住
+    for (const e of companionActors) {
+      if (e.id !== 'patrol_drone') continue;
+      drawDrone(P, ctx, s, e, e.altTop, s.reducedMotion ? 0 : t, s.hoverCompanionId === e.id);
+      // 血月期间偶发向右侧防线打细长青白辅助点射（呼应引擎 getPatrolDroneDpsMult 的 +5% 血月支援）
+      if (h?.active && t >= s.nextDroneShotAt) {
+        s.nextDroneShotAt = t + 1.1 + Math.random() * 1.6;
+        s.tracers.push({
+          x0: e.x + 8, y0: e.altTop + 4,
+          x1: BARRICADE_X + 40 + Math.random() * 60, y1: 150 + Math.random() * 30,
+          life: 0.14, maxLife: 0.14, color: '#bfefff', heavy: false,
+        });
+        s.totalTracersSpawned++;
+        s.droneShots = (s.droneShots || 0) + 1;
+      }
+    }
+  }
 
   /* v6.0 军需箱光柱（发光体，绘制在全部角色之后、飘字 / 伤害数字 / Boss 名牌之前，仍在铭牌与 HUD 之下） */
   for (const c of s.sim.lootCrates || []) {

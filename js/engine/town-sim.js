@@ -381,6 +381,7 @@ export function createTownSim(state) {
     lastJobKey: '',
   };
   initLoot(sim);
+  initCompanions(sim);
   syncPopulation(sim, state);
   return sim;
 }
@@ -793,6 +794,7 @@ export function tickTownSim(sim, dt, state) {
   sim.effects = sim.effects.filter(e => (e.life -= dt) > 0);
   sim.bubbles = sim.bubbles.filter(b => (b.life -= dt) > 0);
   tickLootCrates(sim, dt);
+  tickCompanionsSim(sim, dt);
   return sim;
 }
 
@@ -841,5 +843,136 @@ export function getTownSimDebug(sim) {
     vehicles: sim?.vehicles.map(v => ({ x: v.x, y: v.y, dir: v.dir })) || [],
     bubbles: (sim?.bubbles || []).length,
     loot: getLootDebug(sim),
+    companions: getCompanionDebug(sim),
   };
+}
+
+/* ───────── v6.1 三阶废土伴侣：纯视觉仿真 ─────────
+   与军需箱同一原则：一律不读写 state、不调用经济、不消耗 state.rngState（用独立 companionRng）。
+   地面伴侣脚底 100% 钳位在 WALKABLE_Y_MIN..WALKABLE_Y_MAX；无人机在「建筑铭牌带之下、路面之上」
+   巡航，其椭圆地面投影单独绘制在正下方路面。 */
+export const COMPANION_VISUAL_IDS = ['rust_dog', 'scrap_crawler', 'patrol_drone'];
+export const COMPANION_BODY = {
+  rust_dog: { w: 22, h: 13 },
+  scrap_crawler: { w: 26, h: 15 },
+  patrol_drone: { w: 20, h: 7 },
+};
+// 铁锈看门犬：油桶营火两侧的路面。footY ≥ 180 时犬身顶端 ≥ 167 > 营火包围盒下沿 154，绝不压火堆中心像素。
+export const DOG_WAYPOINTS = [{ x: 588, y: 182 }, { x: 472, y: 184 }, { x: 612, y: 186 }, { x: 440, y: 180 }];
+// 履带拾荒机：拆解场门前 + 营地公路（x 区间与看门犬活动区不重叠）。
+export const CRAWLER_WAYPOINTS = [{ x: 338, y: 182 }, { x: 414, y: 186 }, { x: 664, y: 184 }, { x: 788, y: 186 }];
+export const DOG_SPEED = 17;
+export const CRAWLER_SPEED = 11;
+export const DRONE_SPEED = 26;
+export const DRONE_X_MIN = 300;
+export const DRONE_X_MAX = 900;
+export const DRONE_SHADOW_Y = 178;
+export const COMPANION_JOY_SECONDS = 0.9;
+
+function initCompanions(sim) {
+  sim.companions = {};
+  sim.companionRng = rngOf(0x61c0de);
+}
+
+function createCompanionActor(sim, id) {
+  const wps = id === 'rust_dog' ? DOG_WAYPOINTS : CRAWLER_WAYPOINTS;
+  const idx = Math.floor(sim.companionRng() * wps.length) % wps.length;
+  const start = wps[idx];
+  const drone = id === 'patrol_drone';
+  return {
+    id,
+    present: true,
+    x: drone ? DRONE_X_MIN + sim.companionRng() * (DRONE_X_MAX - DRONE_X_MIN) : start.x,
+    y: drone ? DRONE_SHADOW_Y : clampFootY(start.y),
+    dir: sim.companionRng() > 0.5 ? 1 : -1,
+    wp: idx,
+    phase: 0,
+    animT: sim.companionRng() * 4,
+    restT: 0,
+    moving: false,
+    joyT: 0,
+    altTop: 0, // 由渲染器按当前缩放写入：铭牌带下沿之上、路面之上
+  };
+}
+
+/** 按引擎解锁视图同步伴侣显隐（只读视图，不改任何数值）。 */
+export function syncCompanions(sim, view) {
+  if (!sim) return sim;
+  if (!sim.companions) initCompanions(sim);
+  const wanted = new Set((view?.companions || []).map(c => c.id));
+  for (const id of COMPANION_VISUAL_IDS) {
+    let e = sim.companions[id];
+    if (!wanted.has(id)) { if (e) e.present = false; continue; }
+    if (!e) e = sim.companions[id] = createCompanionActor(sim, id);
+    e.present = true;
+  }
+  return sim;
+}
+
+export function tickCompanionsSim(sim, dt) {
+  if (!sim?.companions) return sim;
+  const d = Math.max(0, Math.min(0.2, dt || 0));
+  for (const id of COMPANION_VISUAL_IDS) {
+    const e = sim.companions[id];
+    if (!e || !e.present) continue;
+    e.animT += d;
+    if (e.joyT > 0) e.joyT = Math.max(0, e.joyT - d);
+    if (id === 'patrol_drone') {
+      e.x += e.dir * DRONE_SPEED * d;
+      if (e.x > DRONE_X_MAX) { e.x = DRONE_X_MAX; e.dir = -1; }
+      if (e.x < DRONE_X_MIN) { e.x = DRONE_X_MIN; e.dir = 1; }
+      e.moving = true;
+      continue;
+    }
+    const wps = id === 'rust_dog' ? DOG_WAYPOINTS : CRAWLER_WAYPOINTS;
+    if (e.restT > 0) {
+      e.restT -= d;
+      e.moving = false;
+      if (e.restT <= 0) e.wp = (e.wp + 1) % wps.length;
+      continue;
+    }
+    const wp = wps[e.wp] || wps[0];
+    const dx = wp.x - e.x;
+    const dy = wp.y - e.y;
+    const dist = Math.hypot(dx, dy);
+    const step = (id === 'rust_dog' ? DOG_SPEED : CRAWLER_SPEED) * d;
+    if (Math.abs(dx) > 0.2) e.dir = dx > 0 ? 1 : -1;
+    if (dist <= step) {
+      e.x = wp.x;
+      e.y = clampFootY(wp.y);
+      e.moving = false;
+      e.restT = 2 + sim.companionRng() * 3;
+    } else {
+      e.x += (dx / dist) * step;
+      e.y = clampFootY(e.y + (dy / dist) * step);
+      e.moving = true;
+      e.phase = ((e.phase || 0) + step * 0.35) % 4;
+    }
+  }
+  return sim;
+}
+
+/** 点击互动成功后的摇尾巴 / 警示灯快闪微动画（脚底不离地，零浮空）。 */
+export function triggerCompanionJoy(sim, id) {
+  const e = sim?.companions?.[id];
+  if (!e) return null;
+  e.joyT = COMPANION_JOY_SECONDS;
+  return e;
+}
+
+export function getCompanionDebug(sim) {
+  return COMPANION_VISUAL_IDS
+    .map(id => sim?.companions?.[id])
+    .filter(e => e && e.present)
+    .map(e => ({
+      id: e.id,
+      x: +e.x.toFixed(2),
+      footY: +e.y.toFixed(1),
+      altTop: +(+e.altTop || 0).toFixed(2),
+      dir: e.dir,
+      moving: !!e.moving,
+      state: e.joyT > 0 ? 'joy' : (e.moving ? 'walk' : 'rest'),
+      renderW: COMPANION_BODY[e.id].w,
+      renderH: COMPANION_BODY[e.id].h,
+    }));
 }

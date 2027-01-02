@@ -1164,8 +1164,36 @@ export function syncBuildingLabels() {
   }
 }
 
-/* ───────── v5.6 营地小人极简暗色名牌（悬停 / 点击挥手回应） ───────── */
-let villagerHoverInfo = null;
+/* ───────── v6.1 伴侣鼓舞极简状态胶囊（仅 buff 生效时出现，无 buff 彻底隐藏） ───────── */
+let companionPillEl = null;
+function companionPill() {
+  if (!companionPillEl) {
+    const el = document.createElement('span');
+    el.id = 'companion-buff-pill';
+    el.className = 'companion-buff-pill';
+    el.setAttribute('role', 'status');
+    el.hidden = true;
+    document.querySelector('.town-strip')?.append(el);
+    companionPillEl = el;
+  }
+  return companionPillEl;
+}
+/** 数值 100% 来自引擎视图：buffMult → 百分比、buffSec → 剩余秒数。 */
+export function syncCompanionPill(view) {
+  const el = companionPill();
+  if (!el) return;
+  const sec = Math.ceil(Number(view?.buffSec) || 0);
+  if (sec > 0) {
+    const pct = Math.round(((Number(view?.buffMult) || 1) - 1) * 100);
+    const text = `伴侣鼓舞 +${pct}% · ${sec}s`;
+    if (el.textContent !== text) el.textContent = text;
+    if (el.hidden) el.hidden = false;
+  } else if (!el.hidden) {
+    el.hidden = true;
+  }
+}
+
+/* ───────── v5.6 营地小人极简暗色名牌（悬停 / 点击挥手回应） ───────── */let villagerHoverInfo = null;
 let villagerPinInfo = null;
 let villagerGreet = '';
 let villagerTipKey = '';
