@@ -183,6 +183,174 @@ const ZOMBIE_STOP_OFFSET = {
   boss:    22,
 };
 
+/* ───────── v6.0 防线军需箱：把「引擎已经真实发放的掉落」具象化成地面光柱箱 ─────────
+   纯视觉仿真：spawnLootCrate / openLootCrate / tickLootCrates 一律不读写 state、不调用经济、
+   不消耗 state.rngState（用独立 lootRng）。箱子只是「已经发生的掉落」的演出载体，
+   开箱 / 自动扛回 / 静默合并回仓都不会发放任何物品或资源。 */
+export const LOOT_CRATE_MAX = 6;          // 同屏地面军需箱硬上限
+export const LOOT_X_MIN = 1168;           // 防线交火公路左界
+export const LOOT_X_MAX = 1340;           // 防线交火公路右界
+export const LOOT_AUTO_CARRY_DELAY = 11;  // 落地约 10–12 秒后自动指派搬运者
+export const LOOT_CARRIER_SPEED = 26;     // 搬运者步速（逻辑像素/秒）
+export const LOOT_CARRIER_SPAWN_X = 1112; // 搬运者从沙袋掩体后方出发
+export const WAREHOUSE_DROP_X = 518;      // 物资仓库门口
+export const WAREHOUSE_DROP_Y = 156;
+
+// 品质 → 光柱配色与高度（严格对应现有稀有度：普通 / 精良 / 稀有 / 史诗 / 传说）
+export const LOOT_BEAMS = [
+  { quality: 0, name: '普通', color: '#4ade80', height: 26, sparks: false },
+  { quality: 1, name: '精良', color: '#38bdf8', height: 40, sparks: false },
+  { quality: 2, name: '稀有', color: '#c084fc', height: 56, sparks: false },
+  { quality: 3, name: '史诗', color: '#f59e0b', height: 78, sparks: true },
+  { quality: 4, name: '传说', color: '#f59e0b', height: 92, sparks: true },
+];
+export const lootBeamOf = (q) => LOOT_BEAMS[Math.max(0, Math.min(LOOT_BEAMS.length - 1, Math.floor(Number(q) || 0)))];
+
+function initLoot(sim) {
+  sim.lootCrates = [];
+  sim.lootCarriers = [];
+  sim.lootEvents = [];
+  sim.lootRng = rngOf(0x60c0de);
+  sim.lootStats = { spawned: 0, opened: 0, autoCarried: 0, merged: 0, delivered: 0, doubleOpenBlocked: 0 };
+}
+
+/**
+ * 生成一个地面军需箱。同屏地面箱超过上限时，把最早的 1 个「静默合并回仓」
+ * （纯视觉移除：引擎侧物品早已入包，合并前后总量恒定，不会复制也不会丢失）。
+ */
+export function spawnLootCrate(sim, info = {}) {
+  if (!sim) return null;
+  if (!sim.lootCrates) initLoot(sim);
+  const ground = sim.lootCrates.filter(c => c.state === 'ground');
+  while (ground.length >= LOOT_CRATE_MAX) {
+    const oldest = ground.shift();
+    const idx = sim.lootCrates.indexOf(oldest);
+    if (idx >= 0) sim.lootCrates.splice(idx, 1);
+    dropCarrierOf(sim, oldest.id);
+    sim.lootStats.merged++;
+  }
+  const beam = lootBeamOf(info.quality);
+  const r = sim.lootRng;
+  const crate = {
+    id: `lc${sim.nextId++}`,
+    x: Math.round(LOOT_X_MIN + r() * (LOOT_X_MAX - LOOT_X_MIN)),
+    footY: clampFootY(ROAD_LANE_TOP + r() * (ROAD_LANE_BOT - ROAD_LANE_TOP)),
+    quality: beam.quality,
+    beam,
+    label: info.label || `${beam.name} · 军需箱已入库`,
+    itemId: info.itemId || '',
+    source: info.source || 'drop',
+    bornAt: sim.time,
+    state: 'ground',
+    settled: false,
+    carrierId: null,
+  };
+  sim.lootCrates.push(crate);
+  sim.lootStats.spawned++;
+  return crate;
+}
+
+function dropCarrierOf(sim, crateId) {
+  if (!sim.lootCarriers) return;
+  sim.lootCarriers = sim.lootCarriers.filter(k => k.crateId !== crateId);
+}
+
+/**
+ * 主动点击开箱。同一箱子只可能结算一次：结算后立刻从地面列表移除，
+ * 第二次点击（或与自动扛回同时触发）找不到该箱子，直接返回 null 并计入拦截计数。
+ */
+export function openLootCrate(sim, id) {
+  if (!sim?.lootCrates) return null;
+  const crate = sim.lootCrates.find(c => c.id === id);
+  if (!crate || crate.settled) { sim.lootStats.doubleOpenBlocked++; return null; }
+  if (crate.state !== 'ground' && crate.state !== 'carried') { sim.lootStats.doubleOpenBlocked++; return null; }
+  crate.settled = true;
+  crate.state = 'opened';
+  sim.lootCrates.splice(sim.lootCrates.indexOf(crate), 1);
+  dropCarrierOf(sim, crate.id);
+  sim.lootStats.opened++;
+  return crate;
+}
+
+function dispatchCarrier(sim, crate) {
+  const carrier = {
+    id: `lk${sim.nextId++}`,
+    crateId: crate.id,
+    x: LOOT_CARRIER_SPAWN_X,
+    y: clampFootY(crate.footY),
+    dir: 1,
+    state: 'toCrate',
+    phase: 0,
+    animT: 0,
+    moving: true,
+    quality: crate.quality,
+  };
+  crate.carrierId = carrier.id;
+  sim.lootCarriers.push(carrier);
+  return carrier;
+}
+
+/** 推进军需箱与搬运者：超时自动指派 → 走到箱子 → 扛起 → 走回物资仓库放下（触发入库闪光事件）。 */
+export function tickLootCrates(sim, dt) {
+  if (!sim?.lootCrates) return sim;
+  if (!sim.lootCarriers) sim.lootCarriers = [];
+  const safeDt = Math.max(0, Math.min(0.2, dt || 0));
+
+  for (const crate of sim.lootCrates) {
+    if (crate.state !== 'ground' || crate.carrierId) continue;
+    if (sim.time - crate.bornAt >= LOOT_AUTO_CARRY_DELAY) dispatchCarrier(sim, crate);
+  }
+
+  for (const k of sim.lootCarriers) {
+    const crate = sim.lootCrates.find(c => c.id === k.crateId);
+    if (!crate) continue;
+    k.animT += safeDt * 7;
+    const targetX = k.state === 'toCrate' ? crate.x : WAREHOUSE_DROP_X;
+    const targetY = k.state === 'toCrate' ? crate.footY : WAREHOUSE_DROP_Y;
+    const dx = targetX - k.x;
+    const dy = targetY - k.y;
+    const dist = Math.hypot(dx, dy);
+    if (Math.abs(dx) > 0.2) k.dir = dx > 0 ? 1 : -1;
+    const step = LOOT_CARRIER_SPEED * safeDt;
+    if (dist <= step) {
+      k.x = targetX;
+      k.y = clampFootY(targetY);
+      if (k.state === 'toCrate') {
+        crate.state = 'carried';
+        k.state = 'toWarehouse';
+      } else {
+        crate.settled = true;
+        sim.lootCrates.splice(sim.lootCrates.indexOf(crate), 1);
+        sim.lootStats.delivered++;
+        sim.lootStats.autoCarried++;
+        sim.lootEvents.push({ type: 'delivered', x: WAREHOUSE_DROP_X, y: WAREHOUSE_DROP_Y, quality: crate.quality });
+      }
+    } else {
+      k.x += (dx / dist) * step;
+      k.y = clampFootY(k.y + (dy / dist) * step);
+      k.phase = ((k.phase || 0) + step * 0.3) % 4;
+    }
+    k.moving = true;
+  }
+  sim.lootCarriers = sim.lootCarriers.filter(k => sim.lootCrates.some(c => c.id === k.crateId));
+  return sim;
+}
+
+export function getLootDebug(sim) {
+  const crates = sim?.lootCrates || [];
+  return {
+    ground: crates.filter(c => c.state === 'ground').length,
+    carried: crates.filter(c => c.state === 'carried').length,
+    carriers: (sim?.lootCarriers || []).length,
+    stats: { ...(sim?.lootStats || {}) },
+    crates: crates.map(c => ({
+      id: c.id, x: c.x, footY: c.footY, quality: c.quality, state: c.state,
+      label: c.label, age: +(sim.time - c.bornAt).toFixed(2), carrierId: c.carrierId,
+    })),
+    carrierList: (sim?.lootCarriers || []).map(k => ({ id: k.id, x: +k.x.toFixed(1), y: +k.y.toFixed(1), state: k.state, crateId: k.crateId })),
+  };
+}
+
 export function createTownSim(state) {
   const rng = rngOf(0x56f00d);
   const sim = {
@@ -201,6 +369,7 @@ export function createTownSim(state) {
     lastPopulation: -1,
     lastJobKey: '',
   };
+  initLoot(sim);
   syncPopulation(sim, state);
   return sim;
 }
@@ -612,6 +781,7 @@ export function tickTownSim(sim, dt, state) {
   }
   sim.effects = sim.effects.filter(e => (e.life -= dt) > 0);
   sim.bubbles = sim.bubbles.filter(b => (b.life -= dt) > 0);
+  tickLootCrates(sim, dt);
   return sim;
 }
 
@@ -659,5 +829,6 @@ export function getTownSimDebug(sim) {
     })),
     vehicles: sim?.vehicles.map(v => ({ x: v.x, y: v.y, dir: v.dir })) || [],
     bubbles: (sim?.bubbles || []).length,
+    loot: getLootDebug(sim),
   };
 }

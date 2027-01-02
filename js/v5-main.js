@@ -3,7 +3,7 @@ import { SAVE_KEY, createInitialState, cloneState, JOBS, getMaxSurvivors } from 
 import { buyBuilding, addJobCount, autoBalanceJobs, computeBalancedJobs, setJobCount, totalAssigned, idleSurvivors, recruitSurvivor, setCampMode, buyWonder, refineScrap, convertSupplyToChips, setConverterAuto, addResource, getMods, hasAuto, getPhase } from './engine/economy.js';
 import { tick, advanceState, researchTech, checkPrestige, calcDustGain, prestige, buyTalent, buyArkCore, setRadioProtocol } from './engine/game.js';
 import { selectZone, selectFloor, changeClass, syncSquad, ensureHp, tapZombie, claimAirdrop, tickAirdrop, spawnAirdrop, getAirdropView, setFocusEnemyIndex, getFocusEnemyIndex as currentFocusEnemyIndex } from './engine/combat.js';
-import { equipBest, equipItem, dismantleItem, itemName } from './engine/loot.js';
+import { equipBest, equipItem, dismantleItem, itemName, generateItem, grantItem } from './engine/loot.js';
 import { resolveEventChoice } from './engine/events.js';
 import { simulateOffline } from './engine/offline.js';
 import { loadGame, saveGame, createWebStorage } from './engine/save.js';
@@ -12,8 +12,8 @@ import { getHeroicsView, tickHeroics, fireUltimate, setHeroRage } from './engine
 import { GOALS } from './config/goals.js';
 import { BUILDING_MAP, PHASE2_SCRAPYARD_LEVEL } from './config/buildings.js';
 import { RESOURCES } from './config/resources.js';
-import { createTownSim, getTownSimDebug } from './engine/town-sim.js';
-import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, triggerTownUltFx, setTownDefenseFocus, BUILDING_SITES } from './ui/town-canvas.js';
+import { createTownSim, getTownSimDebug, getLootDebug } from './engine/town-sim.js';
+import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, triggerTownUltFx, setTownDefenseFocus, BUILDING_SITES, pushLootCrate, spawnLootCrateForTest, openLootCrateForTest, clearLootCratesForTest } from './ui/town-canvas.js';
 import { initV5UI, renderPlaque, openDrawer, closeDrawer, openBuildingBubble, closeBubble, getOpenDrawer, setMode, setTransparent, positionBubble, syncBuildingLabels, syncDefenseSkillBar, setHoveredBuilding, setLabelsVisible, getLabelsVisible, setHoveredVillager, clickVillager, anchorVillager, endVillagerPin, setZoomScale, getZoomScale, setWatchMode, getWatchMode } from './ui/v5-ui.js';
 import { getGoalView, canClaimGoal, GOAL_STATUS } from './ui/goal-state.js';
 import { initModals, showOfflineReport, showInbox, showSettings, showGuide, closeModal } from './ui/modals.js';
@@ -34,7 +34,43 @@ function toast(msg, cls = '') { const el = document.createElement('div'); el.cla
 function saveNow() { if (!state || !storage) return false; try { state.lastTick = Date.now(); return saveGame(state, storage, Date.now()); } catch { return false; } }
 function settleOffline(sec) { if (!(sec > 1)) return null; return simulateOffline(state, Math.min(sec, 30 * 24 * 3600)); }
 function scheduleReminders() { const bridge = window.AndroidBridge; if (!bridge?.schedule || !state) return; try { const chk = checkPrestige(state); bridge.schedule(1, chk.eligible ? '☄️ 大迁徙就绪' : '', chk.eligible ? `方舟已备好火种，可获得 ${calcDustGain(state)} 枚辐尘核心` : '', chk.eligible ? 5 : 0); bridge.schedule(2, state.events.inbox.length ? '📻 无线电有新电报' : '', state.events.inbox.length ? `收件箱有 ${state.events.inbox.length} 条未读电报` : '', state.events.inbox.length ? 10 : 0); bridge.schedule(3, '🌙 离线补给站', `离线上限 ${getMods(state).offlineCapHours} 小时`, 3600); } catch { /* bridge 不影响游戏 */ } }
-function refresh() { renderPlaque(); positionBubble(); }
+function refresh() { syncLootCrates(); renderPlaque(); positionBubble(); }
+
+/* ───────── v6.0 真实掉落 → 防线军需箱（零通胀 / 零假库存） ─────────
+   只监听引擎已经真实发放的掉落：state.runStats.itemsFound 每 +1 代表引擎发放了 1 件装备，
+   其中真正入包的会在 state.inventory 里出现新 id（用它真实的品质与名字），
+   被自动分解的（白 / 绿）不会入包 —— 这类只画一个「军需箱已入库 · 自动分解」补给箱，不编造物品名。
+   箱子本身不改 state.inventory、不改任何资源：开箱 / 自动扛回 / 静默合并回仓都是纯视觉结算。 */
+const lootWatch = { seen: new Set(), lastFound: 0, primed: false };
+function lootLabelFor(it) {
+  const star = it.quality >= 3 ? '★ ' : '';
+  return `${star}${itemName(it).replace('·', ' · ')}`;
+}
+function syncLootCrates() {
+  if (!state || !town) return;
+  const inv = state.inventory || [];
+  const found = state.runStats?.itemsFound || 0;
+  if (!lootWatch.primed) {
+    for (const it of inv) lootWatch.seen.add(it.id);
+    lootWatch.lastFound = found;
+    lootWatch.primed = true;
+    return;
+  }
+  const fresh = [];
+  for (const it of inv) {
+    if (lootWatch.seen.has(it.id)) continue;
+    lootWatch.seen.add(it.id);
+    fresh.push(it);
+  }
+  const delta = found - lootWatch.lastFound;
+  lootWatch.lastFound = found;
+  if (!(delta > 0) || delta > 40) return;
+  for (let i = 0; i < delta; i++) {
+    const it = fresh[i];
+    if (it) pushLootCrate({ quality: it.quality, itemId: it.id, label: lootLabelFor(it), source: 'drop' });
+    else pushLootCrate({ quality: 0, label: '军需箱已入库 · 自动分解', source: 'dismantled' });
+  }
+}
 function action(name, payload = {}) {
   let r = { ok: false };
   switch (name) {
@@ -181,7 +217,7 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); saveNow(); suspendAudio(); } else { resumeAudio(); lastFrame = nowPerf(); const away = hiddenAt ? (Date.now() - hiddenAt) / 1000 : 0; hiddenAt = 0; if (away > 5) { const rep = settleOffline(away); saveNow(); refresh(); if (rep) showOfflineReport(rep, saveNow); } } });
   window.addEventListener('beforeunload', saveNow); window.addEventListener('pagehide', saveNow); window.addEventListener('blur', saveNow);
   window.__WASTELAND__ = {
-    version: '5.8.0', storageKey: SAVE_KEY, getState: () => state, saveNow, refresh, action,
+    version: '6.0.0', storageKey: SAVE_KEY, getState: () => state, saveNow, refresh, action,
     openDrawer, closeDrawer, getOpenDrawer, setMode, setTransparent, setLabelsVisible, getLabelsVisible, selectBuilding: openBuildingBubble, closeBuildingBubble: closeBubble,
     setZoom: v => { setZoomScale(v); return getZoomScale(); }, getZoom: () => getZoomScale(),
     setWatch: v => { setWatchMode(v); return getWatchMode(); }, getWatch: () => getWatchMode(),
@@ -199,6 +235,17 @@ function boot() {
     grantResources: amounts => { for (const [k, v] of Object.entries(amounts)) if (k in state.resources) state.resources[k] += v; refresh(); return state.resources; },
     setPopulation: n => { state.survivors = Math.max(1, Math.min(getMaxSurvivors(state), n | 0)); state.jobs = { farmer: 0, water: 0, scavenger: 0, technician: 0 }; state.jobs.farmer = Math.ceil(state.survivors / 2); refresh(); return state.survivors; },
     getClock: () => ({ playSec: state.runStats.playSec, saveKey: SAVE_KEY }),
+    // v6.0 防线军需箱（只读自证 + QA 确定性演练钩子；演练钩子不改存档、不发放任何物品）
+    getLoot: () => getLootDebug(town.getSim()),
+    spawnLootCrateForTest: info => spawnLootCrateForTest(info || {}),
+    openLootCrateForTest: id => openLootCrateForTest(id),
+    clearLootCratesForTest: () => clearLootCratesForTest(),
+    grantRealDropForTest: quality => {
+      const it = generateItem(state, { quality: Math.max(0, Math.min(4, Math.floor(Number(quality) || 0))) });
+      const r = grantItem(state, it);
+      syncLootCrates();
+      return { id: it.id, quality: it.quality, name: itemName(it), kept: !!r.kept, dismantled: !!r.dismantled };
+    },
   };
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

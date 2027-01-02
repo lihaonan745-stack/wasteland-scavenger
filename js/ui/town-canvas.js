@@ -30,6 +30,13 @@ import {
   isVillagerWarming,
   VILLAGER_ROLE_LABEL,
   CAMPFIRE_X,
+  spawnLootCrate,
+  openLootCrate,
+  getLootDebug,
+  LOOT_BEAMS,
+  LOOT_CRATE_MAX,
+  WAREHOUSE_DROP_X,
+  WAREHOUSE_DROP_Y,
 } from '../engine/town-sim.js';
 import { getBuildingUnlockState, getAllUnlockStates } from './unlock-state.js';
 
@@ -1341,6 +1348,13 @@ const VLOOK = {
     pack: '#8f6a3c', pack2: '#b98f58',          // 皮革棕背包（与牛仔夹克明显区分）
     pants: '#2f2d2b', boot: '#1b1917',
   },
+  // v6.0 补给搬运者：琥珀反光背心，一眼与营地常驻小人区分
+  logistics: {
+    line: '#1f1a14', skin: '#c7a283', hair: '#2f2722',
+    top: '#5b5f4a', top2: '#73785e',
+    vest: '#e09f3e',
+    pants: '#2f2d2b', boot: '#1b1917',
+  },
 };
 
 const GREETINGS = {
@@ -1457,6 +1471,11 @@ function villager(P, ctx, s, cx, footY, o) {
     R(3 + ux, 8 + ub, 7, 2, look.scarf);     // 防尘围巾
     R(4 + ux, 4 + ub, 5, 2, look.goggles);   // 护目镜
     R(7 + ux, 12 + ub, 2, 2, look.badge);
+  } else if (o.role === 'logistics') {
+    R(3 + ux, 8 + ub, 2, 9, look.vest);     // 琥珀反光背心（补给搬运者）
+    R(8 + ux, 8 + ub, 2, 9, look.vest);
+    R(3 + ux, 13 + ub, 7, 1, look.vest);
+    R(4 + ux, 9 + ub, 5, 2, look.top2);
   } else {
     R(3 + ux, 8 + ub, 2, 9, look.jacket);    // 旧牛仔夹克（后片被背包压住，前片 3px 保持可辨）
     R(7 + ux, 8 + ub, 3, 9, look.jacket);
@@ -1876,6 +1895,275 @@ const villagerHitsFire = (tx, footY) =>
   tx + VILLAGER_HALF_W >= FIRE_BOX.x && tx - VILLAGER_HALF_W <= FIRE_BOX.x + FIRE_BOX.w &&
   footY >= FIRE_BOX.y && footY - VILLAGER_H - 1 <= FIRE_BOX.y + FIRE_BOX.h;
 
+/* ───────── v6.0 废土轻量天气（低打扰：粒子 alpha 恒 <= 0.28，绘制层在全部文字 / 铭牌 / HUD 之下） ─────────
+   - 4 种程序化天气：clear 晴霾（默认）/ dust 废土尘埃 / rain 废土细雨 / embers 血月余烬
+   - 自动模式每 15–25 分钟轻度自然轮换；血月期间强制 embers，血月结束后恢复
+   - prefers-reduced-motion: reduce → 恒为静止晴霾（零粒子、零位移）
+   - 粒子数量硬上限（dust 26 / rain 46 / embers 30）：每帧最多 ~50 次 fillRect/stroke，
+     在 1440×~390 的画布上对帧率影响可忽略，同时保证挂机一夜也不会堆出光污染
+   - 页面隐藏（document.hidden）时主循环整体停画，天气粒子随之冻结，不占后台 CPU */
+export const WEATHER_MAX_ALPHA = 0.28;
+export const WEATHER_KINDS = ['clear', 'dust', 'rain', 'embers'];
+export const WEATHER_MODE_ORDER = ['auto', 'rain', 'dust', 'off'];
+export const WEATHER_MODE_LABEL = {
+  auto: '废土天气：自动轮换（点击切换/关闭）',
+  rain: '废土天气：废土细雨（点击切换/关闭）',
+  dust: '废土天气：废土尘埃（点击切换/关闭）',
+  off: '废土天气：已关闭（点击恢复自动轮换）',
+};
+export const WEATHER_KIND_LABEL = { clear: '晴霾', dust: '废土尘埃', rain: '废土细雨', embers: '血月余烬' };
+const WEATHER_CAP = { clear: 0, dust: 26, rain: 46, embers: 30 };
+const WEATHER_ROTATE_MIN = 900;   // 15 分钟
+const WEATHER_ROTATE_MAX = 1500;  // 25 分钟
+const WEATHER_STORAGE_KEY = 'wasteland_v6_weather_mode';
+const WEATHER_AUTO_POOL = ['clear', 'dust', 'rain'];
+
+function weatherRand(w) {
+  let s = (w.seed = (w.seed + 0x6D2B79F5) >>> 0);
+  let t = s;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+function createWeatherState() {
+  let saved = 'auto';
+  try { const v = localStorage.getItem(WEATHER_STORAGE_KEY); if (WEATHER_MODE_ORDER.includes(v)) saved = v; } catch { /* 隐私模式下忽略 */ }
+  let reduced = false;
+  try { reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true; } catch { reduced = false; }
+  const w = { mode: saved, kind: 'clear', nextAt: 0, particles: [], reduced, seed: 0x5eed1234, lastKind: 'clear', forcedKind: null };
+  // 默认从晴霾起步：首次自动轮换发生在 15–25 分钟之后，绝不一进页面就下雨
+  w.nextAt = WEATHER_ROTATE_MIN + weatherRand(w) * (WEATHER_ROTATE_MAX - WEATHER_ROTATE_MIN);
+  return w;
+}
+
+function resolveWeatherKind(w, hordeActive, now) {
+  if (w.reduced) return 'clear';
+  if (w.mode === 'off') return 'clear';
+  if (hordeActive) return 'embers';
+  if (w.mode === 'rain' || w.mode === 'dust') return w.mode;
+  if (w.forcedKind) return w.forcedKind;
+  if (!(now >= w.nextAt)) return w.kind === 'embers' ? 'clear' : w.kind;
+  const pool = WEATHER_AUTO_POOL.filter(k => k !== w.kind);
+  w.kind = pool[Math.floor(weatherRand(w) * pool.length)] || 'clear';
+  w.nextAt = now + WEATHER_ROTATE_MIN + weatherRand(w) * (WEATHER_ROTATE_MAX - WEATHER_ROTATE_MIN);
+  return w.kind;
+}
+
+function seedWeatherParticles(w, kind, W, H) {
+  w.particles = [];
+  const n = WEATHER_CAP[kind] || 0;
+  for (let i = 0; i < n; i++) w.particles.push(makeWeatherParticle(w, kind, W, H, true));
+}
+
+function makeWeatherParticle(w, kind, W, H, initial) {
+  const r = () => weatherRand(w);
+  if (kind === 'rain') {
+    return {
+      x: r() * (W + 80), y: initial ? r() * H : -8 - r() * 40,
+      vx: -46 - r() * 22, vy: 190 + r() * 80, len: 7 + r() * 7, a: 0.16 + r() * 0.12, c: '176, 190, 204',
+    };
+  }
+  if (kind === 'embers') {
+    return {
+      x: r() * W, y: initial ? H - r() * H * 0.9 : H + 4,
+      vx: (r() - 0.5) * 10, vy: -(14 + r() * 18), s: r() < 0.35 ? 2 : 1, a: 0.16 + r() * 0.12, c: r() < 0.5 ? '240, 122, 60' : '214, 90, 79',
+    };
+  }
+  // dust：极细暗金微尘横向缓飘
+  return {
+    x: initial ? r() * W : -4, y: r() * H,
+    vx: 9 + r() * 13, vy: (r() - 0.5) * 3, s: 1, a: 0.14 + r() * 0.14, c: '196, 168, 108',
+  };
+}
+
+function tickWeather(w, kind, dt, W, H) {
+  if (kind === 'clear' || !W || !H) { w.particles = []; return; }
+  if (w.kind !== kind || w.particles.length !== (WEATHER_CAP[kind] || 0)) {
+    w.kind = kind;
+    seedWeatherParticles(w, kind, W, H);
+  }
+  const list = w.particles;
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    if (kind === 'rain' && (p.y > H + 12 || p.x < -20)) list[i] = makeWeatherParticle(w, kind, W, H, false);
+    else if (kind === 'embers' && (p.y < -6 || p.x < -8 || p.x > W + 8)) list[i] = makeWeatherParticle(w, kind, W, H, false);
+    else if (kind === 'dust' && p.x > W + 6) list[i] = makeWeatherParticle(w, kind, W, H, false);
+  }
+}
+
+function drawWeather(ctx, s, w) {
+  const kind = w.kind;
+  if (kind === 'clear' || !w.particles.length) return;
+  const W = s.canvas.width, H = s.canvas.height;
+  ctx.save();
+  if (kind === 'rain') {
+    ctx.lineWidth = Math.max(1, Math.round(s.dpr));
+    for (const p of w.particles) {
+      const a = Math.min(WEATHER_MAX_ALPHA, p.a);
+      ctx.strokeStyle = `rgba(${p.c}, ${a.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(p.x), Math.round(p.y));
+      ctx.lineTo(Math.round(p.x - p.len * 0.24), Math.round(p.y + p.len));
+      ctx.stroke();
+    }
+    // 路面零星像素水花（同样受 alpha 上限约束）
+    for (let i = 0; i < 6; i++) {
+      const ph = (s.time * 1.7 + i * 0.37) % 1;
+      const sx = Math.round(((i * 197 + Math.floor(s.time * 1.7 + i * 0.37) * 131) % Math.max(1, W)));
+      const sy = Math.round(H * (0.62 + ((i * 37) % 30) / 100));
+      ctx.fillStyle = `rgba(190, 204, 216, ${Math.min(WEATHER_MAX_ALPHA, 0.24 * (1 - ph)).toFixed(3)})`;
+      ctx.fillRect(sx, sy, 2, 1);
+    }
+  } else {
+    for (const p of w.particles) {
+      const a = Math.min(WEATHER_MAX_ALPHA, p.a);
+      ctx.fillStyle = `rgba(${p.c}, ${a.toFixed(3)})`;
+      ctx.fillRect(Math.round(p.x), Math.round(p.y), p.s || 1, p.s || 1);
+    }
+  }
+  ctx.restore();
+}
+
+export function setWeatherMode(mode, persist = true) {
+  if (!api?.state?.weather) return 'auto';
+  const w = api.state.weather;
+  const next = WEATHER_MODE_ORDER.includes(mode) ? mode : 'auto';
+  w.mode = next;
+  w.forcedKind = null;
+  w.nextAt = 0;
+  if (persist) { try { localStorage.setItem(WEATHER_STORAGE_KEY, next); } catch { /* 忽略 */ } }
+  return next;
+}
+export function cycleWeatherMode() {
+  if (!api?.state?.weather) return 'auto';
+  const cur = api.state.weather.mode;
+  const idx = WEATHER_MODE_ORDER.indexOf(cur);
+  return setWeatherMode(WEATHER_MODE_ORDER[(idx + 1) % WEATHER_MODE_ORDER.length]);
+}
+export function setWeatherKindForTest(kind) {
+  if (!api?.state?.weather) return null;
+  api.state.weather.forcedKind = WEATHER_KINDS.includes(kind) ? kind : null;
+  return api.state.weather.forcedKind;
+}
+export function getWeatherDebug() {
+  const w = api?.state?.weather;
+  if (!w) return { mode: 'auto', kind: 'clear', particles: 0, reduced: false, maxAlpha: WEATHER_MAX_ALPHA };
+  return {
+    mode: w.mode,
+    kind: w.kind,
+    particles: w.particles.length,
+    cap: WEATHER_CAP[w.kind] || 0,
+    reduced: !!w.reduced,
+    maxAlpha: WEATHER_MAX_ALPHA,
+    alphaMax: w.particles.reduce((m, p) => Math.max(m, p.a), 0),
+    label: WEATHER_MODE_LABEL[w.mode] || '',
+    kindLabel: WEATHER_KIND_LABEL[w.kind] || '',
+  };
+}
+
+/* ───────── v6.0 军需箱 / 光柱 / 搬运者绘制 ───────── */
+function drawLootBeam(ctx, s, crate, t) {
+  const z = s.zoom * s.dpr;
+  const beam = crate.beam;
+  const x = Math.round((crate.x - s.offset) * z);
+  const top = Math.round((crate.footY - 9) * z);
+  const h = Math.round(beam.height * z);
+  if (x < -40 || x > s.canvas.width + 40) return;
+  const w = Math.max(3, Math.round(7 * z));
+  const g = ctx.createLinearGradient(0, top, 0, top - h);
+  g.addColorStop(0, `${hexToRgba(beam.color, 0.5)}`);
+  g.addColorStop(0.55, `${hexToRgba(beam.color, 0.22)}`);
+  g.addColorStop(1, `${hexToRgba(beam.color, 0)}`);
+  ctx.fillStyle = g;
+  ctx.fillRect(x - Math.round(w / 2), top - h, w, h);
+  // 亮芯
+  ctx.fillStyle = hexToRgba('#ffffff', 0.34);
+  ctx.fillRect(x - Math.max(1, Math.round(w / 6)), top - Math.round(h * 0.72), Math.max(1, Math.round(w / 3)), Math.round(h * 0.72));
+  // 史诗 / 传说：顶部微粒上升
+  if (beam.sparks) {
+    for (let i = 0; i < 4; i++) {
+      const p = (t * 0.6 + i * 0.25) % 1;
+      ctx.fillStyle = hexToRgba(beam.color, Math.max(0, 0.55 * (1 - p)));
+      ctx.fillRect(x - Math.round(w / 2) + Math.round(((i * 5) % 7) - 3) * z, top - Math.round(h * (0.35 + p * 0.75)), Math.max(1, Math.round(z)), Math.max(1, Math.round(z)));
+    }
+  }
+}
+function hexToRgba(hex, a) {
+  const v = hex.replace('#', '');
+  const n = parseInt(v.length === 3 ? v.split('').map(c => c + c).join('') : v, 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
+function drawLootCrate(P, ctx, s, crate, hovered) {
+  const x = Math.round(crate.x) - 6;
+  const y = Math.round(crate.footY) - 9;
+  drawShadow(ctx, crate.x, crate.footY, 7.5, 2.6, s);
+  box(P, x, y, 12, 9, '#6b543a', LINE_RUST);
+  P(x + 1, y + 1, 10, 2, '#8f7250');
+  P(x + 5, y + 1, 2, 7, '#3d2f22');
+  // 品质色带（一眼可辨品质）
+  P(x + 1, y + 4, 10, 2, crate.beam.color);
+  if (hovered) {
+    P(x - 1, y - 1, 14, 1, '#fff6cc');
+    P(x - 1, y + 9, 14, 1, '#fff6cc');
+    P(x - 1, y - 1, 1, 11, '#fff6cc');
+    P(x + 12, y - 1, 1, 11, '#fff6cc');
+  }
+}
+function drawCarrierCrate(P, ctx, s, carrier, crate) {
+  // 扛在肩上的军需箱：带品质色标
+  const cx = Math.round(carrier.x) + (carrier.dir > 0 ? 2 : -2);
+  const y = Math.round(carrier.y) - 27;
+  const x = cx - 5;
+  box(P, x, y, 11, 8, '#6b543a', LINE_RUST);
+  P(x + 1, y + 1, 9, 1, '#8f7250');
+  P(x + 1, y + 4, 9, 2, crate ? crate.beam.color : '#e09f3e');
+}
+
+/** 结算一个军需箱（点击或测试触发）：绽放品质色火花 + 箱子上方 1 行飘字。零物品 / 零资源发放。 */
+export function settleLootCrate(s, id, how = 'click') {
+  const crate = openLootCrate(s.sim, id);
+  if (!crate) return null;
+  const color = crate.beam.color;
+  for (let i = 0; i < 10; i++) {
+    s.lootSparks.push({
+      x: crate.x + (Math.random() - 0.5) * 8,
+      y: crate.footY - 8 - Math.random() * 6,
+      vx: (Math.random() - 0.5) * 60,
+      vy: -30 - Math.random() * 50,
+      life: 0.45 + Math.random() * 0.3,
+      color,
+    });
+  }
+  if (s.lootTexts.length >= 4) s.lootTexts.shift();
+  s.lootTexts.push({ x: crate.x, y: crate.footY - 18, text: crate.label, color, life: 1.4, maxLife: 1.4, how });
+  return crate;
+}
+/** QA 确定性演练：直接生成一个纯视觉军需箱（不发放任何物品 / 资源，不影响存档）。 */
+export function spawnLootCrateForTest(info = {}) {
+  if (!api?.state) return null;
+  return spawnLootCrate(api.state.sim, info);
+}
+/** 真实掉落具象化入口：由 v5-main 的掉落监听调用，只生成视觉箱子，不改任何状态。 */
+export function pushLootCrate(info = {}) {
+  if (!api?.state) return null;
+  return spawnLootCrate(api.state.sim, info);
+}
+export function openLootCrateForTest(id) {
+  if (!api?.state) return null;
+  return settleLootCrate(api.state, id, 'test');
+}
+export function clearLootCratesForTest() {
+  if (!api?.state?.sim) return 0;
+  const n = api.state.sim.lootCrates.length;
+  api.state.sim.lootCrates = [];
+  api.state.sim.lootCarriers = [];
+  api.state.lootTexts = [];
+  return n;
+}
+
 let api = null;
 export function initTownCanvas(canvas, ctxObj) {
   const ctx = canvas.getContext('2d', { alpha: true });
@@ -1914,6 +2202,11 @@ export function initTownCanvas(canvas, ctxObj) {
     hoverVillagerId: null,
     pinnedVillagerId: null,
     tipTick: 0,
+    // v6.0 防线军需箱（纯视觉）与废土轻量天气
+    hoverCrateId: null,
+    lootTexts: [],
+    lootSparks: [],
+    weather: createWeatherState(),
   };
   api = { ...ctxObj, state };
   // 只读调试钩子（供自动化 QA 与截图验收精确断言）
@@ -1964,6 +2257,9 @@ export function initTownCanvas(canvas, ctxObj) {
         extraWireObstacles: getFortificationLevel(st) >= 2 ? 3 : 0,
       },
       searchlight: { ...(state.searchlight || { powered: isCampPowered(st), length: 0, spread: 0, alpha: 0, tier: 1 }), campPowered: isCampPowered(st) },
+      // v6.0 军需箱与天气自证数据（纯视觉，零数值引擎改动）
+      loot: { ...getLootDebug(state.sim), maxCrates: LOOT_CRATE_MAX, hoverCrateId: state.hoverCrateId, texts: state.lootTexts.map(t => ({ text: t.text, color: t.color, life: +t.life.toFixed(2) })) },
+      weather: getWeatherDebug(),
       fxCounts: {
         tracers: state.tracers.length,
         totalTracersSpawned: state.totalTracersSpawned,
@@ -2002,6 +2298,16 @@ export function initTownCanvas(canvas, ctxObj) {
   const onMove = e => {
     if (!state.dragging) {
       const p = screenToWorld(state, e);
+      // v6.0 军需箱悬停：手型光标 + 轻微高亮，且不抢建筑 / 小人悬停
+      const crate = findCrateAt(p);
+      const cid = crate ? crate.id : null;
+      if (state.hoverCrateId !== cid) state.hoverCrateId = cid;
+      canvas.style.cursor = cid ? 'pointer' : '';
+      if (cid) {
+        if (state.hovered) { state.hovered = null; api.onHover?.(null); }
+        if (state.hoverVillagerId) { state.hoverVillagerId = null; api.onVillagerHover?.(null); }
+        return;
+      }
       // v5.6 小人优先命中：不抢建筑悬停、不干扰拖拽
       const vv = findVillagerAt(p);
       const vid = vv ? vv.id : null;
@@ -2032,6 +2338,7 @@ export function initTownCanvas(canvas, ctxObj) {
     }
   };
   const onLeave = () => {
+    if (state.hoverCrateId) { state.hoverCrateId = null; canvas.style.cursor = ''; }
     if (state.hovered) {
       state.hovered = null;
       api.onHover?.(null);
@@ -2126,9 +2433,22 @@ function findVillagerAt(p) {
   }
   return null;
 }
+// v6.0 军需箱命中：地面箱按绘制包围盒判定（±9 宽、脚底上方 14px 到脚底下方 4px）
+function findCrateAt(p) {
+  const list = api?.state?.sim?.lootCrates || [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const c = list[i];
+    if (c.state !== 'ground' && c.state !== 'carried') continue;
+    if (Math.abs(p.x - c.x) <= 9 && p.y >= c.footY - 14 && p.y <= c.footY + 4) return c;
+  }
+  return null;
+}
 function hitTest(e) {
   const s = api.state;
   const p = screenToWorld(s, e);
+  // v6.0 军需箱优先：点击立刻开箱（同一箱子只结算一次，重复点击被 openLootCrate 拦截）
+  const crate = findCrateAt(p);
+  if (crate) { settleLootCrate(s, crate.id, 'click'); return; }
   // v5.6 小人精准命中优先：点击立刻触发约 0.8s 蹦跳挥手 + 名牌招呼语，绝不抢建筑/铭牌点击
   const vv = findVillagerAt(p);
   if (vv) {
@@ -2236,6 +2556,18 @@ function draw(s, api) {
   ctx.drawImage(s.staticLayer, -off, 0);
   const P = makeP(ctx, z, s.offset);
 
+  /* v6.0 废土轻量天气：绘制在静态地表之上、全部角色 / 文字 / HUD 之下，绝不糊字 */
+  {
+    const w = s.weather;
+    const kind = resolveWeatherKind(w, !!h?.active, t);
+    tickWeather(w, kind, s.lastDt || 0.016, s.canvas.width, s.canvas.height);
+    drawWeather(ctx, s, w);
+  }
+  /* v6.0 军需箱光柱：同样画在角色之下（箱子本体进入 Painter's Algorithm 排序） */
+  for (const c of s.sim.lootCrates || []) {
+    if (c.state === 'ground') drawLootBeam(ctx, s, c, t);
+  }
+
   /* 动态景物：仅在已建造状态下绘制作物、烟雾、焊花、油桶营火、雷达、信标灯 */
   const uAll = getAllUnlockStates(st);
   if (uAll.greenhouse?.state === 'built') crops(P, t);
@@ -2333,6 +2665,14 @@ function draw(s, api) {
     actors.push({ kind: 'squad', y: gy, x: gx, m, i });
   });
   s.lastGuardsDebug = guardsDebug;
+
+  // v6.0 军需箱与补给搬运者（按 footY 参与同一套 Painter's Algorithm 排序）
+  for (const c of s.sim.lootCrates || []) {
+    if (c.state === 'ground') actors.push({ kind: 'crate', y: clampFootY(c.footY), c });
+  }
+  for (const k of s.sim.lootCarriers || []) {
+    actors.push({ kind: 'carrier', y: clampFootY(k.y), k });
+  }
 
   // 丧尸（v5.4 纯视觉行军状态机：从右端可见公路缓缓步行逼近，严格钳位 x >= ZOMBIE_MIN_X = BARRICADE_X + 16）
   const visibleRightX = s.zoom > 0 ? s.offset + s.width / s.zoom : TOWN_WIDTH;
@@ -2540,6 +2880,16 @@ function draw(s, api) {
       }
     } else if (a.kind === 'truck') {
       truck(P, ctx, s, a.tr.x, a.y, a.tr.dir, a.tr.animT, a.i);
+    } else if (a.kind === 'crate') {
+      drawLootCrate(P, ctx, s, a.c, s.hoverCrateId === a.c.id);
+    } else if (a.kind === 'carrier') {
+      const k = a.k;
+      const crate = (s.sim.lootCrates || []).find(c => c.id === k.crateId);
+      villager(P, ctx, s, k.x, a.y, {
+        role: 'logistics', dir: k.dir, state: k.state === 'toWarehouse' ? 'haul' : 'walk',
+        moving: true, phase: k.phase, animT: k.animT, waveT: 0, warming: false,
+      });
+      if (k.state === 'toWarehouse') drawCarrierCrate(P, ctx, s, k, crate);
     } else if (a.kind === 'squad') {
       const o = { ...(SQUAD[a.m.cls] || SQUAD.ranger), dir: 1, frame: Math.floor(t * 2 + a.i) % 2 };
       person(P, ctx, s, a.x, a.y, o);
@@ -2748,6 +3098,10 @@ function draw(s, api) {
   }
 
   /* 特效与粒子 */
+  for (const ev of s.sim.lootEvents || []) {
+    if (ev.type === 'delivered') s.effects.push({ type: 'depositFlash', x: ev.x, y: ev.y, life: 0.5, maxLife: 0.5, quality: ev.quality });
+  }
+  s.sim.lootEvents = [];
   for (const e of s.effects) {
     if (e.type === 'spark') {
       e.x += e.vx * 0.016; e.y += e.vy * 0.016; e.vy += 120 * 0.016;
@@ -2812,9 +3166,48 @@ function draw(s, api) {
       const col = { ranger: '#78c6d6', tank: '#e09f3e', medic: '#6ba368', scavenger: '#d65a4f' }[e.cls] || '#ffffff';
       P(BARRICADE_X + 6, 152, 150 * p + 18, 3, col);
       P(BARRICADE_X + 6, 168, 130 * p + 14, 2, '#fff6cc');
+    } else if (e.type === 'depositFlash') {
+      // v6.0 军需箱送抵物资仓库的轻微入库闪光
+      const p = 1 - Math.max(0, e.life / (e.maxLife || 0.5));
+      const a = Math.max(0, (1 - p) * 0.5);
+      const r = Math.round(5 + p * 13);
+      P(e.x - r, e.y - r, r * 2, r * 2, `rgba(240, 200, 118, ${(a * 0.5).toFixed(2)})`);
+      P(e.x - 5, e.y - 17, 10, 2, `rgba(255, 232, 168, ${a.toFixed(2)})`);
     }
   }
   s.effects = s.effects.filter(e => (e.life -= 0.016) > 0);
+
+  /* v6.0 开箱品质色火花 + 简洁 1 行飘字（真实物品名 + 品质，绝不编造假数值） */
+  for (const sp of s.lootSparks) {
+    sp.x += sp.vx * 0.016;
+    sp.y += sp.vy * 0.016;
+    sp.vy += 150 * 0.016;
+    P(sp.x, sp.y, 2, 2, sp.color);
+    sp.life -= 0.016;
+  }
+  s.lootSparks = s.lootSparks.filter(sp => sp.life > 0);
+  if (s.lootTexts.length) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const lt of s.lootTexts) {
+      const p = 1 - Math.max(0, lt.life / lt.maxLife);
+      const a = p < 0.75 ? 1 : Math.max(0, (1 - p) / 0.25);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.font = `700 ${Math.max(9, Math.round(10.5 * z))}px "Microsoft YaHei","PingFang SC",sans-serif`;
+      const sx = Math.round((lt.x - s.offset) * z);
+      const sy = Math.round((lt.y - p * 14) * z);
+      ctx.lineWidth = Math.max(2, Math.round(2.2 * z));
+      ctx.strokeStyle = '#101418';
+      ctx.strokeText(lt.text, sx, sy);
+      ctx.fillStyle = lt.color;
+      ctx.fillText(lt.text, sx, sy);
+      ctx.restore();
+      lt.life -= 0.016;
+    }
+    s.lootTexts = s.lootTexts.filter(lt => lt.life > 0);
+    ctx.textBaseline = 'alphabetic';
+  }
 
   /* 清晰克制的伤害飘字（普通白字 / 暴击大号金红字） */
   if (s.dmgTexts.length) {
