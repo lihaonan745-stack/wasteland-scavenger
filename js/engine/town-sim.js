@@ -205,7 +205,7 @@ export const WAREHOUSE_DROP_Y = 156;
 
 // 品质 → 光柱配色与高度（严格对应现有稀有度：普通 / 精良 / 稀有 / 史诗 / 传说）
 export const LOOT_BEAMS = [
-  { quality: 0, name: '普通', color: '#4ade80', height: 26, sparks: false },
+  { quality: 0, name: '普通', color: '#4ade80', height: 30, sparks: false },
   { quality: 1, name: '精良', color: '#38bdf8', height: 40, sparks: false },
   { quality: 2, name: '稀有', color: '#c084fc', height: 56, sparks: false },
   { quality: 3, name: '史诗', color: '#f59e0b', height: 78, sparks: true },

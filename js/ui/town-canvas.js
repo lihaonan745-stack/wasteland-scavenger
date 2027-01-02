@@ -1919,7 +1919,10 @@ export const WEATHER_MODE_LABEL = {
   off: '废土天气：已关闭（点击恢复自动轮换）',
 };
 export const WEATHER_KIND_LABEL = { clear: '晴霾', dust: '废土尘埃', rain: '废土细雨', embers: '血月余烬' };
-const WEATHER_CAP = { clear: 0, dust: 26, rain: 46, embers: 40 };
+const WEATHER_CAP = { clear: 0, dust: 26, rain: 46, embers: 34 };
+// 余烬只铺在营地一侧（画布左侧 72%），右侧防线交火公路留空，避免盖住战斗小人与地面军需箱
+const EMBER_X_RATIO = 0.72;
+const EMBER_X_LIMIT = 0.76;
 const WEATHER_ROTATE_MIN = 900;   // 15 分钟
 const WEATHER_ROTATE_MAX = 1500;  // 25 分钟
 const WEATHER_STORAGE_KEY = 'wasteland_v6_weather_mode';
@@ -1973,8 +1976,8 @@ function makeWeatherParticle(w, kind, W, H, initial) {
   }
   if (kind === 'embers') {
     return {
-      x: r() * W, y: initial ? H - r() * H * 0.9 : H + 4,
-      vx: (r() - 0.5) * 10, vy: -(14 + r() * 18), s: r() < 0.25 ? 3 : (r() < 0.65 ? 2 : 1), a: 0.2 + r() * 0.08, c: r() < 0.5 ? '240, 122, 60' : '214, 90, 79',
+      x: r() * W * EMBER_X_RATIO, y: initial ? H - r() * H * 0.9 : H + 4,
+      vx: (r() - 0.5) * 8, vy: -(14 + r() * 18), s: r() < 0.3 ? 2 : 1, a: 0.15 + r() * 0.1, c: r() < 0.5 ? '240, 122, 60' : '214, 90, 79',
     };
   }
   // dust：极细暗金微尘横向缓飘
@@ -1997,7 +2000,7 @@ function tickWeather(w, kind, dt, W, H) {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     if (kind === 'rain' && (p.y > H + 12 || p.x < -20)) list[i] = makeWeatherParticle(w, kind, W, H, false);
-    else if (kind === 'embers' && (p.y < -6 || p.x < -8 || p.x > W + 8)) list[i] = makeWeatherParticle(w, kind, W, H, false);
+    else if (kind === 'embers' && (p.y < -6 || p.x < -8 || p.x > W * EMBER_X_LIMIT)) list[i] = makeWeatherParticle(w, kind, W, H, false);
     else if (kind === 'dust' && p.x > W + 6) list[i] = makeWeatherParticle(w, kind, W, H, false);
   }
 }
@@ -2082,14 +2085,18 @@ function drawLootBeam(ctx, s, crate, t) {
   if (x < -40 || x > s.canvas.width + 40) return;
   const w = Math.max(3, Math.round(7 * z));
   const g = ctx.createLinearGradient(0, top, 0, top - h);
-  g.addColorStop(0, `${hexToRgba(beam.color, 0.5)}`);
-  g.addColorStop(0.55, `${hexToRgba(beam.color, 0.22)}`);
+  g.addColorStop(0, `${hexToRgba(beam.color, 0.66)}`);
+  g.addColorStop(0.55, `${hexToRgba(beam.color, 0.34)}`);
   g.addColorStop(1, `${hexToRgba(beam.color, 0)}`);
   ctx.fillStyle = g;
   ctx.fillRect(x - Math.round(w / 2), top - h, w, h);
   // 亮芯
-  ctx.fillStyle = hexToRgba('#ffffff', 0.34);
+  ctx.fillStyle = hexToRgba('#ffffff', 0.42);
   ctx.fillRect(x - Math.max(1, Math.round(w / 6)), top - Math.round(h * 0.72), Math.max(1, Math.round(w / 3)), Math.round(h * 0.72));
+  // 光柱两侧 1px 实色边：低档（普通绿）静帧里也能一眼认出是一根光柱而不是地面反光
+  ctx.fillStyle = hexToRgba(beam.color, 0.55);
+  ctx.fillRect(x - Math.round(w / 2) - 1, top - Math.round(h * 0.6), 1, Math.round(h * 0.6));
+  ctx.fillRect(x + Math.round(w / 2), top - Math.round(h * 0.6), 1, Math.round(h * 0.6));
   // 史诗 / 传说：顶部微粒上升
   if (beam.sparks) {
     for (let i = 0; i < 4; i++) {
@@ -2114,6 +2121,11 @@ function drawLootCrate(P, ctx, s, crate, hovered) {
   P(x + 5, y + 1, 2, 7, '#3d2f22');
   // 品质色带（一眼可辨品质）
   P(x + 1, y + 4, 10, 2, crate.beam.color);
+  // 整圈品质色描边：1× 下 1 逻辑像素 ≈ 1.2 屏幕像素，静帧放大可辨
+  P(x - 1, y - 1, 14, 1, crate.beam.color);
+  P(x - 1, y + 9, 14, 1, crate.beam.color);
+  P(x - 1, y - 1, 1, 11, crate.beam.color);
+  P(x + 12, y - 1, 1, 11, crate.beam.color);
   if (hovered) {
     P(x - 1, y - 1, 14, 1, '#fff6cc');
     P(x - 1, y + 9, 14, 1, '#fff6cc');
@@ -2138,6 +2150,8 @@ function drawLootCrate(P, ctx, s, crate, hovered) {
       ry: Math.max(1, Math.round(2.6 * z)),
     },
     shadowDrawn: true,
+    // 光柱探针：QA 用它做「光柱颜色真的画出来了」的像素判（而非只看模拟态颜色表）
+    beamPx: { cx: Math.round((crate.x - s.offset) * z), y: Math.round((crate.footY - 9) * z) - Math.max(3, Math.round(4 * z)) },
   };
 }
 function drawCarrierCrate(P, ctx, s, carrier, crate) {
@@ -2145,17 +2159,16 @@ function drawCarrierCrate(P, ctx, s, carrier, crate) {
   // 品质色块加高到 3px 并加一圈品质色描边，静帧里也能一眼看出搬的是哪一档。
   const d = carrier.dir > 0 ? 1 : -1;
   const by = Math.round(carrier.y);
-  const x = Math.round(carrier.x) + (d > 0 ? 3 : -14);
-  const y = by - 17;
+  const x = Math.round(carrier.x) + (d > 0 ? 3 : -15);
+  const y = by - 18;
   const color = crate ? crate.beam.color : '#e09f3e';
-  box(P, x, y, 11, 8, '#6b543a', LINE_RUST);
-  P(x + 1, y + 1, 9, 1, '#8f7250');
-  P(x + 1, y + 3, 9, 3, color);
-  P(x + 1, y + 3, 9, 1, 'rgba(255, 255, 255, 0.35)');
-  P(x - 1, y - 1, 13, 1, color);
-  P(x - 1, y + 8, 13, 1, color);
-  P(x - 1, y - 1, 1, 10, color);
-  P(x + 11, y - 1, 1, 10, color);
+  // 整只箱子只画一个箱体 + 一条实心品质色带（不再叠加多层高光，避免被读成「一摞小箱」）
+  box(P, x, y, 12, 9, '#6b543a', LINE_RUST);
+  P(x + 1, y + 4, 10, 3, color);
+  P(x - 1, y - 1, 14, 1, color);
+  P(x - 1, y + 9, 14, 1, color);
+  P(x - 1, y - 1, 1, 11, color);
+  P(x + 12, y - 1, 1, 11, color);
 }
 
 /** 结算一个军需箱（点击或测试触发）：绽放品质色火花 + 箱子上方 1 行飘字。零物品 / 零资源发放。 */
@@ -2313,7 +2326,7 @@ export function initTownCanvas(canvas, ctxObj) {
       },
       searchlight: { ...(state.searchlight || { powered: isCampPowered(st), length: 0, spread: 0, alpha: 0, tier: 1 }), campPowered: isCampPowered(st) },
       // v6.0 军需箱与天气自证数据（纯视觉，零数值引擎改动）
-      loot: { ...getLootDebug(state.sim), maxCrates: LOOT_CRATE_MAX, hoverCrateId: state.hoverCrateId, texts: state.lootTexts.map(t => ({ text: t.text, color: t.color, life: +t.life.toFixed(2) })), rendered: (state.lastLootRendered || []).map(r => ({ ...r })) },
+      loot: { ...getLootDebug(state.sim), maxCrates: LOOT_CRATE_MAX, hoverCrateId: state.hoverCrateId, texts: state.lootTexts.map(t => ({ text: t.text, color: t.color, life: +t.life.toFixed(2) })), textBoxes: (state.lastLootTextBoxes || []).map(b => ({ ...b })), rendered: (state.lastLootRendered || []).map(r => ({ ...r })) },
       weather: getWeatherDebug(),
       fxCounts: {
         tracers: state.tracers.length,
@@ -2619,10 +2632,8 @@ function draw(s, api) {
     tickWeather(w, kind, s.lastDt || 0.016, s.canvas.width, s.canvas.height);
     drawWeather(ctx, s, w);
   }
-  /* v6.0 军需箱光柱：同样画在角色之下（箱子本体进入 Painter's Algorithm 排序） */
-  for (const c of s.sim.lootCrates || []) {
-    if (c.state === 'ground') drawLootBeam(ctx, s, c, t);
-  }
+  /* v6.0 军需箱光柱：箱子本体进入 Painter's Algorithm 排序；光柱本身作为发光体在角色之后绘制，
+     保证任何战斗小人都无法把光柱挡住（盲审曾因丧尸站在箱子前而读成「没有绿档光柱」）。 */
 
   /* 动态景物：仅在已建造状态下绘制作物、烟雾、焊花、油桶营火、雷达、信标灯 */
   const uAll = getAllUnlockStates(st);
@@ -3016,6 +3027,11 @@ function draw(s, api) {
   s.lastVillagerDebug = villagerDebug;
   s.lastLootRendered = lootRendered;
 
+  /* v6.0 军需箱光柱（发光体，绘制在全部角色之后、飘字 / 伤害数字 / Boss 名牌之前，仍在铭牌与 HUD 之下） */
+  for (const c of s.sim.lootCrates || []) {
+    if (c.state === 'ground') drawLootBeam(ctx, s, c, t);
+  }
+
   /* v5.6 返修：油桶与火苗在小人之上重绘，作为「火苗永不被任何小人遮住」的硬保证
      （站位已在屏幕空间排除火焰包围盒，正常情况下此处不会压到任何小人） */
   box(P, 526, BUILDING_BASE_Y - 8, 8, 9, '#4c4640', LINE);
@@ -3251,24 +3267,39 @@ function draw(s, api) {
   if (s.lootTexts.length) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    const boxes = [];
     for (const lt of s.lootTexts) {
       const p = 1 - Math.max(0, lt.life / lt.maxLife);
       const a = p < 0.75 ? 1 : Math.max(0, (1 - p) / 0.25);
       ctx.save();
       ctx.globalAlpha = a;
-      ctx.font = `700 ${Math.max(9, Math.round(10.5 * z))}px "Microsoft YaHei","PingFang SC",sans-serif`;
-      const sx = Math.round((lt.x - s.offset) * z);
-      const sy = Math.round((lt.y - p * 14) * z);
+      const fs = Math.max(9, Math.round(10.5 * z));
+      ctx.font = `700 ${fs}px "Microsoft YaHei","PingFang SC",sans-serif`;
+      // 视口内夹取：按实测文字宽度把整行夹在画布内（必要时改为向左侧展开），绝不出现右缘截断半个字
+      const tw = ctx.measureText(lt.text).width;
+      const pad = Math.max(4, Math.round(6 * z));
+      const half = tw / 2;
+      const halfH = fs / 2;
+      let sx = Math.round((lt.x - s.offset) * z);
+      let sy = Math.round((lt.y - p * 14) * z);
+      if (sx + half > s.canvas.width - pad) sx = Math.round(s.canvas.width - pad - half);
+      if (sx - half < pad) sx = Math.round(pad + half);
+      if (sy - halfH < pad) sy = Math.round(pad + halfH);
+      if (sy + halfH > s.canvas.height - pad) sy = Math.round(s.canvas.height - pad - halfH);
       ctx.lineWidth = Math.max(2, Math.round(2.2 * z));
       ctx.strokeStyle = '#101418';
       ctx.strokeText(lt.text, sx, sy);
       ctx.fillStyle = lt.color;
       ctx.fillText(lt.text, sx, sy);
       ctx.restore();
+      boxes.push({ text: lt.text, x0: +(sx - half).toFixed(1), x1: +(sx + half).toFixed(1), y0: +(sy - halfH).toFixed(1), y1: +(sy + halfH).toFixed(1), canvasW: s.canvas.width, canvasH: s.canvas.height });
       lt.life -= 0.016;
     }
+    s.lastLootTextBoxes = boxes;
     s.lootTexts = s.lootTexts.filter(lt => lt.life > 0);
     ctx.textBaseline = 'alphabetic';
+  } else if (s.lastLootTextBoxes && s.lastLootTextBoxes.length) {
+    s.lastLootTextBoxes = [];
   }
 
   /* 清晰克制的伤害飘字（普通白字 / 暴击大号金红字） */
