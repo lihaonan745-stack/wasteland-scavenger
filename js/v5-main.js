@@ -13,7 +13,7 @@ import { GOALS } from './config/goals.js';
 import { BUILDING_MAP, PHASE2_SCRAPYARD_LEVEL } from './config/buildings.js';
 import { RESOURCES } from './config/resources.js';
 import { createTownSim, getTownSimDebug, getLootDebug } from './engine/town-sim.js';
-import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, triggerTownUltFx, setTownDefenseFocus, BUILDING_SITES, pushLootCrate, spawnLootCrateForTest, openLootCrateForTest, clearLootCratesForTest, setLootAutoCarryDelayForTest, getLootAutoCarryDelayForTest, ageLootCrateForTest, getWeatherDebug, setWeatherMode, cycleWeatherMode, setWeatherKindForTest } from './ui/town-canvas.js';
+import { initTownCanvas, getTownDebug, addTownUpgrade, triggerTownHordeFx, triggerTownUltFx, setTownDefenseFocus, BUILDING_SITES, pushLootCrate, spawnLootCrateForTest, openLootCrateForTest, clearLootCratesForTest, setLootAutoCarryDelayForTest, getLootAutoCarryDelayForTest, ageLootCrateForTest, placeLootCrateForTest, getWeatherDebug, setWeatherMode, cycleWeatherMode, setWeatherKindForTest } from './ui/town-canvas.js';
 import { initV5UI, renderPlaque, openDrawer, closeDrawer, openBuildingBubble, closeBubble, getOpenDrawer, setMode, setTransparent, positionBubble, syncBuildingLabels, syncDefenseSkillBar, setHoveredBuilding, setLabelsVisible, getLabelsVisible, setHoveredVillager, clickVillager, anchorVillager, endVillagerPin, setZoomScale, getZoomScale, setWatchMode, getWatchMode, setAutoClock, setAutoClockHourForTest, getAutoClockState } from './ui/v5-ui.js';
 import { getGoalView, canClaimGoal, GOAL_STATUS } from './ui/goal-state.js';
 import { initModals, showOfflineReport, showInbox, showSettings, showGuide, closeModal } from './ui/modals.js';
@@ -247,6 +247,7 @@ function boot() {
     getLootAutoCarryDelay: () => getLootAutoCarryDelayForTest(),
     setSimPausedForTest: v => { simPausedForTest = !!v; return simPausedForTest; },
     ageLootCrateForTest: (id, sec) => ageLootCrateForTest(id, sec),
+    placeLootCrateForTest: (id, x, footY) => placeLootCrateForTest(id, x, footY),
     grantRealDropForTest: quality => {
       const it = generateItem(state, { quality: Math.max(0, Math.min(4, Math.floor(Number(quality) || 0))) });
       const r = grantItem(state, it);

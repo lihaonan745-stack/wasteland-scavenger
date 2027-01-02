@@ -187,6 +187,18 @@ body.drawer-open .title-sub { visibility: hidden; }
   white-space: nowrap;
   letter-spacing: 0.2px;
 }
+/* v6.0 返修：自动昼夜 / 天气两个按钮加可见短文字，盲审目视即可辨识（不再只是纯图标） */
+.mode-capsule .capsule-icon-text {
+  width: auto;
+  min-width: 34px;
+  padding: 0 7px 0 5px;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  letter-spacing: 0.2px;
+}
+.mode-capsule .capsule-lbl { line-height: 1; }
 .mode-capsule button[data-zoom="1.5"] { background: rgba(224, 159, 62, 0.18); color: var(--amber); }
 .mode-capsule button[data-watch="true"] { background: rgba(224, 159, 62, 0.18); color: var(--amber); }
 /* v6.0 自动昼夜：开启时琥珀高亮；手动档位下保持克制灰显 */
@@ -1293,8 +1305,11 @@ body.horde-active .sky-haze { background: radial-gradient(70% 90% at 72% 100%, r
   .town-title h1 { font-size: 15px; }
   .title-sub { font-size: 10px; }
   .mode-capsule { right: 10px; top: 10px; padding: 2px; gap: 1px; }
-  .mode-capsule button { width: 24px; height: 26px; }
-  .mode-capsule .capsule-text { min-width: 30px; padding: 0 5px; }
+  .mode-capsule button { width: 22px; height: 26px; }
+  .mode-capsule .capsule-text { min-width: 28px; padding: 0 4px; }
+  /* 窄屏：自动 / 天气按钮只留可见短文字（隐藏图标），保证顶栏不与左上标题相撞 */
+  .mode-capsule .capsule-icon-text { min-width: 26px; padding: 0 4px; font-size: 10px; }
+  .mode-capsule .capsule-icon-text .px-ic { display: none; }
   .mode-capsule .px-icon { width: 14px; height: 14px; }
   .bottom-ui { padding: 0 8px 10px; gap: 5px; }
   .sign-group { gap: 4px; }

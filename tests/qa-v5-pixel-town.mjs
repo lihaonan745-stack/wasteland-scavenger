@@ -2128,6 +2128,40 @@ async function main() {
       && JSON.stringify(econBefore) === JSON.stringify(econAfter),
       JSON.stringify({ ground: capDbg.ground, merged: capDbg.stats.merged, same: JSON.stringify(econBefore) === JSON.stringify(econAfter) }));
 
+    // 3b) 浮空自证（屏幕空间包围盒 + 像素差分）：全部地面军需箱的「渲染后」箱底 y 必须落在防线公路可走区带内，
+    //     且逐只都画出椭圆接地阴影（阴影中心像素比清空箱子时的同一像素更暗），浮空数 === 0
+    await cdp.eval(`(()=>{const a=__WASTELAND__;a.setWeatherKindForTest('clear');a.clearLootCratesForTest();})()`);
+    await sleep(420);
+    await cdp.eval(`(()=>{const c=document.querySelector('#town-canvas');window.__v60base=new Uint8ClampedArray(c.getContext('2d').getImageData(0,0,c.width,c.height).data);return c.width;})()`);
+    await cdp.eval(`(()=>{const a=__WASTELAND__;const ids=[];
+      for(let i=0;i<4;i++) ids.push(a.spawnLootCrateForTest({quality:i}).id);
+      // 确定性站位：4 只箱子横向拉开 >=35 世界像素，杜绝箱体 / 阴影互相覆盖导致像素判误读
+      const xs=[1180,1215,1250,1285];const ys=[172,182,172,182];
+      ids.forEach((id,i)=>a.placeLootCrateForTest(id,xs[i],ys[i]));})()`);
+    await sleep(420);
+    const floatExpr = `(()=>{
+      const c=document.querySelector('#town-canvas');
+      const ctx=c.getContext('2d');
+      const d=window.__v5TownDebug();
+      const cur=ctx.getImageData(0,0,c.width,c.height).data;
+      const base=window.__v60base;
+      const lumAt=(buf,x,y)=>{const px=Math.max(0,Math.min(c.width-1,Math.round(x))),py=Math.max(0,Math.min(c.height-1,Math.round(y)));const i=(py*c.width+px)*4;return 0.299*buf[i]+0.587*buf[i+1]+0.114*buf[i+2];};
+      const rows=(d.loot.rendered||[]).map(r=>{
+        const inside=lumAt(cur,r.shadowPx.cx,r.shadowPx.cy+1);
+        const before=lumAt(base,r.shadowPx.cx,r.shadowPx.cy+1);
+        return {id:r.id,quality:r.quality,bottomWorldY:r.bottomWorldY,bottomPx:r.bottomPx,shadowDrawn:r.shadowDrawn,
+          inside:+inside.toFixed(2),before:+before.toFixed(2),darker:inside<before-3};
+      });
+      const inBand=r=>r.bottomWorldY>=154&&r.bottomWorldY<=194;
+      const floating=rows.filter(r=>!(inBand(r)&&r.shadowDrawn&&r.darker)).length;
+      return {rows,floating,count:rows.length};
+    })()`;
+    const floatSnap = await cdp.eval(floatExpr);
+    check('v6.0 浮空自证（屏幕空间包围盒 + 像素差分）：全部地面军需箱的渲染后箱底 y 落在防线公路可走区带 [154,194] 内，且逐只都画出椭圆接地阴影（阴影中心像素比清空箱子时的同一像素更暗），浮空数 === 0',
+      floatSnap.count >= 1 && floatSnap.floating === 0,
+      JSON.stringify({ count: floatSnap.count, floating: floatSnap.floating, rows: floatSnap.rows.map(r => ({ id: r.id, bottomWorldY: r.bottomWorldY, inside: r.inside, before: r.before, darker: r.darker })) }));
+    await cdp.eval(`__WASTELAND__.setWeatherKindForTest(null)`);
+
     // 4) 悬停手型光标 + 点击开箱飘字 + 开箱前后经济快照零变化
     await cdp.eval(`(()=>{const a=__WASTELAND__;a.clearLootCratesForTest();a.setLootAutoCarryDelayForTest(99999);
       window.__v60crate = a.spawnLootCrateForTest({quality:4,label:'★ 传说 · QA 演练军需箱'});})()`);
@@ -2229,7 +2263,7 @@ async function main() {
       && wx.out[0].particles === 0
       && wx.out[1].particles > 0 && wx.out[1].particles <= 26
       && wx.out[2].particles > 0 && wx.out[2].particles <= 46
-      && wx.out[3].particles > 0 && wx.out[3].particles <= 30
+      && wx.out[3].particles > 0 && wx.out[3].particles <= 40 // 余烬上限按盲审要求从 30 提到 40（静帧可辨），其余档位上限不变
       && wx.out.every(o => o.alphaMax <= 0.28 && o.maxAlpha === 0.28)
       && wx.off.kind === 'clear' && wx.off.particles === 0,
       JSON.stringify(wx));
@@ -2242,6 +2276,33 @@ async function main() {
       wbtn.map(o => o.mode).join(',') === 'rain,dust,off,auto'
       && wbtn.every(o => o.title.includes('废土天气') && o.aria === o.title && o.title.includes('点击')),
       JSON.stringify(wbtn));
+
+    // 11b) 顶栏「自动」与天气按钮目视可辨识（不再只是纯图标）
+    const capBtn = await cdp.eval(`(()=>{
+      const info=el=>{
+        if(!el) return {exists:false};
+        const r=el.getBoundingClientRect();
+        el.focus();
+        const focused=document.activeElement===el;
+        el.blur();
+        return {exists:true, tag:el.tagName, disabled:!!el.disabled, focused,
+          title:el.title||'', aria:el.getAttribute('aria-label')||'',
+          text:(el.innerText||'').replace(/\s+/g,'').trim(),
+          hasIcon:!!el.querySelector('svg'),
+          w:Math.round(r.width), h:Math.round(r.height), visible:r.width>0&&r.height>0};
+      };
+      return {auto:info(document.getElementById('btn-auto-clock')), weather:info(document.getElementById('btn-weather'))};
+    })()`);
+    check('v6.0 顶栏「自动」与天气按钮目视可辨识：都存在、可聚焦、有中文 title / aria-label，且各自带可见短文字（不再只是纯图标）',
+      capBtn.auto.exists && capBtn.weather.exists
+      && capBtn.auto.focused && capBtn.weather.focused
+      && capBtn.auto.visible && capBtn.weather.visible
+      && /[一-龥]/.test(capBtn.auto.title) && capBtn.auto.aria === capBtn.auto.title
+      && /[一-龥]/.test(capBtn.weather.title) && capBtn.weather.aria === capBtn.weather.title
+      && capBtn.auto.text === '自动' && capBtn.weather.text.length >= 2
+      && capBtn.auto.text !== capBtn.weather.text
+      && capBtn.auto.w >= 34 && capBtn.weather.w >= 34,
+      JSON.stringify(capBtn));
 
     // 12) 防线 T1·N层 文案与悬停区域名
     const dsb = await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();s.progress.maxFloorByZone[0]=10;
@@ -2343,30 +2404,44 @@ async function main() {
       a.setHeroRage(undefined,100);a.panDefense();a.refresh();})()`);
     await sleep(1600);
     // 真实引擎掉落 → 真实光柱箱（品质与物品名 100% 来自引擎，零编造）
-    const realDrops = await cdp.eval(`(()=>{const a=__WASTELAND__;a.clearLootCratesForTest();const out=[];
-      for(const q of [0,1,2,3,4]) out.push(a.grantRealDropForTest(q));
+    // 6 次真实掉落 = 精良（蓝）/ 稀有（紫）/ 史诗（金）3 只入包 + 白 / 白 / 白 3 只自动分解补给箱（绿），正好顶到同屏上限 6（零合并）
+    // 注：精良默认恒被自动分解（autoDismantle[1]=true，UI 不可关），取景时临时置 false 让「精良冷蓝光柱」也由真实掉落呈现，
+    //     发放完毕立刻还原；物品本身仍是引擎真实发放的真实装备，零通胀。
+    const realDrops = await cdp.eval(`(()=>{const a=__WASTELAND__,s=a.getState();a.clearLootCratesForTest();
+      s.settings.autoDismantle[1]=false;
+      const out=[];for(const q of [1,2,3,0,0,0]) out.push(a.grantRealDropForTest(q));
+      s.settings.autoDismantle[1]=true;
       return out;})()`);
     await sleep(350);
     const crateIds = await cdp.eval(`window.__v5TownDebug().loot.crates.map(c=>c.id)`);
-    await cdp.eval(`__WASTELAND__.ageLootCrateForTest(${JSON.stringify(crateIds[crateIds.length - 1])}, 30)`);
+    // 把 6 只箱子摆进画面内的确定性站位（x 全部落在防线公路可见段），保证绿/蓝/紫/金四档光柱同时入镜
+    await cdp.eval(`(()=>{const a=__WASTELAND__;const ids=${JSON.stringify(crateIds)};
+      const xs=[1175,1200,1225,1250,1275,1300];const ys=[172,182,172,182,172,182];
+      ids.forEach((id,i)=>a.placeLootCrateForTest(id,xs[i],ys[i]));})()`);
+    await sleep(260);
+    // 让第 5 只（普通品质补给箱）被搬运者抱走，第 6 只留给点击开箱飘字 —— 地面上绿/蓝/紫/金四档光柱齐全
+    await cdp.eval(`__WASTELAND__.ageLootCrateForTest(${JSON.stringify(crateIds[4])}, 30)`);
     const carrying = await waitFor(`(()=>window.__v5TownDebug().loot.carrierList.some(k=>k.state==='toWarehouse'))()`, 22000);
-    const openId = await cdp.eval(`(()=>{const d=window.__v5TownDebug().loot;const c=d.crates.find(x=>x.state==='ground');return c?c.id:null;})()`);
-    if (openId) {
-      const openPt = await cdp.eval(`(()=>{const d=__WASTELAND__.getTown(),r=document.querySelector('#town-canvas').getBoundingClientRect(),c=window.__v5TownDebug().loot.crates.find(x=>x.id===${JSON.stringify(openId)});return {x:r.x+(c.x-d.offset)*d.zoom,y:r.y+(c.footY-6)*d.zoom};})()`);
+    const openId = crateIds[5];
+    const openPt = await cdp.eval(`(()=>{const d=__WASTELAND__.getTown(),r=document.querySelector('#town-canvas').getBoundingClientRect(),c=window.__v5TownDebug().loot.crates.find(x=>x.id===${JSON.stringify(openId)});return c?{x:r.x+(c.x-d.offset)*d.zoom,y:r.y+(c.footY-6)*d.zoom}:null;})()`);
+    if (openPt) {
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...openPt });
       await sleep(120);
       await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...openPt, button: 'left', clickCount: 1 });
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...openPt, button: 'left', clickCount: 1 });
       await sleep(120);
     }
-    const shot01 = await cdp.eval(`({loot:window.__v5TownDebug().loot,idle:document.getElementById('idle-badge').textContent,idleTone:document.getElementById('idle-badge').dataset.tone,stage:document.getElementById('dsb-stage').textContent,ult:document.querySelector('#dsb-ult .dsb-lbl').textContent,carrying:${JSON.stringify(carrying)}})`);
+    const shot01 = await cdp.eval(`(()=>{const d=window.__v5TownDebug();const cv=document.querySelector('#town-canvas');
+      const groundColors=[...new Set((d.loot.rendered||[]).map(r=>r.beamColor))].sort();
+      return {loot:d.loot,groundColors,canvasW:cv.width,idle:document.getElementById('idle-badge').textContent,idleTone:document.getElementById('idle-badge').dataset.tone,stage:document.getElementById('dsb-stage').textContent,ult:document.querySelector('#dsb-ult .dsb-lbl').textContent,carrying:${JSON.stringify(carrying)}};})()`);
     await shot(cdp, '01-loot-beams-carry.png', SHOTS_V60);
-    check('v6.0 截图 01 取景：多品质光柱箱 + 补给搬运者扛箱 + 点击开箱飘字同屏，底部可见闲置人力 0 灰显 / 防线 T1·N层 / 具象技能名',
-      shot01.carrying === true && shot01.loot.ground >= 2 && shot01.loot.texts.length >= 1
+    check('v6.0 截图 01 取景：绿/蓝/紫/金四档光柱箱同时在画面内 + 补给搬运者抱箱 + 点击开箱飘字同屏，底部可见闲置人力 0 灰显 / 防线 T1·N层 / 具象技能名',
+      shot01.carrying === true && shot01.loot.ground >= 4 && shot01.loot.texts.length >= 1
+      && shot01.groundColors.join(',') === '#38bdf8,#4ade80,#c084fc,#f59e0b'
       && shot01.idle === '0' && shot01.idleTone === 'idle-zero'
       && /^防线 T1·\d+层$/.test(shot01.stage) && shot01.ult === '怒气爆发'
-      && realDrops.length === 5 && realDrops.some(d => d.kept) && realDrops.some(d => d.dismantled),
-      JSON.stringify({ carrying: shot01.carrying, ground: shot01.loot.ground, texts: shot01.loot.texts, stage: shot01.stage, ult: shot01.ult, drops: realDrops.map(d => ({ q: d.quality, kept: d.kept })) }));
+      && realDrops.length === 6 && realDrops.some(d => d.kept) && realDrops.some(d => d.dismantled),
+      JSON.stringify({ carrying: shot01.carrying, ground: shot01.loot.ground, groundColors: shot01.groundColors, texts: shot01.loot.texts, stage: shot01.stage, ult: shot01.ult, drops: realDrops.map(d => ({ q: d.quality, kept: d.kept })) }));
 
     // 02：自动昼夜深夜 + 废土细雨，探照灯 / 篝火点亮，雨丝不糊字，铭牌零重叠
     await cdp.eval(`(()=>{const a=__WASTELAND__;a.clearLootCratesForTest();a.setWeatherMode('rain');a.setWeatherKindForTest(null);
@@ -2405,12 +2480,20 @@ async function main() {
     await sleep(700);
     await cdp.eval(`__WASTELAND__.openDrawer('goals')`);
     await sleep(550);
+    // 把「补给换芯片」卡片滚进可视区并吸附到上下边缘都不压任何文字的位置，杜绝半截说明
+    let snapV60 = null;
+    for (let i = 0; i < 10; i++) {
+      snapV60 = await cdp.eval(snapScrollExpr('[data-convert-card="chips"]'));
+      if (snapV60.ok && snapV60.inView && snapV60.leafCutTop === 0 && snapV60.leafCutBottom === 0) break;
+      await sleep(240);
+    }
     const shot04 = await cdp.eval(`(()=>{const r=${drawerClearExpr};const b=document.getElementById('idle-badge');return {clear:r,idle:b.textContent,tone:b.dataset.tone};})()`);
     await shot(cdp, '04-drawer-clear-idle-highlight-1280.png', SHOTS_V60);
-    check('v6.0 截图 04 取景：1280×720 抽屉打开且 × 与扩容顶栏净距清爽无撞，同时展示闲置人力 > 0 高亮提醒态',
+    check('v6.0 截图 04 取景：1280×720 抽屉打开且 × 与扩容顶栏净距清爽无撞、滚动区上下边缘无半截文字，同时展示闲置人力 > 0 高亮提醒态',
       shot04.clear.open === 'goals' && shot04.clear.intersects === false && shot04.clear.minGap >= 8
-      && shot04.clear.clearOfStrip === true && shot04.idle === '2' && shot04.tone === 'idle-alert',
-      JSON.stringify({ minGap: shot04.clear.minGap, idle: shot04.idle, tone: shot04.tone }));
+      && shot04.clear.clearOfStrip === true && shot04.idle === '2' && shot04.tone === 'idle-alert'
+      && snapV60 && snapV60.ok === true && snapV60.inView === true && snapV60.leafCutTop === 0 && snapV60.leafCutBottom === 0,
+      JSON.stringify({ minGap: shot04.clear.minGap, idle: shot04.idle, tone: shot04.tone, snap: snapV60 }));
     await cdp.eval(`__WASTELAND__.closeDrawer()`);
 
     // 17) prefers-reduced-motion 降级为静止晴霾

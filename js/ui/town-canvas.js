@@ -35,6 +35,8 @@ import {
   getLootDebug,
   LOOT_BEAMS,
   LOOT_CRATE_MAX,
+  LOOT_X_MIN,
+  LOOT_X_MAX,
   LOOT_AUTO_CARRY_DELAY,
   setLootAutoCarryDelayForTest as setSimLootDelay,
   getLootAutoCarryDelay,
@@ -1094,9 +1096,10 @@ function drawAutoTurret(P, recoilX, muzzleOn, t) {
   // 炮塔顶运行绿/琥珀指示灯
   P(tx + 5, ty - 4, 3, 2, Math.floor(t * 4) % 2 ? '#6ba368' : '#e09f3e');
   if (muzzleOn) {
-    P(tx + 32, ty - 3, 9, 10, '#ffcf5c');
-    P(tx + 35, ty - 1, 7, 6, '#fff6cc');
-    P(tx + 40, ty + 1, 4, 2, '#ff8e3c');
+    P(tx + 32, ty - 5, 12, 14, '#ffcf5c');
+    P(tx + 35, ty - 3, 9, 10, '#fff6cc');
+    P(tx + 38, ty - 1, 5, 6, '#ffffff');
+    P(tx + 44, ty + 1, 5, 3, '#ff8e3c');
   }
 }
 
@@ -1114,8 +1117,9 @@ function drawTowerGunner(P, muzzleOn, roofY = 48) {
   P(gx + 3, gy - 9, 13, 2, '#282d33');
   P(gx + 10, gy - 9, 5, 1, '#7a848e');
   if (muzzleOn) {
-    P(gx + 16, gy - 11, 7, 6, '#ffd773');
-    P(gx + 19, gy - 10, 5, 4, '#fff8d6');
+    P(gx + 16, gy - 13, 10, 9, '#ffd773');
+    P(gx + 19, gy - 12, 7, 7, '#fff8d6');
+    P(gx + 21, gy - 11, 4, 5, '#ffffff');
   }
 }
 
@@ -1915,7 +1919,7 @@ export const WEATHER_MODE_LABEL = {
   off: '废土天气：已关闭（点击恢复自动轮换）',
 };
 export const WEATHER_KIND_LABEL = { clear: '晴霾', dust: '废土尘埃', rain: '废土细雨', embers: '血月余烬' };
-const WEATHER_CAP = { clear: 0, dust: 26, rain: 46, embers: 30 };
+const WEATHER_CAP = { clear: 0, dust: 26, rain: 46, embers: 40 };
 const WEATHER_ROTATE_MIN = 900;   // 15 分钟
 const WEATHER_ROTATE_MAX = 1500;  // 25 分钟
 const WEATHER_STORAGE_KEY = 'wasteland_v6_weather_mode';
@@ -1970,7 +1974,7 @@ function makeWeatherParticle(w, kind, W, H, initial) {
   if (kind === 'embers') {
     return {
       x: r() * W, y: initial ? H - r() * H * 0.9 : H + 4,
-      vx: (r() - 0.5) * 10, vy: -(14 + r() * 18), s: r() < 0.35 ? 2 : 1, a: 0.16 + r() * 0.12, c: r() < 0.5 ? '240, 122, 60' : '214, 90, 79',
+      vx: (r() - 0.5) * 10, vy: -(14 + r() * 18), s: r() < 0.25 ? 3 : (r() < 0.65 ? 2 : 1), a: 0.2 + r() * 0.08, c: r() < 0.5 ? '240, 122, 60' : '214, 90, 79',
     };
   }
   // dust：极细暗金微尘横向缓飘
@@ -2103,6 +2107,7 @@ function hexToRgba(hex, a) {
 function drawLootCrate(P, ctx, s, crate, hovered) {
   const x = Math.round(crate.x) - 6;
   const y = Math.round(crate.footY) - 9;
+  // 椭圆接地阴影：与营地小人同一套 drawShadow，箱底严格压在路面可走区
   drawShadow(ctx, crate.x, crate.footY, 7.5, 2.6, s);
   box(P, x, y, 12, 9, '#6b543a', LINE_RUST);
   P(x + 1, y + 1, 10, 2, '#8f7250');
@@ -2115,15 +2120,42 @@ function drawLootCrate(P, ctx, s, crate, hovered) {
     P(x - 1, y - 1, 1, 11, '#fff6cc');
     P(x + 12, y - 1, 1, 11, '#fff6cc');
   }
+  // 返回「渲染后」的屏幕空间包围盒与阴影（设备像素），供 QA 浮空断言使用，绝不用模拟态坐标
+  const z = s.zoom * s.dpr;
+  const y0 = Math.round(y * z);
+  const y1 = Math.round((y + 9) * z);
+  return {
+    id: crate.id,
+    quality: crate.quality,
+    beamColor: crate.beam.color,
+    boxPx: { x: Math.round((x - s.offset) * z), y: y0, w: Math.round(12 * z), h: y1 - y0 },
+    bottomPx: y1,
+    bottomWorldY: +(y1 / z).toFixed(2),
+    shadowPx: {
+      cx: Math.round((crate.x - s.offset) * z),
+      cy: Math.round(crate.footY * z),
+      rx: Math.max(2, Math.round(7.5 * z)),
+      ry: Math.max(1, Math.round(2.6 * z)),
+    },
+    shadowDrawn: true,
+  };
 }
 function drawCarrierCrate(P, ctx, s, carrier, crate) {
-  // 扛在肩上的军需箱：带品质色标
-  const cx = Math.round(carrier.x) + (carrier.dir > 0 ? 2 : -2);
-  const y = Math.round(carrier.y) - 27;
-  const x = cx - 5;
+  // 抱在胸前的军需箱：箱体紧贴搬运者躯干（脚底上方 9–17px），绝不留悬空缝隙；
+  // 品质色块加高到 3px 并加一圈品质色描边，静帧里也能一眼看出搬的是哪一档。
+  const d = carrier.dir > 0 ? 1 : -1;
+  const by = Math.round(carrier.y);
+  const x = Math.round(carrier.x) + (d > 0 ? 3 : -14);
+  const y = by - 17;
+  const color = crate ? crate.beam.color : '#e09f3e';
   box(P, x, y, 11, 8, '#6b543a', LINE_RUST);
   P(x + 1, y + 1, 9, 1, '#8f7250');
-  P(x + 1, y + 4, 9, 2, crate ? crate.beam.color : '#e09f3e');
+  P(x + 1, y + 3, 9, 3, color);
+  P(x + 1, y + 3, 9, 1, 'rgba(255, 255, 255, 0.35)');
+  P(x - 1, y - 1, 13, 1, color);
+  P(x - 1, y + 8, 13, 1, color);
+  P(x - 1, y - 1, 1, 10, color);
+  P(x + 11, y - 1, 1, 10, color);
 }
 
 /** 结算一个军需箱（点击或测试触发）：绽放品质色火花 + 箱子上方 1 行飘字。零物品 / 零资源发放。 */
@@ -2170,6 +2202,14 @@ export function clearLootCratesForTest() {
 /** QA 确定性钩子：临时缩短自动扛箱延迟（传 null 还原为真实的 11 秒）。 */
 export function setLootAutoCarryDelayForTest(sec) { return setSimLootDelay(sec); }
 export function getLootAutoCarryDelayForTest() { return getLootAutoCarryDelay(); }
+/** QA 确定性钩子：把指定地面箱摆到确定站位（仍严格钳位在防线公路可走区内），用于截图取景。 */
+export function placeLootCrateForTest(id, x, footY) {
+  const c = api?.state?.sim?.lootCrates?.find(k => k.id === id);
+  if (!c) return null;
+  if (Number.isFinite(Number(x))) c.x = Math.max(LOOT_X_MIN, Math.min(LOOT_X_MAX, Math.round(Number(x))));
+  if (Number.isFinite(Number(footY))) c.footY = clampFootY(Math.round(Number(footY)));
+  return { id: c.id, x: c.x, footY: c.footY };
+}
 /** QA 确定性钩子：把指定箱子「提前落地」sec 秒，用于在不等待真实 11 秒的前提下触发自动扛箱。 */
 export function ageLootCrateForTest(id, sec) {
   const c = api?.state?.sim?.lootCrates?.find(x => x.id === id);
@@ -2273,7 +2313,7 @@ export function initTownCanvas(canvas, ctxObj) {
       },
       searchlight: { ...(state.searchlight || { powered: isCampPowered(st), length: 0, spread: 0, alpha: 0, tier: 1 }), campPowered: isCampPowered(st) },
       // v6.0 军需箱与天气自证数据（纯视觉，零数值引擎改动）
-      loot: { ...getLootDebug(state.sim), maxCrates: LOOT_CRATE_MAX, hoverCrateId: state.hoverCrateId, texts: state.lootTexts.map(t => ({ text: t.text, color: t.color, life: +t.life.toFixed(2) })) },
+      loot: { ...getLootDebug(state.sim), maxCrates: LOOT_CRATE_MAX, hoverCrateId: state.hoverCrateId, texts: state.lootTexts.map(t => ({ text: t.text, color: t.color, life: +t.life.toFixed(2) })), rendered: (state.lastLootRendered || []).map(r => ({ ...r })) },
       weather: getWeatherDebug(),
       fxCounts: {
         tracers: state.tracers.length,
@@ -2855,6 +2895,7 @@ function draw(s, api) {
 
   const zombiesDebug = [];
   const villagerDebug = [];
+  const lootRendered = [];
   actors.sort((a, b) => a.y - b.y);
   for (const a of actors) {
     if (a.kind === 'villager') {
@@ -2897,22 +2938,26 @@ function draw(s, api) {
     } else if (a.kind === 'truck') {
       truck(P, ctx, s, a.tr.x, a.y, a.tr.dir, a.tr.animT, a.i);
     } else if (a.kind === 'crate') {
-      drawLootCrate(P, ctx, s, a.c, s.hoverCrateId === a.c.id);
+      const rb = drawLootCrate(P, ctx, s, a.c, s.hoverCrateId === a.c.id);
+      if (rb) lootRendered.push(rb);
     } else if (a.kind === 'carrier') {
       const k = a.k;
       const crate = (s.sim.lootCrates || []).find(c => c.id === k.crateId);
+      const hauling = k.state === 'toWarehouse';
       villager(P, ctx, s, k.x, a.y, {
-        role: 'logistics', dir: k.dir, state: k.state === 'toWarehouse' ? 'haul' : 'walk',
+        // 扛箱时用 carry 态：前臂前伸托住箱子，箱子画在躯干前而不是头顶上方
+        role: 'logistics', dir: k.dir, state: hauling ? 'carry' : 'walk', carry: null,
         moving: true, phase: k.phase, animT: k.animT, waveT: 0, warming: false,
       });
-      if (k.state === 'toWarehouse') drawCarrierCrate(P, ctx, s, k, crate);
+      if (hauling) drawCarrierCrate(P, ctx, s, k, crate);
     } else if (a.kind === 'squad') {
       const o = { ...(SQUAD[a.m.cls] || SQUAD.ranger), dir: 1, frame: Math.floor(t * 2 + a.i) % 2 };
       person(P, ctx, s, a.x, a.y, o);
       // 守卫步枪枪口焰
       if (s.muzzleTimers.guards[a.i] > 0) {
-        P(a.x + 9, a.y - 12, 6, 4, '#ffd773');
-        P(a.x + 11, a.y - 11, 4, 2, '#fff8d6');
+        P(a.x + 9, a.y - 13, 9, 6, '#ffd773');
+        P(a.x + 11, a.y - 12, 6, 4, '#fff8d6');
+        P(a.x + 13, a.y - 11, 3, 2, '#ffffff');
       }
     } else if (a.kind === 'zombie') {
       const e = a.e;
@@ -2969,6 +3014,7 @@ function draw(s, api) {
   }
   s.lastZombiesDebug = zombiesDebug;
   s.lastVillagerDebug = villagerDebug;
+  s.lastLootRendered = lootRendered;
 
   /* v5.6 返修：油桶与火苗在小人之上重绘，作为「火苗永不被任何小人遮住」的硬保证
      （站位已在屏幕空间排除火焰包围盒，正常情况下此处不会压到任何小人） */

@@ -293,6 +293,8 @@ export function getAutoClockState() {
     title: AUTO_CLOCK_TITLE,
   };
 }
+// v6.0 返修：按钮上的可见短文字（盲审目视即可辨识当前档位，不再只是纯图标）
+const WEATHER_SHORT_LABEL = { auto: '天气', rain: '细雨', dust: '尘埃', off: '关闭' };
 function syncWeatherButton() {
   const b = document.getElementById('btn-weather');
   if (!b) return;
@@ -301,6 +303,9 @@ function syncWeatherButton() {
   if (b.dataset.weather !== d.mode) b.dataset.weather = d.mode;
   if (b.title !== label) { b.title = label; b.setAttribute('aria-label', label); }
   b.setAttribute('aria-pressed', String(d.mode !== 'off'));
+  const lbl = document.getElementById('btn-weather-lbl');
+  const short = WEATHER_SHORT_LABEL[d.mode] || '天气';
+  if (lbl && lbl.textContent !== short) lbl.textContent = short;
 }
 const labelNodes = new Map();
 let lastLabelTextKey = '';
